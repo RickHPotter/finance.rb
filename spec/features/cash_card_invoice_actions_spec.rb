@@ -7,7 +7,7 @@ RSpec.describe "Cash card invoice actions", type: :feature do
     user = create(:user, :random)
     card = create(:user_card, :random, user:)
     date = Time.zone.today.next_month
-    purchase = create(:card_transaction, user:, user_card: card, context: user.main_context, date:, price: -1000,
+    purchase = create(:card_transaction, user:, user_card: card, context: user.main_context, date:, month: nil, year: nil, price: -1000,
                                          card_installments: [ build(:card_installment, number: 1, date:, price: -1000, paid: false) ])
     invoice = purchase.card_installments.first.cash_transaction
     installment = invoice.cash_installments.first
@@ -38,7 +38,7 @@ RSpec.describe "Cash card invoice actions", type: :feature do
     user = create(:user, :random)
     card = create(:user_card, :random, user:)
     date = Time.zone.today.next_month
-    purchase = create(:card_transaction, user:, user_card: card, context: user.main_context, date:, price: -1000,
+    purchase = create(:card_transaction, user:, user_card: card, context: user.main_context, date:, month: nil, year: nil, price: -1000,
                                          card_installments: [ build(:card_installment, number: 1, date:, price: -1000, paid: false) ])
     invoice = purchase.card_installments.first.cash_transaction
     installment = invoice.cash_installments.first
