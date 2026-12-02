@@ -1,7 +1,13 @@
 import { Controller } from "@hotwired/stimulus"
 import { DirectUpload } from "@rails/activestorage"
 import { _applyMask } from "../utils/mask.js"
-import jsQR from "jsqr"
+import {
+  CAMERA_CENTER_REGION,
+  computeRegionCrop,
+  decodeImageSource,
+  decodePixelsWithJsQr,
+  detectWithBarcodeDetector
+} from "../lib/qr_decoder.mjs"
 
 const PENDING_DRAFT_KEY = "pendingFiscalReceiptImport"
 
@@ -61,14 +67,19 @@ export default class extends Controller {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }
       })
+      const [videoTrack] = stream.getVideoTracks()
+      if (videoTrack?.applyConstraints) {
+        videoTrack.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {})
+      }
       if (!this.element.isConnected) {
         stream.getTracks().forEach(track => track.stop())
         return
       }
 
       this.cameraStream = stream
+      this.cameraFrameCount = 0
       this.cameraPanelTarget.hidden = false
       this.cameraPanelTarget.classList.remove("hidden")
       this.videoTarget.srcObject = this.cameraStream
@@ -100,15 +111,30 @@ export default class extends Controller {
     if (!this.cameraStream) return
 
     const video = this.videoTarget
-    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-      const scale = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight))
+    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0 && video.videoHeight > 0) {
+      this.cameraFrameCount = (this.cameraFrameCount || 0) + 1
+      const scale = Math.min(1, 1920 / Math.max(video.videoWidth, video.videoHeight))
       const canvas = this.cameraCanvas || (this.cameraCanvas = document.createElement("canvas"))
       canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
       canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
       const context = canvas.getContext("2d", { willReadFrequently: true })
       context.drawImage(video, 0, 0, canvas.width, canvas.height)
-      const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
-      const source = jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: "attemptBoth" })?.data
+
+      let source = await detectWithBarcodeDetector(canvas)
+      if (!source) {
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
+        source = decodePixelsWithJsQr(pixels, { tryContrast: this.cameraFrameCount % 3 === 0 })
+      }
+      if (!source && this.cameraFrameCount % 3 === 0) {
+        const cropCanvas = this.cameraCropCanvas || (this.cameraCropCanvas = document.createElement("canvas"))
+        const { sx, sy, sw, sh, dw, dh } = computeRegionCrop(video.videoWidth, video.videoHeight, CAMERA_CENTER_REGION)
+        cropCanvas.width = dw
+        cropCanvas.height = dh
+        const cropContext = cropCanvas.getContext("2d", { willReadFrequently: true })
+        cropContext.drawImage(video, sx, sy, sw, sh, 0, 0, dw, dh)
+        const cropPixels = cropContext.getImageData(0, 0, dw, dh)
+        source = decodePixelsWithJsQr(cropPixels, { tryContrast: true })
+      }
       if (source) {
         const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.9))
         const file = blob ? new File([blob], "fiscal-receipt-camera.jpg", { type: "image/jpeg", lastModified: Date.now() }) : null
@@ -600,14 +626,7 @@ export default class extends Controller {
     try {
       if (bitmap.width * bitmap.height > 25_000_000) throw new Error(this.message("image_too_large"))
 
-      const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
-      const canvas = document.createElement("canvas")
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale))
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-      const context = canvas.getContext("2d", { willReadFrequently: true })
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-      const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
-      return jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: "attemptBoth" })?.data
+      return await decodeImageSource(bitmap, bitmap.width, bitmap.height)
     } finally {
       bitmap.close()
     }
