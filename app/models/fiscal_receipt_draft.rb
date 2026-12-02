@@ -2,6 +2,8 @@
 
 class FiscalReceiptDraft < ApplicationRecord
   # @extends ..................................................................
+  enum :status, { processing: "processing", ready: "ready", failed: "failed" }
+
   # @includes ................................................................
   # @security (i.e. attr_accessible) ..........................................
   # @relationships ............................................................
@@ -10,9 +12,10 @@ class FiscalReceiptDraft < ApplicationRecord
   has_many_attached :evidence_files
 
   # @validations ..............................................................
-  validates :payload, presence: true
-  validate :payload_follows_contract
-  validate :adjustments_follow_contract
+  validates :status, presence: true
+  validates :payload, presence: true, if: :ready?
+  validate :payload_follows_contract, if: :ready?
+  validate :adjustments_follow_contract, if: :ready?
   validates :source,
             content_type: %w[application/json application/pdf image/jpeg image/png image/heic application/xml text/xml],
             size: { less_than_or_equal_to: 10.megabytes },
@@ -39,6 +42,10 @@ class FiscalReceiptDraft < ApplicationRecord
   # @private_instance_methods ................................................
   private
 
+  def ocr_source?
+    payload.is_a?(Hash) && payload["source"] == "ocr"
+  end
+
   def payload_follows_contract
     unless payload.is_a?(Hash) && payload.present?
       errors.add(:payload, :invalid)
@@ -46,7 +53,9 @@ class FiscalReceiptDraft < ApplicationRecord
     end
 
     errors.add(:payload, :too_long, count: 256.kilobytes) if payload.to_json.bytesize > 256.kilobytes
-    errors.add(:payload, :invalid) unless payload.fetch("total_cents", nil).is_a?(Integer) && payload.fetch("total_cents").positive?
+    total_cents = payload.fetch("total_cents", nil)
+    valid_total = total_cents.is_a?(Integer) && (ocr_source? ? total_cents >= 0 : total_cents.positive?)
+    errors.add(:payload, :invalid) unless valid_total || (ocr_source? && total_cents.nil?)
     errors.add(:payload, :invalid) unless valid_items?
   end
 
@@ -65,7 +74,8 @@ class FiscalReceiptDraft < ApplicationRecord
 
   def valid_items?
     items = payload["items"]
-    return false unless items.is_a?(Array) && items.present? && items.size <= 500
+    return false unless items.is_a?(Array) && items.size <= 500
+    return false if items.empty? && !ocr_source?
 
     items.all? do |item|
       item.is_a?(Hash) && item["description"].is_a?(String) && item["description"].present? &&
@@ -80,7 +90,9 @@ end
 # Database name: primary
 #
 #  id         :bigint           not null, primary key
+#  ocr_error  :text
 #  payload    :jsonb            not null
+#  status     :string           default("ready"), not null
 #  created_at :datetime         not null, indexed => [user_id]
 #  updated_at :datetime         not null
 #  user_id    :bigint           not null, indexed, indexed => [created_at]

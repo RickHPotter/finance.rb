@@ -3,6 +3,10 @@
 require "rails_helper"
 
 RSpec.describe "Piggy Bank net reconciliation audit and rollback" do
+  include ActiveSupport::Testing::TimeHelpers
+
+  around { |example| travel_to(Date.new(2026, 11, 10).in_time_zone) { example.run } }
+
   let(:user) { create(:user, :random) }
   let(:admin) { create(:user, :random, admin: true) }
   let(:context) { user.main_context }

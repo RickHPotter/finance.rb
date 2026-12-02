@@ -17,6 +17,8 @@ RSpec.describe "Piggy bank reconciliations" do
   end
   let(:return_transaction) { create_piggy_bank_return }
 
+  around { |example| travel_to(Date.new(2026, 11, 10).in_time_zone) { example.run } }
+
   before { sign_in user }
 
   def create_piggy_bank_return(owner: user, transaction_context: context, price: 5_000)
@@ -62,9 +64,7 @@ RSpec.describe "Piggy bank reconciliations" do
     end
 
     it "loads the return installment date input with the balance aware proposal" do
-      travel_to Date.new(2026, 11, 10).in_time_zone do
-        get new_cash_transaction_piggy_bank_reconciliation_path(return_transaction)
-      end
+      get new_cash_transaction_piggy_bank_reconciliation_path(return_transaction)
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("piggy_bank_reconciliation_installment_date")

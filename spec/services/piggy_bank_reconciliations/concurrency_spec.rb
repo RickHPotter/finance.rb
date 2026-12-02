@@ -3,7 +3,11 @@
 require "rails_helper"
 
 RSpec.describe "Concurrent Piggy Bank net reconciliation", :non_transactional do
+  include ActiveSupport::Testing::TimeHelpers
+
   self.use_transactional_tests = false
+
+  around { |example| travel_to(Date.new(2026, 11, 10).in_time_zone) { example.run } }
 
   before { truncate_audit_storage }
   after { truncate_audit_storage }
