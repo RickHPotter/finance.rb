@@ -2,7 +2,7 @@
 
 ## Status
 
-Planning — 2026-09-21. Not yet started.
+Postponed to **Sprint 7** (2026-12-14). Skips Sprint 6, which is dedicated to the Rust rewrite ([SPRINT_6.md](../../../../SPRINT_6.md)). Not yet started.
 
 ---
 
