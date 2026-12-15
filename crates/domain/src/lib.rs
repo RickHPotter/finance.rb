@@ -3,6 +3,7 @@ pub mod category;
 pub mod error;
 pub mod exchange;
 pub mod ledger;
+pub mod line_item;
 pub mod messages;
 pub mod money;
 pub mod piggy_bank;
@@ -22,6 +23,10 @@ pub use category::{
 pub use exchange::{
     EntityTxStatus, ExchangeBoundType, ExchangeType, compute_loan_return_percentage,
     format_card_bound_projection_description,
+};
+pub use line_item::{
+    FriendNotificationIntent, LineItemKind, LineItemPlanRule, LineItemRuleError,
+    allocate_installment_proportionally, validate_line_item_set,
 };
 pub use messages::{
     MessageActionKind, MessageActionState, MessageKind, ParsedNotificationHeader,

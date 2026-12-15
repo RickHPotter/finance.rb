@@ -13,8 +13,8 @@ use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
 use crate::routes::{
     audits, auth, budgets, card_transactions, cards_and_banks, cash_transactions, categories,
-    contexts, conversations, exchanges, friendships, health, monthly_analysis, piggy_banks, profile,
-    references,
+    contexts, conversations, exchanges, friendships, health, line_items, monthly_analysis,
+    piggy_banks, profile, references,
 };
 use crate::state::AppState;
 
@@ -198,6 +198,10 @@ fn audit_exchange_and_piggy_routes() -> Router<AppState> {
         .route(
             "/entity_transactions/{id}",
             axum::routing::delete(exchanges::destroy),
+        )
+        .route(
+            "/line_items",
+            get(line_items::index).put(line_items::replace),
         )
         .route(
             "/piggy_banks",

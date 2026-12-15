@@ -75,6 +75,10 @@ pub use repos::identity::{
     find_profile_by_user_id, find_user_by_email, find_user_by_id, normalize_email,
     resolve_login_context,
 };
+pub use repos::line_items::{
+    LineItemError, LineItemInput, LineItemRow, ReplaceLineItemsInput, list_line_items_for_tx,
+    replace_line_items_for_tx,
+};
 pub use repos::monthly_analysis::{
     BreakdownBucket, DirectionBreakdown, MonthlyAnalysisReport, compute_monthly_analysis,
 };

@@ -10,6 +10,7 @@ pub mod conversations;
 pub mod exchanges;
 pub mod friendships;
 pub mod health;
+pub mod line_items;
 pub mod monthly_analysis;
 pub mod piggy_banks;
 pub mod profile;

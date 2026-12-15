@@ -882,7 +882,104 @@ async fn compute_matched_installments_sum_tx(
     .fetch_one(&mut **tx)
     .await?;
 
-    Ok(cash_sum + card_sum)
+    let composite_sum = compute_composite_installments_sum_tx(
+        tx,
+        CompositeBudgetMatchQuery {
+            context_id,
+            year,
+            month,
+            first_installment_only,
+            require_both,
+            category_ids: &category_ids,
+            entity_ids,
+        },
+    )
+    .await?;
+
+    Ok(cash_sum + card_sum + composite_sum)
+}
+
+struct CompositeBudgetMatchQuery<'a> {
+    context_id: i64,
+    year: i32,
+    month: i32,
+    first_installment_only: bool,
+    require_both: bool,
+    category_ids: &'a [i64],
+    entity_ids: &'a [i64],
+}
+
+async fn compute_composite_installments_sum_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    q: CompositeBudgetMatchQuery<'_>,
+) -> Result<i64, DbError> {
+    let has_cats = !q.category_ids.is_empty();
+    let has_ents = !q.entity_ids.is_empty();
+    let composite_cash_sum: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(ROUND(i.price::numeric * li.price::numeric / NULLIF(ct.price, 0))::bigint), 0)::bigint \
+         FROM installments i \
+         JOIN cash_transactions ct ON ct.id = i.cash_transaction_id \
+         JOIN line_items li ON li.transactable_type = 'CashTransaction' AND li.transactable_id = ct.id \
+         WHERE i.installment_type = 'CashInstallment' \
+           AND ct.context_id = $1 AND i.year = $2 AND i.month = $3 \
+           AND ($4::boolean = false OR i.number = 1) \
+           AND ( \
+             ($5::boolean = true AND \
+              EXISTS(SELECT 1 FROM category_transactions c WHERE c.transactable_type = 'LineItem' AND c.transactable_id = li.id AND c.category_id = ANY($6)) AND \
+              EXISTS(SELECT 1 FROM entity_transactions e WHERE e.transactable_type = 'LineItem' AND e.transactable_id = li.id AND e.entity_id = ANY($7))) \
+             OR \
+             ($5::boolean = false AND ( \
+              ($8::boolean = true AND EXISTS(SELECT 1 FROM category_transactions c WHERE c.transactable_type = 'LineItem' AND c.transactable_id = li.id AND c.category_id = ANY($6))) \
+              OR \
+              ($9::boolean = true AND EXISTS(SELECT 1 FROM entity_transactions e WHERE e.transactable_type = 'LineItem' AND e.transactable_id = li.id AND e.entity_id = ANY($7))) \
+             )) \
+           )",
+    )
+    .bind(q.context_id)
+    .bind(q.year)
+    .bind(q.month)
+    .bind(q.first_installment_only)
+    .bind(q.require_both)
+    .bind(q.category_ids)
+    .bind(q.entity_ids)
+    .bind(has_cats)
+    .bind(has_ents)
+    .fetch_one(&mut **tx)
+    .await?;
+
+    let composite_card_sum: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(ROUND(i.price::numeric * li.price::numeric / NULLIF(ct.price, 0))::bigint), 0)::bigint \
+         FROM installments i \
+         JOIN card_transactions ct ON ct.id = i.card_transaction_id \
+         JOIN line_items li ON li.transactable_type = 'CardTransaction' AND li.transactable_id = ct.id \
+         WHERE i.installment_type = 'CardInstallment' \
+           AND ct.context_id = $1 AND i.year = $2 AND i.month = $3 \
+           AND ($4::boolean = false OR i.number = 1) \
+           AND ( \
+             ($5::boolean = true AND \
+              EXISTS(SELECT 1 FROM category_transactions c WHERE c.transactable_type = 'LineItem' AND c.transactable_id = li.id AND c.category_id = ANY($6)) AND \
+              EXISTS(SELECT 1 FROM entity_transactions e WHERE e.transactable_type = 'LineItem' AND e.transactable_id = li.id AND e.entity_id = ANY($7))) \
+             OR \
+             ($5::boolean = false AND ( \
+              ($8::boolean = true AND EXISTS(SELECT 1 FROM category_transactions c WHERE c.transactable_type = 'LineItem' AND c.transactable_id = li.id AND c.category_id = ANY($6))) \
+              OR \
+              ($9::boolean = true AND EXISTS(SELECT 1 FROM entity_transactions e WHERE e.transactable_type = 'LineItem' AND e.transactable_id = li.id AND e.entity_id = ANY($7))) \
+             )) \
+           )",
+    )
+    .bind(q.context_id)
+    .bind(q.year)
+    .bind(q.month)
+    .bind(q.first_installment_only)
+    .bind(q.require_both)
+    .bind(q.category_ids)
+    .bind(q.entity_ids)
+    .bind(has_cats)
+    .bind(has_ents)
+    .fetch_one(&mut **tx)
+    .await?;
+
+    Ok(composite_cash_sum + composite_card_sum)
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use finance_domain::allocate_installment_proportionally;
 use sqlx::{FromRow, PgPool};
 
 use crate::pool::DbError;
@@ -49,6 +50,14 @@ struct SqlInstallmentRow {
     tx_id: i64,
     cash_transaction_type: Option<String>,
     price: i32,
+    parent_price: i32,
+}
+
+#[derive(Debug, FromRow)]
+struct LineItemAnalysisRow {
+    id: i64,
+    price: i32,
+    item_kind: String,
 }
 
 #[must_use]
@@ -68,11 +77,16 @@ pub fn aggregate_ordinary_movements(
         if row.price_cents == 0 {
             continue;
         }
+        let is_discount_adjustment = row.categories.iter().any(|(_, n)| n == "DISCOUNT");
         let magnitude = row.price_cents.abs();
         let (cat_key, cat_label) = build_bundle("categories", &row.categories);
         let (ent_key, ent_label) = build_bundle("entities", &row.entities);
 
-        if row.price_cents > 0 {
+        if row.price_cents > 0 && is_discount_adjustment {
+            outcome_total -= magnitude;
+            add_bucket(&mut outcome_cats, cat_key, cat_label, -magnitude);
+            add_bucket(&mut outcome_ents, ent_key, ent_label, -magnitude);
+        } else if row.price_cents > 0 {
             income_total += magnitude;
             add_bucket(&mut income_cats, cat_key, cat_label, magnitude);
             add_bucket(&mut income_ents, ent_key, ent_label, magnitude);
@@ -147,7 +161,7 @@ pub async fn compute_monthly_analysis(
     month: i32,
 ) -> Result<MonthlyAnalysisReport, DbError> {
     let cash_rows = sqlx::query_as::<_, SqlInstallmentRow>(
-        "SELECT 'CashTransaction'::text AS tx_type, ct.id AS tx_id, ct.cash_transaction_type, i.price \
+        "SELECT 'CashTransaction'::text AS tx_type, ct.id AS tx_id, ct.cash_transaction_type, i.price, ct.price AS parent_price \
          FROM installments i \
          JOIN cash_transactions ct ON ct.id = i.cash_transaction_id \
          WHERE i.installment_type = 'CashInstallment' \
@@ -160,7 +174,7 @@ pub async fn compute_monthly_analysis(
     .await?;
 
     let card_rows = sqlx::query_as::<_, SqlInstallmentRow>(
-        "SELECT 'CardTransaction'::text AS tx_type, ct.id AS tx_id, NULL::text AS cash_transaction_type, i.price \
+        "SELECT 'CardTransaction'::text AS tx_type, ct.id AS tx_id, NULL::text AS cash_transaction_type, i.price, ct.price AS parent_price \
          FROM installments i \
          JOIN card_transactions ct ON ct.id = i.card_transaction_id \
          WHERE i.installment_type = 'CardInstallment' \
@@ -174,50 +188,111 @@ pub async fn compute_monthly_analysis(
 
     let mut movement_rows = Vec::new();
     for row in cash_rows.into_iter().chain(card_rows) {
-        if row.tx_type == "CashTransaction"
-            && matches!(
-                row.cash_transaction_type.as_deref(),
-                Some("CardInstallment" | "PiggyBank" | "Investment")
-            )
-        {
-            continue;
-        }
-
-        let categories: Vec<(i64, String)> = sqlx::query_as(
-            "SELECT c.id, c.category_name FROM category_transactions ct \
-             JOIN categories c ON c.id = ct.category_id \
-             WHERE ct.transactable_type = $1 AND ct.transactable_id = $2",
-        )
-        .bind(&row.tx_type)
-        .bind(row.tx_id)
-        .fetch_all(pool)
-        .await?;
-
-        if categories
-            .iter()
-            .any(|(_, name)| EXCLUDED_CATEGORY_NAMES.contains(&name.as_str()))
-        {
-            continue;
-        }
-
-        let entities: Vec<(i64, String)> = sqlx::query_as(
-            "SELECT e.id, e.entity_name FROM entity_transactions et \
-             JOIN entities e ON e.id = et.entity_id \
-             WHERE et.transactable_type = $1 AND et.transactable_id = $2",
-        )
-        .bind(&row.tx_type)
-        .bind(row.tx_id)
-        .fetch_all(pool)
-        .await?;
-
-        movement_rows.push(OrdinaryMovementRow {
-            price_cents: i64::from(row.price),
-            categories,
-            entities,
-        });
+        append_installment_movements(pool, &row, &mut movement_rows).await?;
     }
 
     Ok(aggregate_ordinary_movements(year, month, &movement_rows))
+}
+
+async fn append_installment_movements(
+    pool: &PgPool,
+    row: &SqlInstallmentRow,
+    movement_rows: &mut Vec<OrdinaryMovementRow>,
+) -> Result<(), DbError> {
+    if row.tx_type == "CashTransaction"
+        && matches!(
+            row.cash_transaction_type.as_deref(),
+            Some("CardInstallment" | "PiggyBank" | "Investment")
+        )
+    {
+        return Ok(());
+    }
+
+    let line_items = sqlx::query_as::<_, LineItemAnalysisRow>(
+        "SELECT id, price, item_kind FROM line_items \
+         WHERE transactable_type = $1 AND transactable_id = $2 ORDER BY id ASC",
+    )
+    .bind(&row.tx_type)
+    .bind(row.tx_id)
+    .fetch_all(pool)
+    .await?;
+
+    if !line_items.is_empty() {
+        let item_prices: Vec<i64> = line_items.iter().map(|li| i64::from(li.price)).collect();
+        let allocated = allocate_installment_proportionally(
+            i64::from(row.price),
+            i64::from(row.parent_price),
+            &item_prices,
+        );
+        for (li, alloc_price) in line_items.into_iter().zip(allocated) {
+            let mut cats = fetch_alloc_categories(pool, "LineItem", li.id).await?;
+            if li.item_kind == "discount" && cats.is_empty() {
+                cats.push((0, "DISCOUNT".to_owned()));
+            }
+            if cats
+                .iter()
+                .any(|(_, name)| EXCLUDED_CATEGORY_NAMES.contains(&name.as_str()))
+            {
+                continue;
+            }
+            let ents = fetch_alloc_entities(pool, "LineItem", li.id).await?;
+            movement_rows.push(OrdinaryMovementRow {
+                price_cents: alloc_price,
+                categories: cats,
+                entities: ents,
+            });
+        }
+        return Ok(());
+    }
+
+    let categories = fetch_alloc_categories(pool, &row.tx_type, row.tx_id).await?;
+    if categories
+        .iter()
+        .any(|(_, name)| EXCLUDED_CATEGORY_NAMES.contains(&name.as_str()))
+    {
+        return Ok(());
+    }
+    let entities = fetch_alloc_entities(pool, &row.tx_type, row.tx_id).await?;
+    movement_rows.push(OrdinaryMovementRow {
+        price_cents: i64::from(row.price),
+        categories,
+        entities,
+    });
+    Ok(())
+}
+
+async fn fetch_alloc_categories(
+    pool: &PgPool,
+    transactable_type: &str,
+    transactable_id: i64,
+) -> Result<Vec<(i64, String)>, DbError> {
+    sqlx::query_as(
+        "SELECT c.id, c.category_name FROM category_transactions ct \
+         JOIN categories c ON c.id = ct.category_id \
+         WHERE ct.transactable_type = $1 AND ct.transactable_id = $2",
+    )
+    .bind(transactable_type)
+    .bind(transactable_id)
+    .fetch_all(pool)
+    .await
+    .map_err(DbError::from)
+}
+
+async fn fetch_alloc_entities(
+    pool: &PgPool,
+    transactable_type: &str,
+    transactable_id: i64,
+) -> Result<Vec<(i64, String)>, DbError> {
+    sqlx::query_as(
+        "SELECT e.id, e.entity_name FROM entity_transactions et \
+         JOIN entities e ON e.id = et.entity_id \
+         WHERE et.transactable_type = $1 AND et.transactable_id = $2",
+    )
+    .bind(transactable_type)
+    .bind(transactable_id)
+    .fetch_all(pool)
+    .await
+    .map_err(DbError::from)
 }
 
 #[cfg(test)]
