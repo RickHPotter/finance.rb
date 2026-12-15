@@ -8,6 +8,7 @@ import type { AuditOperationDetailResponse } from "@/types/generated/AuditOperat
 import type { AuditOperationListResponse } from "@/types/generated/AuditOperationListResponse";
 import type { AuditVersionListResponse } from "@/types/generated/AuditVersionListResponse";
 import type { AuthTokensResponse } from "@/types/generated/AuthTokensResponse";
+import type { BalanceOverviewResponse } from "@/types/generated/BalanceOverviewResponse";
 import type { BankDto } from "@/types/generated/BankDto";
 import type { BudgetDto } from "@/types/generated/BudgetDto";
 import type { BudgetListResponse } from "@/types/generated/BudgetListResponse";
@@ -577,6 +578,10 @@ export function fetchMonthlyAnalysis(month: string): Promise<MonthlyAnalysisResp
   return apiFetch<MonthlyAnalysisResponse>(
     `/api/v1/monthly_analysis?month=${encodeURIComponent(month)}`,
   );
+}
+
+export function fetchBalanceOverview(): Promise<BalanceOverviewResponse> {
+  return apiFetch<BalanceOverviewResponse>("/api/v1/balances/overview");
 }
 
 export function listEntityTransactions(

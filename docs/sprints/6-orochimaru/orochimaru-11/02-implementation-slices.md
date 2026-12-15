@@ -2,12 +2,12 @@
 
 ## Status
 
-In progress — **Slice 1** complete; **Slice 2** next.
+In progress — **Slice 2** complete; **Slice 3** next.
 
 | Slice | Name | Status |
 | --- | --- | --- |
 | Slice 1 | Balance Overview Repository, `GET /api/v1/balances/overview`, `ts-rs` Bindings & Integration Test | Done |
-| Slice 2 | Tabbed `Overview` (`Low`/`Current`/`High` + Trend & Extremes SVG Charts) & `Monthly Analysis` Breakdown Charts | Pending |
+| Slice 2 | Tabbed `Overview` (`Low`/`Current`/`High` + Trend & Extremes SVG Charts) & `Monthly Analysis` Breakdown Charts | Done |
 | Slice 3 | `BudgetPerformance` Progress Bars, Category/Entity Filter Charts & Full Verification | Pending |
 
 ---

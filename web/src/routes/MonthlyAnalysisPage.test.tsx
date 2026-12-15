@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { filterBalancePoints } from "@/components/BalanceCharts";
 import { setAccessToken } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth-context";
 import { MonthlyAnalysisPage } from "@/routes/MonthlyAnalysisPage";
@@ -14,13 +15,29 @@ function jsonResp(payload: unknown) {
   );
 }
 
-describe("MonthlyAnalysisPage", () => {
+describe("MonthlyAnalysisPage & Balance Overview Charts", () => {
   afterEach(() => {
+    cleanup();
     window.localStorage.clear();
     vi.restoreAllMocks();
   });
 
-  it("renders monthly income, expenses, and net totals", async () => {
+  it("filters timeline points by preset and range windows accurately", () => {
+    const pts = [
+      { x: 0, balance_cents: 10000, label: "NOV 2026", raw_month_year: 202611 },
+      { x: 1, balance_cents: 20000, label: "DEC 2026", raw_month_year: 202612 },
+      { x: 2, balance_cents: 30000, label: "JAN 2027", raw_month_year: 202701 },
+      { x: 3, balance_cents: 40000, label: "FEB 2027", raw_month_year: 202702 },
+    ];
+    expect(filterBalancePoints(pts, "from_now", "all", 202612).map((p) => p.raw_month_year)).toEqual([
+      202612, 202701, 202702,
+    ]);
+    expect(filterBalancePoints(pts, "until_now", "3m", 202701).map((p) => p.raw_month_year)).toEqual([
+      202611, 202612, 202701,
+    ]);
+  });
+
+  it("renders Overview trend/extremes charts and switches to Monthly Analysis breakdown bars", async () => {
     setAccessToken("test-token");
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -37,6 +54,17 @@ describe("MonthlyAnalysisPage", () => {
           },
           preference: null,
           active_context: null,
+        });
+      }
+      if (url.endsWith("/api/v1/balances/overview")) {
+        return jsonResp({
+          current_cents: 300000,
+          previous_cents: 250000,
+          current_month_year: 202702,
+          points: [
+            { x: 0, balance_cents: 120000, label: "JAN 2027", raw_month_year: 202701 },
+            { x: 1, balance_cents: 300000, label: "FEB 2027", raw_month_year: 202702 },
+          ],
         });
       }
       return jsonResp({
@@ -67,8 +95,15 @@ describe("MonthlyAnalysisPage", () => {
     );
 
     await waitFor(() => {
+      expect(screen.getByRole("img", { name: "Balance trend chart" })).toBeInTheDocument();
+      expect(screen.getByRole("img", { name: "Monthly balance extremes chart" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("tab", { name: "Monthly Analysis" }));
+
+    await waitFor(() => {
       expect(screen.getAllByText("Salary").length).toBeGreaterThan(0);
-      expect(screen.getByText("Groceries")).toBeInTheDocument();
+      expect(screen.getAllByText("Groceries").length).toBeGreaterThan(0);
     });
   });
 });
