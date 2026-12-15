@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setAccessToken } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth-context";
@@ -16,11 +16,12 @@ function jsonResp(payload: unknown) {
 
 describe("CategoriesPage", () => {
   afterEach(() => {
+    cleanup();
     window.localStorage.clear();
     vi.restoreAllMocks();
   });
 
-  it("renders category hierarchy, contrast ratio, and merge panel", async () => {
+  it("renders category hierarchy, WCAG colour picker swatches, contrast ratio, and modal merge preview", async () => {
     setAccessToken("test-token");
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -37,6 +38,18 @@ describe("CategoriesPage", () => {
           },
           preference: null,
           active_context: null,
+        });
+      }
+      if (url.includes("/merge/preview")) {
+        return jsonResp({
+          source_id: 11,
+          destination_id: 10,
+          outcome: "eligible",
+          digest: "dig-1",
+          transfer_count: 1,
+          collapse_count: 0,
+          conflict_count: 0,
+          reason_code: null,
         });
       }
       if (url.includes("/api/v1/categories")) {
@@ -98,6 +111,21 @@ describe("CategoriesPage", () => {
       expect(screen.getByText("Child #10")).toBeInTheDocument();
       expect(screen.getByText(/Contrast 17\.4:1/)).toBeInTheDocument();
       expect(screen.getByText("Strict Category Merge")).toBeInTheDocument();
+    });
+
+    // Open curated Rails swatch palette and pick a swatch
+    fireEvent.click(screen.getByRole("button", { name: "Colour palette" }));
+    fireEvent.click(screen.getByRole("button", { name: "Emerald" }));
+    expect((screen.getByLabelText("Hex Colour") as HTMLInputElement).value).toBe("#10b981");
+
+    // Trigger strict merge preview modal
+    fireEvent.change(screen.getByLabelText("Source Category"), { target: { value: "11" } });
+    fireEvent.change(screen.getByLabelText("Destination Category"), { target: { value: "10" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview Merge" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("dialog", { name: "Strict Category Merge" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Confirm Merge" })).toBeInTheDocument();
     });
   });
 });

@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { ColourPickerField } from "@/components/ColourPickerField";
+import { ModalDialog } from "@/components/ModalDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,6 +20,7 @@ import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
 import type { CategoryMergePlanDto } from "@/types/generated/CategoryMergePlanDto";
+import type { TextColourMode } from "@/types/generated/TextColourMode";
 
 export function CategoriesPage() {
   const { locale } = useAuth();
@@ -26,10 +29,13 @@ export function CategoriesPage() {
 
   const [name, setName] = useState("");
   const [colour, setColour] = useState("#0f172a");
+  const [textColourMode, setTextColourMode] = useState<TextColourMode>("automatic");
+  const [manualTextColour, setManualTextColour] = useState("#ffffff");
   const [parentId, setParentId] = useState("");
   const [mergeSourceId, setMergeSourceId] = useState("");
   const [mergeDestId, setMergeDestId] = useState("");
   const [mergePlan, setMergePlan] = useState<CategoryMergePlanDto | null>(null);
+  const [mergeModalOpen, setMergeModalOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const catQuery = useQuery({
@@ -37,11 +43,17 @@ export function CategoriesPage() {
     queryFn: () => listCategories(),
   });
 
-  const categories = catQuery.data?.categories ?? [];
+  const categories = Array.isArray(catQuery.data?.categories)
+    ? catQuery.data.categories
+    : [];
   const topLevelParents = categories.filter((c) => c.parent_category_id === null);
 
   const onErr = (err: unknown) => {
-    setNotice(err instanceof ApiClientError ? translateErrorKey(locale, err.body.error_key) : t.errors.generic);
+    setNotice(
+      err instanceof ApiClientError
+        ? translateErrorKey(locale, err.body.error_key)
+        : t.errors.generic,
+    );
   };
 
   const createMutation = useMutation({
@@ -49,6 +61,8 @@ export function CategoriesPage() {
       createCategoryApi({
         category_name: name.trim(),
         colour,
+        text_colour_mode: textColourMode,
+        text_colour: textColourMode === "manual" ? manualTextColour : undefined,
         parent_category_id: parentId ? Number(parentId) : undefined,
       }),
     onSuccess: () => {
@@ -80,9 +94,12 @@ export function CategoriesPage() {
 
   const previewMergeMutation = useMutation({
     mutationFn: () =>
-      previewCategoryMergeApi(Number(mergeSourceId), { destination_id: Number(mergeDestId) }),
+      previewCategoryMergeApi(Number(mergeSourceId), {
+        destination_id: Number(mergeDestId),
+      }),
     onSuccess: (plan) => {
       setMergePlan(plan);
+      setMergeModalOpen(true);
       setNotice(plan.reason_code ?? null);
     },
     onError: onErr,
@@ -99,6 +116,7 @@ export function CategoriesPage() {
     },
     onSuccess: (res) => {
       setMergePlan(null);
+      setMergeModalOpen(false);
       setNotice(`Merge ${res.status}`);
       void queryClient.invalidateQueries({ queryKey: ["categories"] });
     },
@@ -117,20 +135,16 @@ export function CategoriesPage() {
               {notice}
             </p>
           )}
-          <div className="grid gap-3 md:grid-cols-4">
+          <div className="grid gap-3 md:grid-cols-3">
             <div className="space-y-1">
               <Label htmlFor="cat-name">Category Name</Label>
               <Input id="cat-name" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="cat-colour">Hex Colour</Label>
-              <Input id="cat-colour" value={colour} onChange={(e) => setColour(e.target.value)} />
-            </div>
-            <div className="space-y-1">
               <Label htmlFor="cat-parent">Parent (optional)</Label>
               <select
                 id="cat-parent"
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
                 value={parentId}
                 onChange={(e) => setParentId(e.target.value)}
               >
@@ -143,11 +157,25 @@ export function CategoriesPage() {
               </select>
             </div>
             <div className="flex items-end">
-              <Button disabled={!name.trim() || createMutation.isPending} onClick={() => createMutation.mutate()}>
+              <Button
+                disabled={!name.trim() || createMutation.isPending}
+                onClick={() => createMutation.mutate()}
+              >
                 {t.addCategory}
               </Button>
             </div>
           </div>
+
+          <ColourPickerField
+            id="cat-colour"
+            previewName={name}
+            colour={colour}
+            onChangeColour={setColour}
+            textColourMode={textColourMode}
+            onChangeTextColourMode={setTextColourMode}
+            manualTextColour={manualTextColour}
+            onChangeManualTextColour={setManualTextColour}
+          />
 
           <div className="space-y-2">
             {categories.map((cat) => (
@@ -162,7 +190,9 @@ export function CategoriesPage() {
                   >
                     {cat.category_name}
                   </span>
-                  {cat.parent_category_id && <Badge variant="secondary">Child #{cat.parent_category_id}</Badge>}
+                  {cat.parent_category_id && (
+                    <Badge variant="secondary">Child #{cat.parent_category_id}</Badge>
+                  )}
                   {!cat.active && <Badge variant="destructive">Inactive</Badge>}
                   <span className="text-xs text-muted-foreground">
                     Contrast {cat.colour_contrast_ratio.toFixed(1)}:1 | Cash rollup{" "}
@@ -171,10 +201,18 @@ export function CategoriesPage() {
                 </div>
                 {!cat.built_in && (
                   <div className="flex gap-2">
-                    <Button variant="secondary" size="sm" onClick={() => toggleActiveMutation.mutate(cat)}>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => toggleActiveMutation.mutate(cat)}
+                    >
                       {cat.active ? "Deactivate" : "Activate"}
                     </Button>
-                    <Button variant="outline" size="sm" onClick={() => deleteMutation.mutate(cat.id)}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => deleteMutation.mutate(cat.id)}
+                    >
                       {t.deleteItem}
                     </Button>
                   </div>
@@ -195,7 +233,7 @@ export function CategoriesPage() {
               <Label htmlFor="merge-source">Source Category</Label>
               <select
                 id="merge-source"
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
                 value={mergeSourceId}
                 onChange={(e) => setMergeSourceId(e.target.value)}
               >
@@ -213,7 +251,7 @@ export function CategoriesPage() {
               <Label htmlFor="merge-dest">Destination Category</Label>
               <select
                 id="merge-dest"
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
                 value={mergeDestId}
                 onChange={(e) => setMergeDestId(e.target.value)}
               >
@@ -235,19 +273,55 @@ export function CategoriesPage() {
               >
                 Preview Merge
               </Button>
-              {mergePlan?.outcome === "eligible" && (
-                <Button onClick={() => applyMergeMutation.mutate()}>Confirm Merge</Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <ModalDialog
+        open={mergeModalOpen && mergePlan !== null}
+        title={t.categoryMergeTitle}
+        onClose={() => setMergeModalOpen(false)}
+      >
+        {mergePlan && (
+          <div className="space-y-4 text-sm">
+            <div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-muted/30 p-3 text-xs sm:grid-cols-4">
+              <div>
+                <div className="text-muted-foreground">Outcome</div>
+                <div className="font-semibold">{mergePlan.outcome}</div>
+              </div>
+              <div>
+                <div className="text-muted-foreground">Transfers</div>
+                <div className="font-mono font-semibold">{mergePlan.transfer_count}</div>
+              </div>
+              <div>
+                <div className="text-muted-foreground">Collapses</div>
+                <div className="font-mono font-semibold">{mergePlan.collapse_count}</div>
+              </div>
+              <div>
+                <div className="text-muted-foreground">Conflicts</div>
+                <div className="font-mono font-semibold">{mergePlan.conflict_count}</div>
+              </div>
+            </div>
+            {mergePlan.reason_code && (
+              <Badge variant="destructive">{mergePlan.reason_code}</Badge>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setMergeModalOpen(false)}>
+                {t.closeLabel}
+              </Button>
+              {mergePlan.outcome === "eligible" && (
+                <Button
+                  disabled={applyMergeMutation.isPending}
+                  onClick={() => applyMergeMutation.mutate()}
+                >
+                  Confirm Merge
+                </Button>
               )}
             </div>
           </div>
-          {mergePlan && (
-            <div className="rounded bg-muted/50 p-3 text-xs">
-              Outcome: <strong>{mergePlan.outcome}</strong> | Transfers: {mergePlan.transfer_count} |
-              Collapses: {mergePlan.collapse_count} | Conflicts: {mergePlan.conflict_count}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+        )}
+      </ModalDialog>
     </div>
   );
 }
