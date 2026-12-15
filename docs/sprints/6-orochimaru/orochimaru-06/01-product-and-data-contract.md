@@ -2,7 +2,7 @@
 
 ## Status
 
-In progress — documentation initialized on branch `feature/orochimaru-06` (branched from `feature/orochimaru-05`).
+Complete — all 5 slices implemented on branch `feature/orochimaru-06` (branched from `feature/orochimaru-05`).
 
 ## Goal
 

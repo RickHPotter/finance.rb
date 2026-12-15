@@ -20,6 +20,7 @@ import { CashTransactionsPage } from "@/routes/CashTransactionsPage";
 import { CategoriesPage } from "@/routes/CategoriesPage";
 import { ConversationsPage } from "@/routes/ConversationsPage";
 import { ExchangesPage } from "@/routes/ExchangesPage";
+import { FiscalImportsPage } from "@/routes/FiscalImportsPage";
 import { FriendsPage } from "@/routes/FriendsPage";
 import { LineItemsPage } from "@/routes/LineItemsPage";
 import { LoginPage } from "@/routes/LoginPage";
@@ -77,6 +78,9 @@ function ShellLayout() {
                   </Link>
                   <Link to="/subscriptions" className="hover:text-foreground">
                     {t.navSubscriptions}
+                  </Link>
+                  <Link to="/fiscal-imports" className="hover:text-foreground">
+                    {t.navFiscalImports}
                   </Link>
                   <Link to="/analysis" className="hover:text-foreground">
                     {t.navAnalysis}
@@ -253,6 +257,14 @@ function SubscriptionsRouteComponent() {
   return isAuthenticated ? <SubscriptionsPage /> : <LoginRouteComponent />;
 }
 
+function FiscalImportsRouteComponent() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return null;
+  }
+  return isAuthenticated ? <FiscalImportsPage /> : <LoginRouteComponent />;
+}
+
 const rootRoute = createRootRoute({
   component: ShellLayout,
 });
@@ -353,6 +365,12 @@ const subscriptionsRoute = createRoute({
   component: SubscriptionsRouteComponent,
 });
 
+const fiscalImportsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/fiscal-imports",
+  component: FiscalImportsRouteComponent,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
@@ -370,6 +388,7 @@ const routeTree = rootRoute.addChildren([
   categoriesRoute,
   lineItemsRoute,
   subscriptionsRoute,
+  fiscalImportsRoute,
 ]);
 
 const router = createRouter({ routeTree });

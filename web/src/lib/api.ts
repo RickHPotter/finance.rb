@@ -1,5 +1,7 @@
 import type { ApiErrorBody } from "@/types/generated/ApiErrorBody";
 import type { ApplyReconciliationRequest } from "@/types/generated/ApplyReconciliationRequest";
+import type { AttachmentDto } from "@/types/generated/AttachmentDto";
+import type { AttachmentListResponse } from "@/types/generated/AttachmentListResponse";
 import type { AttachSubscriptionTransactionsRequest } from "@/types/generated/AttachSubscriptionTransactionsRequest";
 import type { AuditOperationDetailResponse } from "@/types/generated/AuditOperationDetailResponse";
 import type { AuditOperationListResponse } from "@/types/generated/AuditOperationListResponse";
@@ -23,6 +25,8 @@ import type { CategoryMergePlanDto } from "@/types/generated/CategoryMergePlanDt
 import type { CategoryMergePreviewRequest } from "@/types/generated/CategoryMergePreviewRequest";
 import type { ContextDto } from "@/types/generated/ContextDto";
 import type { ContextListResponse } from "@/types/generated/ContextListResponse";
+import type { ConvertFiscalDraftRequest } from "@/types/generated/ConvertFiscalDraftRequest";
+import type { ConvertFiscalDraftResponse } from "@/types/generated/ConvertFiscalDraftResponse";
 import type { ConversationDetailResponse } from "@/types/generated/ConversationDetailResponse";
 import type { ConversationListResponse } from "@/types/generated/ConversationListResponse";
 import type { ConversationSummaryDto } from "@/types/generated/ConversationSummaryDto";
@@ -32,6 +36,7 @@ import type { CreateCashTransactionRequest } from "@/types/generated/CreateCashT
 import type { CreateCategoryRequest } from "@/types/generated/CreateCategoryRequest";
 import type { CreateContextRequest } from "@/types/generated/CreateContextRequest";
 import type { CreateEntityRequest } from "@/types/generated/CreateEntityRequest";
+import type { CreateFiscalReceiptDraftRequest } from "@/types/generated/CreateFiscalReceiptDraftRequest";
 import type { CreateFriendshipRequest } from "@/types/generated/CreateFriendshipRequest";
 import type { CreatePiggyBankRequest } from "@/types/generated/CreatePiggyBankRequest";
 import type { CreateSubscriptionRequest } from "@/types/generated/CreateSubscriptionRequest";
@@ -43,6 +48,9 @@ import type { EntityTransactionDto } from "@/types/generated/EntityTransactionDt
 import type { EntityTransactionListResponse } from "@/types/generated/EntityTransactionListResponse";
 import type { ExecuteMessageActionRequest } from "@/types/generated/ExecuteMessageActionRequest";
 import type { ExecuteRollbackRequest } from "@/types/generated/ExecuteRollbackRequest";
+import type { FiscalParseResponse } from "@/types/generated/FiscalParseResponse";
+import type { FiscalReceiptDraftDto } from "@/types/generated/FiscalReceiptDraftDto";
+import type { FiscalReceiptDraftListResponse } from "@/types/generated/FiscalReceiptDraftListResponse";
 import type { FriendshipDto } from "@/types/generated/FriendshipDto";
 import type { FriendshipListResponse } from "@/types/generated/FriendshipListResponse";
 import type { HealthResponse } from "@/types/generated/HealthResponse";
@@ -54,6 +62,7 @@ import type { MergeReferencesResponse } from "@/types/generated/MergeReferencesR
 import type { MessageActionOutcomeDto } from "@/types/generated/MessageActionOutcomeDto";
 import type { MessageDto } from "@/types/generated/MessageDto";
 import type { MonthlyAnalysisResponse } from "@/types/generated/MonthlyAnalysisResponse";
+import type { ParseFiscalImportRequest } from "@/types/generated/ParseFiscalImportRequest";
 import type { PiggyBankDto } from "@/types/generated/PiggyBankDto";
 import type { PiggyBankListResponse } from "@/types/generated/PiggyBankListResponse";
 import type { PreviewReconciliationRequest } from "@/types/generated/PreviewReconciliationRequest";
@@ -167,7 +176,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   if (!headers.has("Accept")) {
     headers.set("Accept", "application/json");
   }
-  if (init.body && !headers.has("Content-Type")) {
+  if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
   const token = getAccessToken();
@@ -801,4 +810,92 @@ export function bulkUpdateSubscriptionsApi(
 
 export function deleteSubscriptionApi(id: number): Promise<void> {
   return apiFetch<void>(`/api/v1/subscriptions/${id}`, { method: "DELETE" });
+}
+
+export function listAttachments(
+  recordType: string,
+  recordId: number,
+): Promise<AttachmentListResponse> {
+  return apiFetch<AttachmentListResponse>(
+    `/api/v1/attachments${buildQuery({ record_type: recordType, record_id: recordId })}`,
+  );
+}
+
+export function uploadAttachmentApi(
+  recordType: string,
+  recordId: number,
+  file: File,
+  name?: string,
+): Promise<AttachmentDto> {
+  const form = new FormData();
+  form.set("record_type", recordType);
+  form.set("record_id", String(recordId));
+  if (name) form.set("name", name);
+  form.set("file", file);
+  return apiFetch<AttachmentDto>("/api/v1/attachments", { method: "POST", body: form });
+}
+
+export function deleteAttachmentApi(id: number): Promise<void> {
+  return apiFetch<void>(`/api/v1/attachments/${id}`, { method: "DELETE" });
+}
+
+export function parseFiscalFileApi(file: File): Promise<FiscalParseResponse> {
+  const form = new FormData();
+  form.set("file", file);
+  return apiFetch<FiscalParseResponse>("/api/v1/fiscal_imports/parse", {
+    method: "POST",
+    body: form,
+  });
+}
+
+export function parseFiscalSourceApi(
+  payload: ParseFiscalImportRequest,
+): Promise<FiscalParseResponse> {
+  return apiFetch<FiscalParseResponse>("/api/v1/fiscal_imports/parse", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listFiscalDrafts(): Promise<FiscalReceiptDraftListResponse> {
+  return apiFetch<FiscalReceiptDraftListResponse>("/api/v1/fiscal_drafts");
+}
+
+export function createFiscalDraftApi(
+  payload: CreateFiscalReceiptDraftRequest,
+): Promise<FiscalReceiptDraftDto> {
+  return apiFetch<FiscalReceiptDraftDto>("/api/v1/fiscal_drafts", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function retryFiscalDraftOcrApi(id: number): Promise<FiscalReceiptDraftDto> {
+  return apiFetch<FiscalReceiptDraftDto>(`/api/v1/fiscal_drafts/${id}/retry_ocr`, {
+    method: "POST",
+  });
+}
+
+export function convertFiscalDraftCashApi(
+  id: number,
+  payload: ConvertFiscalDraftRequest,
+): Promise<ConvertFiscalDraftResponse> {
+  return apiFetch<ConvertFiscalDraftResponse>(`/api/v1/fiscal_drafts/${id}/convert_cash`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function convertFiscalDraftCardApi(
+  id: number,
+  payload: ConvertFiscalDraftRequest,
+): Promise<ConvertFiscalDraftResponse> {
+  return apiFetch<ConvertFiscalDraftResponse>(`/api/v1/fiscal_drafts/${id}/convert_card`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteFiscalDraftApi(id: number): Promise<void> {
+  return apiFetch<void>(`/api/v1/fiscal_drafts/${id}`, { method: "DELETE" });
 }
