@@ -1,0 +1,62 @@
+# syntax=docker/dockerfile:1
+# check=error=true
+
+# Stage 1: Build React + PWA bundle into web/dist
+FROM docker.io/library/node:22-bookworm-slim AS web-builder
+
+WORKDIR /app/web
+
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+
+COPY web/ ./
+RUN npm run build
+
+# Stage 2: Compile Rust binaries (finance-web embeds web/dist via rust-embed, finance-jobs handles worker/OCR)
+FROM docker.io/library/rust:1-bookworm AS rust-builder
+
+WORKDIR /app
+
+COPY Cargo.toml Cargo.lock ./
+COPY crates crates
+COPY --from=web-builder /app/web/dist ./web/dist
+
+RUN cargo build --release --locked -p finance-web -p finance-jobs && \
+    strip /app/target/release/finance-web /app/target/release/finance-jobs
+
+# Stage 3: Minimal runtime image with Tesseract (por+eng) + Poppler for receipt/PDF OCR
+FROM docker.io/library/debian:bookworm-slim AS runtime
+
+WORKDIR /app
+
+RUN apt-get update -qq && \
+    apt-get install --no-install-recommends -y \
+      ca-certificates \
+      curl \
+      poppler-utils \
+      tesseract-ocr \
+      tesseract-ocr-por \
+      tesseract-ocr-eng && \
+    rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
+
+RUN groupadd --system --gid 1000 rails && \
+    useradd --system --uid 1000 --gid 1000 --create-home --shell /bin/bash rails && \
+    mkdir -p /rails/storage /app/storage && \
+    chown -R rails:rails /rails /app
+
+COPY --from=rust-builder /app/target/release/finance-web /usr/local/bin/finance-web
+COPY --from=rust-builder /app/target/release/finance-jobs /usr/local/bin/finance-jobs
+COPY --chmod=0755 bin/homolog-entrypoint /usr/local/bin/homolog-entrypoint
+
+ENV APP_ENV="homolog" \
+    RAILS_ENV="homolog" \
+    BIND_HOST="0.0.0.0" \
+    PORT="3000" \
+    STORAGE_ROOT="/rails/storage" \
+    RUST_LOG="info,finance_web=info,finance_jobs=info,sqlx=warn"
+
+USER 1000:1000
+
+ENTRYPOINT ["/usr/local/bin/homolog-entrypoint"]
+EXPOSE 3000
+CMD ["finance-web"]

@@ -311,4 +311,32 @@ mod tests {
         assert!(!debug.contains("top-secret-jwt"));
         assert!(debug.contains("[REDACTED]"));
     }
+
+    #[test]
+    fn parses_kamal_homolog_container_environment_verbatim() {
+        let cfg = AppConfig::from_lookup(lookup_from(&[
+            ("APP_ENV", "homolog"),
+            ("RAILS_ENV", "homolog"),
+            ("BIND_HOST", "0.0.0.0"),
+            ("PORT", "3000"),
+            ("STORAGE_ROOT", "/rails/storage"),
+            ("POSTGRES_DATABASE", "finance_homolog"),
+            ("POSTGRES_USERNAME", "postgres"),
+            ("POSTGRES_PASSWORD", "hmg-pw"),
+            ("POSTGRES_HOST", "financerb-homolog-db"),
+            ("POSTGRES_PORT", "5432"),
+            ("SECRET_KEY_BASE", "kamal-rails-secret-key-base"),
+        ]))
+        .unwrap();
+
+        assert_eq!(cfg.env, AppEnv::Homolog);
+        assert_eq!(cfg.host, "0.0.0.0");
+        assert_eq!(cfg.port, 3000);
+        assert_eq!(cfg.storage_root, PathBuf::from("/rails/storage"));
+        assert_eq!(cfg.jwt_secret, "kamal-rails-secret-key-base");
+        assert_eq!(
+            cfg.database_url,
+            "postgres://postgres:hmg-pw@financerb-homolog-db:5432/finance_homolog"
+        );
+    }
 }

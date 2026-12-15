@@ -3,22 +3,31 @@
 proxy:
   host: homolog.30fev.com
 
+builder:
+  dockerfile: Dockerfile.homolog
+
 volumes:
   - "financerb_homolog_storage:/rails/storage"
 
+aliases:
+  shell: app exec --interactive --reuse "bash"
+  logs: app logs -f
+  worker-once: app exec --reuse "finance-jobs --once"
+
 env:
   clear:
+    APP_ENV: homolog
     RAILS_ENV: homolog
-    SOLID_QUEUE_IN_PUMA: true
-    APPSIGNAL_APP_ENV: homolog
+    BIND_HOST: 0.0.0.0
+    PORT: 3000
+    STORAGE_ROOT: /rails/storage
     APP_HOST: homolog.30fev.com
     POSTGRES_DATABASE: finance_homolog
     POSTGRES_USERNAME: postgres
     POSTGRES_HOST: financerb-homolog-db
     POSTGRES_PORT: 5432
+    RUST_LOG: "info,finance_web=info,finance_jobs=info,sqlx=warn"
   secret:
-    - APPSIGNAL_PUSH_API_KEY
-    - RAILS_MASTER_KEY
     - SECRET_KEY_BASE
     - POSTGRES_PASSWORD
 

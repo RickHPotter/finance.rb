@@ -35,3 +35,10 @@
 /app/assets/builds/*
 !/app/assets/builds/.keep
 /public/assets
+
+# Ignore Rust / Vite / Tauri host build artifacts.
+/target/
+/src-tauri/target/
+/web/node_modules/
+/web/dist/
+/web/dev-dist/
