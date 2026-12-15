@@ -11,7 +11,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
-use crate::routes::{auth, contexts, conversations, friendships, health, profile};
+use crate::routes::{auth, cards_and_banks, contexts, conversations, friendships, health, profile};
 use crate::state::AppState;
 
 const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
@@ -66,6 +66,30 @@ pub fn api_routes() -> Router<AppState> {
         .route(
             "/conversations/{public_id}/read",
             patch(conversations::mark_read),
+        )
+        .route("/banks", get(cards_and_banks::banks_index))
+        .route("/cards", get(cards_and_banks::cards_index))
+        .route(
+            "/user_bank_accounts",
+            get(cards_and_banks::bank_accounts_index)
+                .post(cards_and_banks::bank_accounts_create),
+        )
+        .route(
+            "/user_bank_accounts/{id}/active",
+            patch(cards_and_banks::bank_accounts_set_active),
+        )
+        .route(
+            "/user_cards",
+            get(cards_and_banks::user_cards_index).post(cards_and_banks::user_cards_create),
+        )
+        .route(
+            "/user_cards/{id}",
+            patch(cards_and_banks::user_cards_update),
+        )
+        .route(
+            "/user_cards/{id}/references",
+            get(cards_and_banks::user_card_references_index)
+                .post(cards_and_banks::user_card_references_resolve),
         )
         .fallback(not_found_fallback)
 }

@@ -6,6 +6,13 @@ pub mod types;
 
 pub use config::{AppConfig, AppEnv, ConfigError};
 pub use pool::{DbError, PoolSettings, connect_pool, health_check};
+pub use repos::cards_and_banks::{
+    BankRecord, CardOrBankError, CardRecord, CreateBankAccountInput, CreateUserCardInput,
+    ReferenceRecord, UpdateUserCardInput, UserBankAccountRecord, UserCardRecord,
+    create_user_bank_account, create_user_card, find_or_create_reference_for_date,
+    find_owned_user_card, list_banks, list_cards, list_references_for_card,
+    list_user_bank_accounts, list_user_cards, set_user_bank_account_active, update_user_card,
+};
 pub use repos::contexts::{
     ContextMutationError, archive_context, create_derived_context, delete_derived_context,
     find_owned_context, list_contexts_for_user, resolve_active_context, switch_active_context,
