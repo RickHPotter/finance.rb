@@ -12,9 +12,7 @@ import {
 } from "@tanstack/react-router";
 import { AppShell } from "@/components/AppShell";
 import { AppTabs } from "@/components/AppTabs";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
-import { getTranslations } from "@/lib/i18n";
 import { NotificationProvider } from "@/lib/notifications";
 import { AuditsPage } from "@/routes/AuditsPage";
 import { BudgetsPage } from "@/routes/BudgetsPage";
@@ -23,6 +21,7 @@ import { CardsAccountsPage } from "@/routes/CardsAccountsPage";
 import { CashTransactionsPage } from "@/routes/CashTransactionsPage";
 import { CategoriesPage } from "@/routes/CategoriesPage";
 import { ConversationsPage } from "@/routes/ConversationsPage";
+import { DonationPage } from "@/routes/DonationPage";
 import { EntitiesPage } from "@/routes/EntitiesPage";
 import { ExchangesPage } from "@/routes/ExchangesPage";
 import { FiscalImportsPage } from "@/routes/FiscalImportsPage";
@@ -103,23 +102,6 @@ function LoginRouteComponent() {
         void navigate({ to: resolveLandingPath(me?.preference?.landing_page) })
       }
     />
-  );
-}
-
-function DonateRouteComponent() {
-  const { locale } = useAuth();
-  const t = getTranslations(locale);
-  return (
-    <main className="mx-auto max-w-2xl space-y-4 px-4 py-8 text-left">
-      <Card>
-        <CardHeader>
-          <CardTitle>{t.donateTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">
-          {t.donateSubtitle}
-        </CardContent>
-      </Card>
-    </main>
   );
 }
 
@@ -328,7 +310,7 @@ const fiscalImportsRoute = createRoute({
 const donateRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/donate",
-  component: DonateRouteComponent,
+  component: DonationPage,
 });
 
 const routeTree = rootRoute.addChildren([

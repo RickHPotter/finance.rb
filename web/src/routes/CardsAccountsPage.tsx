@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import { CurrencyInput } from "@/components/CurrencyInput";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,7 +42,7 @@ export function CardsAccountsPage({
   const [cardKind, setCardKind] = useState<"credit" | "prepaid" | "debit">("credit");
   const [dueDay, setDueDay] = useState("10");
   const [closingDays, setClosingDays] = useState("7");
-  const [creditLimit, setCreditLimit] = useState("500000");
+  const [creditLimitCents, setCreditLimitCents] = useState(500000);
   const [debitBankAccId, setDebitBankAccId] = useState("");
   const [refCardId, setRefCardId] = useState<number | null>(null);
   const [srcMonthYear, setSrcMonthYear] = useState("2027-02");
@@ -104,7 +105,7 @@ export function CardsAccountsPage({
         due_date_day: cardKind === "credit" ? Number(dueDay) : undefined,
         days_until_due_date: cardKind === "credit" ? Number(closingDays) : undefined,
         min_spend: cardKind === "credit" ? 0 : undefined,
-        credit_limit: cardKind === "credit" ? Number(creditLimit) : undefined,
+        credit_limit: cardKind === "credit" ? Math.abs(creditLimitCents) : undefined,
         user_bank_account_id:
           cardKind === "debit" && debitBankAccId ? Number(debitBankAccId) : undefined,
       }),
@@ -251,10 +252,11 @@ export function CardsAccountsPage({
                   value={closingDays}
                   onChange={(e) => setClosingDays(e.target.value)}
                 />
-                <Input
-                  type="number"
-                  value={creditLimit}
-                  onChange={(e) => setCreditLimit(e.target.value)}
+                <CurrencyInput
+                  id="card-credit-limit"
+                  label={t.amountLabel}
+                  valueCents={creditLimitCents}
+                  onChangeCents={setCreditLimitCents}
                 />
               </>
             )}

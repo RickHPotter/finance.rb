@@ -104,6 +104,7 @@ describe("CardsAccountsPage", () => {
       expect(screen.getByText("Main Checking")).toBeInTheDocument();
       expect(screen.getByText("Nu Platinum")).toBeInTheDocument();
       expect(screen.getByText("02/2027")).toBeInTheDocument();
+      expect(document.getElementById("card-credit-limit")).toBeInTheDocument();
     });
   });
 });
