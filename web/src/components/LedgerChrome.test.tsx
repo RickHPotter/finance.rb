@@ -1,0 +1,112 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  CalculatorWidget,
+  evaluateArithmetic,
+  SelectionSumBar,
+} from "@/components/CalculatorWidget";
+import { CurrencyInput } from "@/components/CurrencyInput";
+import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelector";
+import { AuthProvider } from "@/lib/auth-context";
+import { formatAbsoluteCentsInput, parseCurrencyToCents } from "@/lib/money";
+
+function wrap(node: React.ReactNode) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return (
+    <QueryClientProvider client={qc}>
+      <AuthProvider>{node}</AuthProvider>
+    </QueryClientProvider>
+  );
+}
+
+describe("OROCHIMARU-10 Slice 1 financial inputs & chrome", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("parses Brazilian and US decimals to exact integer cents and toggles sign", () => {
+    expect(parseCurrencyToCents("123,45")).toBe(12345);
+    expect(parseCurrencyToCents("-1.234,56")).toBe(-123456);
+    expect(parseCurrencyToCents("49.90")).toBe(4990);
+    expect(formatAbsoluteCentsInput(-5025)).toBe("50.25");
+
+    const onChange = vi.fn();
+    render(
+      wrap(
+        <CurrencyInput
+          id="amount"
+          label="Amount"
+          valueCents={-10000}
+          onChangeCents={onChange}
+        />,
+      ),
+    );
+
+    const input = screen.getByLabelText("Amount");
+    fireEvent.change(input, { target: { value: "250,75" } });
+    expect(onChange).toHaveBeenLastCalledWith(-25075);
+
+    fireEvent.click(screen.getByRole("button", { name: "Expense (-)" }));
+    expect(onChange).toHaveBeenLastCalledWith(25075);
+  });
+
+  it("navigates years, picks months, and shows period summary header", () => {
+    const onYear = vi.fn();
+    const onMonth = vi.fn();
+    const onAll = vi.fn();
+
+    render(
+      wrap(
+        <div>
+          <MonthYearHeader periodLabel="2027-04" totalCents={-33340} />
+          <MonthYearSelector
+            year={2027}
+            month={4}
+            years={[2026, 2027, 2028]}
+            countsByMonth={{ 4: 120 }}
+            onChangeYear={onYear}
+            onSelectMonth={onMonth}
+            onSelectAll={onAll}
+          />
+        </div>,
+      ),
+    );
+
+    expect(screen.getByText("2027-04")).toBeInTheDocument();
+    expect(document.getElementById("priceSum")?.textContent).toContain("333");
+
+    fireEvent.click(screen.getByLabelText("Next year"));
+    expect(onYear).toHaveBeenCalledWith(2028);
+
+    fireEvent.click(screen.getByTitle("April: 120"));
+    expect(onMonth).toHaveBeenCalledWith(null);
+
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    expect(onAll).toHaveBeenCalled();
+  });
+
+  it("evaluates calculator expressions and shows selection sum bar", () => {
+    expect(evaluateArithmetic("125.50+24.50*2")).toBe(174.5);
+    expect(evaluateArithmetic("10/0")).toBeNull();
+
+    render(
+      wrap(
+        <div>
+          <SelectionSumBar selectedCount={2} selectedSumCents={-15000} />
+          <CalculatorWidget />
+        </div>,
+      ),
+    );
+
+    expect(document.getElementById("totalPriceSum")?.textContent).toContain("Selected sum (2)");
+
+    fireEvent.click(screen.getByLabelText("Calculator"));
+    const display = screen.getByLabelText("Calculator display");
+    fireEvent.change(display, { target: { value: "100+50" } });
+    fireEvent.keyDown(display, { key: "Enter" });
+
+    expect(screen.getByText("100+50 = 150")).toBeInTheDocument();
+  });
+});
