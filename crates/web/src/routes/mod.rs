@@ -1,3 +1,4 @@
+pub mod audits;
 pub mod auth;
 pub mod budgets;
 pub mod card_transactions;

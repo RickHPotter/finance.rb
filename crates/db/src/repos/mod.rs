@@ -1,3 +1,4 @@
+pub mod audits;
 pub mod budgets;
 pub mod card_transactions;
 pub mod cards_and_banks;
