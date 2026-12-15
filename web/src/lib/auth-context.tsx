@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import {
   clearAuthStorage,
   fetchMe,
@@ -9,20 +9,45 @@ import {
   setRefreshToken,
   setStoredContextId,
   switchContextApi,
+  updateLocaleApi,
+  updateProfileApi,
 } from "@/lib/api";
 import { normalizeLocale, type Locale } from "@/lib/i18n";
+import {
+  applyThemeToDocument,
+  normalizeThemeMode,
+  readStoredThemeMode,
+  resolveDarkMode,
+  writeStoredThemeMode,
+  type ThemeMode,
+} from "@/lib/theme";
 import type { AuthTokensResponse } from "@/types/generated/AuthTokensResponse";
 import type { MeResponse } from "@/types/generated/MeResponse";
+
+const LOCALE_STORAGE_KEY = "finance.locale";
+
+function readStoredLocale(): Locale {
+  try {
+    return normalizeLocale(window.localStorage.getItem(LOCALE_STORAGE_KEY));
+  } catch {
+    return "en";
+  }
+}
 
 interface AuthContextValue {
   isAuthenticated: boolean;
   isLoading: boolean;
   me: MeResponse | null;
   locale: Locale;
+  themeMode: ThemeMode;
+  isDark: boolean;
   login: (email: string, password: string) => Promise<AuthTokensResponse>;
   logout: () => void;
   switchContext: (contextId: number) => Promise<void>;
   refreshMe: () => Promise<void>;
+  setAppLocale: (next: Locale) => Promise<void>;
+  setThemeMode: (next: ThemeMode) => Promise<void>;
+  toggleTheme: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -30,12 +55,31 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [hasToken, setHasToken] = useState(() => Boolean(getAccessToken()));
+  const [guestLocale, setGuestLocale] = useState<Locale>(() => readStoredLocale());
+  const [themeMode, setThemeState] = useState<ThemeMode>(
+    () => readStoredThemeMode() ?? "system",
+  );
 
   const meQuery = useQuery({
     queryKey: ["auth", "me"],
     queryFn: fetchMe,
     enabled: hasToken,
   });
+
+  const me = hasToken ? (meQuery.data ?? null) : null;
+  const serverTheme = me?.preference?.theme;
+
+  useEffect(() => {
+    if (serverTheme) {
+      const normalized = normalizeThemeMode(serverTheme);
+      setThemeState(normalized);
+      writeStoredThemeMode(normalized);
+    }
+  }, [serverTheme]);
+
+  useEffect(() => {
+    applyThemeToDocument(themeMode);
+  }, [themeMode]);
 
   const applyTokens = (res: AuthTokensResponse) => {
     setAccessToken(res.access_token);
@@ -67,8 +111,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await queryClient.invalidateQueries({ queryKey: ["auth", "me"] });
   };
 
-  const me = hasToken ? (meQuery.data ?? null) : null;
-  const locale = normalizeLocale(me?.profile?.locale);
+  const setAppLocale = async (next: Locale) => {
+    setGuestLocale(next);
+    try {
+      window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage failures
+    }
+    if (hasToken) {
+      await updateLocaleApi(next);
+      await queryClient.invalidateQueries({ queryKey: ["auth", "me"] });
+    }
+  };
+
+  const setThemeMode = async (next: ThemeMode) => {
+    setThemeState(next);
+    writeStoredThemeMode(next);
+    applyThemeToDocument(next);
+    if (hasToken) {
+      await updateProfileApi({ preference: { theme: next } });
+      await queryClient.invalidateQueries({ queryKey: ["auth", "me"] });
+    }
+  };
+
+  const toggleTheme = async () => {
+    const currentlyDark = resolveDarkMode(themeMode);
+    await setThemeMode(currentlyDark ? "light" : "dark");
+  };
+
+  const locale = me?.profile?.locale
+    ? normalizeLocale(me.profile.locale)
+    : guestLocale;
+  const isDark = resolveDarkMode(themeMode);
 
   return (
     <AuthContext.Provider
@@ -77,10 +151,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLoading: hasToken && meQuery.isLoading,
         me,
         locale,
+        themeMode,
+        isDark,
         login,
         logout,
         switchContext,
         refreshMe,
+        setAppLocale,
+        setThemeMode,
+        toggleTheme,
       }}
     >
       {children}

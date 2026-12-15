@@ -7,9 +7,10 @@ import {
   createRoute,
   createRouter,
   useNavigate,
+  useRouterState,
 } from "@tanstack/react-router";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { AppShell } from "@/components/AppShell";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
 import { NotificationProvider } from "@/lib/notifications";
@@ -41,103 +42,94 @@ const queryClient = new QueryClient({
 });
 
 function ShellLayout() {
-  const { isAuthenticated, me, locale, logout } = useAuth();
-  const navigate = useNavigate();
+  const { isAuthenticated, isLoading, locale } = useAuth();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   const t = getTranslations(locale);
 
+  const isAuthScreen =
+    pathname === "/login" || (!isLoading && !isAuthenticated && pathname !== "/");
+
+  const navBar = (
+    <nav className="flex max-w-full items-center gap-1.5 overflow-x-auto rounded-xl border border-slate-700/70 bg-slate-900/75 px-2 py-1.5 text-xs text-slate-200 shadow-sm backdrop-blur-xs">
+      <Link
+        to="/"
+        className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white"
+      >
+        {t.navStatus}
+      </Link>
+      {isAuthenticated && (
+        <>
+          <Link to="/cash" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
+            {t.navCash}
+          </Link>
+          <Link to="/card-transactions" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
+            {t.navCardTx}
+          </Link>
+          <Link to="/cards" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
+            {t.navCards}
+          </Link>
+          <Link to="/budgets" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
+            {t.navBudgets}
+          </Link>
+          <Link to="/categories" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
+            {t.navCategories}
+          </Link>
+          <Link to="/line-items" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
+            {t.navLineItems}
+          </Link>
+          <Link to="/subscriptions" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
+            {t.navSubscriptions}
+          </Link>
+          <Link to="/fiscal-imports" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
+            {t.navFiscalImports}
+          </Link>
+          <Link to="/analysis" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
+            {t.navAnalysis}
+          </Link>
+          <Link to="/exchanges" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
+            {t.navExchanges}
+          </Link>
+          <Link to="/piggy-banks" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
+            {t.navPiggyBanks}
+          </Link>
+          <Link to="/audits" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
+            {t.navAudits}
+          </Link>
+          <Link to="/conversations" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
+            {t.navInbox}
+          </Link>
+          <Link to="/friends" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
+            {t.navFriends}
+          </Link>
+          <Link to="/settings" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
+            {t.navSettings}
+          </Link>
+        </>
+      )}
+    </nav>
+  );
+
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <header className="border-b border-border bg-card">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
-          <div className="flex items-center gap-4">
-            <Link to="/" className="text-base font-semibold tracking-tight">
-              {t.appName}
-            </Link>
-            <nav className="flex items-center gap-3 text-sm text-muted-foreground">
-              <Link to="/" className="hover:text-foreground">
-                {t.navStatus}
-              </Link>
-              {isAuthenticated && (
-                <>
-                  <Link to="/cash" className="hover:text-foreground">
-                    {t.navCash}
-                  </Link>
-                  <Link to="/card-transactions" className="hover:text-foreground">
-                    {t.navCardTx}
-                  </Link>
-                  <Link to="/cards" className="hover:text-foreground">
-                    {t.navCards}
-                  </Link>
-                  <Link to="/budgets" className="hover:text-foreground">
-                    {t.navBudgets}
-                  </Link>
-                  <Link to="/categories" className="hover:text-foreground">
-                    {t.navCategories}
-                  </Link>
-                  <Link to="/line-items" className="hover:text-foreground">
-                    {t.navLineItems}
-                  </Link>
-                  <Link to="/subscriptions" className="hover:text-foreground">
-                    {t.navSubscriptions}
-                  </Link>
-                  <Link to="/fiscal-imports" className="hover:text-foreground">
-                    {t.navFiscalImports}
-                  </Link>
-                  <Link to="/analysis" className="hover:text-foreground">
-                    {t.navAnalysis}
-                  </Link>
-                  <Link to="/exchanges" className="hover:text-foreground">
-                    {t.navExchanges}
-                  </Link>
-                  <Link to="/piggy-banks" className="hover:text-foreground">
-                    {t.navPiggyBanks}
-                  </Link>
-                  <Link to="/audits" className="hover:text-foreground">
-                    {t.navAudits}
-                  </Link>
-                  <Link to="/conversations" className="hover:text-foreground">
-                    {t.navInbox}
-                  </Link>
-                  <Link to="/friends" className="hover:text-foreground">
-                    {t.navFriends}
-                  </Link>
-                  <Link to="/settings" className="hover:text-foreground">
-                    {t.navSettings}
-                  </Link>
-                </>
-              )}
-            </nav>
-          </div>
-          <div className="flex items-center gap-3">
-            {me?.active_context && (
-              <Badge variant="secondary">{me.active_context.name}</Badge>
-            )}
-            {isAuthenticated ? (
-              <>
-                <span className="hidden text-xs text-muted-foreground sm:inline">
-                  {me?.profile?.display_name ?? me?.user.email}
-                </span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    logout();
-                    void navigate({ to: "/login" });
-                  }}
-                >
-                  {t.signOut}
-                </Button>
-              </>
-            ) : (
-              <Button variant="outline" size="sm" asChild>
-                <Link to="/login">{t.signIn}</Link>
-              </Button>
-            )}
-          </div>
-        </div>
-      </header>
+    <AppShell isAuthScreen={isAuthScreen} navSlot={navBar}>
       <Outlet />
-    </div>
+    </AppShell>
+  );
+}
+
+function DonateRouteComponent() {
+  const { locale } = useAuth();
+  const t = getTranslations(locale);
+  return (
+    <main className="mx-auto max-w-2xl space-y-4 px-4 py-8 text-left">
+      <Card>
+        <CardHeader>
+          <CardTitle>{t.donateTitle}</CardTitle>
+        </CardHeader>
+        <CardContent className="text-sm text-muted-foreground">
+          {t.donateSubtitle}
+        </CardContent>
+      </Card>
+    </main>
   );
 }
 
@@ -372,6 +364,12 @@ const fiscalImportsRoute = createRoute({
   component: FiscalImportsRouteComponent,
 });
 
+const donateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/donate",
+  component: DonateRouteComponent,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
@@ -390,6 +388,7 @@ const routeTree = rootRoute.addChildren([
   lineItemsRoute,
   subscriptionsRoute,
   fiscalImportsRoute,
+  donateRoute,
 ]);
 
 const router = createRouter({ routeTree });

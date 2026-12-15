@@ -264,6 +264,12 @@ Batch 3: Expressive Domain & Document Pipelines
 Batch 4: UI, Jobs & Cutover
 ├── OROCHIMARU-07: React + TS Frontend, Typed API & Rust Job Worker
 └── OROCHIMARU-08: Rails-vs-Rust Golden Parity Suite & HMG Cutover
+
+Batch 5: Rails UI/UX Parity (Visual & Interaction Cutover)
+├── OROCHIMARU-09: App Shell, Dark Mode, Iosevka Typography & 2-Tier Tabs
+├── OROCHIMARU-10: Ledger Workspace, Month/Year Scroller, Bulk Actions & Mobile FAB
+├── OROCHIMARU-11: Interactive Balances, Breakdown Charts & Trend Widgets
+└── OROCHIMARU-12: Domain Dialogs, Customization Pickers & Secondary Screens
 ```
 
 ## DEFERRED TO SPRINT 7
@@ -285,7 +291,7 @@ deploys targeting only HMG while production remains on Rails until ready for ful
 cutover. Sprint 7 then picks up `NARUTO-06` and future features directly on the Rust
 stack.
 
-## FINAL SIGN-OFF
+## SPRINT 6 STATUS
 
 | Feature | Scope | Status |
 | --- | --- | --- |
@@ -297,6 +303,10 @@ stack.
 | `OROCHIMARU-06` | ActiveStorage local sharding, NF-e/NFC-e XML parser & `tesseract` OCR draft pipeline | Done |
 | `OROCHIMARU-07` | React + shadcn/ui + PWA frontend, Tauri v2 Windows/Linux shell & `finance-jobs` worker | Done |
 | `OROCHIMARU-08` | Kamal `/up` parity suite, `Dockerfile.homolog` single binary, `.github/workflows/rust_ci.yml` & HMG cutover runbook | Done |
+| `OROCHIMARU-09` | App shell, dark/homolog theme, Iosevka typography, Rails Auth & 2-tier dynamic tabs | In Progress |
+| `OROCHIMARU-10` | Ledger workspace, Month/Year scroller, currency/date inputs, bulk action bar & mobile FAB | Pending |
+| `OROCHIMARU-11` | Interactive balance dashboard, trend/extremes charts & monthly breakdown visualizations | Pending |
+| `OROCHIMARU-12` | Domain pickers, merge previews, Piggy Bank reconciliation, subscription drawers & PIX donate | Pending |
 
 Production (`config/deploy.yml`, `finance_production`) remains untouched on Rails 8.1;
 all HMG deploys (`config/deploy.homolog.yml`, `finance_homolog`) target the Rust + React
