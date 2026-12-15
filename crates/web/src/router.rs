@@ -11,7 +11,9 @@ use tower_http::trace::TraceLayer;
 
 use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
-use crate::routes::{auth, cards_and_banks, contexts, conversations, friendships, health, profile};
+use crate::routes::{
+    auth, cards_and_banks, cash_transactions, contexts, conversations, friendships, health, profile,
+};
 use crate::state::AppState;
 
 const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
@@ -90,6 +92,20 @@ pub fn api_routes() -> Router<AppState> {
             "/user_cards/{id}/references",
             get(cards_and_banks::user_card_references_index)
                 .post(cards_and_banks::user_card_references_resolve),
+        )
+        .route(
+            "/cash_transactions",
+            get(cash_transactions::index).post(cash_transactions::create),
+        )
+        .route(
+            "/cash_transactions/{id}",
+            get(cash_transactions::show)
+                .patch(cash_transactions::update)
+                .delete(cash_transactions::destroy),
+        )
+        .route(
+            "/cash_transactions/{id}/installments/{inst_id}/toggle_paid",
+            patch(cash_transactions::toggle_installment_paid),
         )
         .fallback(not_found_fallback)
 }

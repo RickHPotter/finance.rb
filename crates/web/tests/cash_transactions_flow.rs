@@ -1,0 +1,345 @@
+use axum::body::Body;
+use axum::http::{
+    Request, StatusCode,
+    header::{AUTHORIZATION, CONTENT_TYPE},
+};
+use chrono::Duration;
+use finance_db::{AppConfig, PoolSettings, connect_pool};
+use finance_web::{AppState, TokenKind, build_router, issue_token};
+use http_body_util::BodyExt;
+use sqlx::PgPool;
+use std::collections::HashMap;
+use std::path::Path;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+fn load_env_into(vars: &mut HashMap<String, String>, path: &Path) {
+    if let Ok(iter) = dotenvy::from_path_iter(path) {
+        for item in iter.flatten() {
+            vars.insert(item.0, item.1);
+        }
+    }
+}
+
+fn test_config() -> AppConfig {
+    let mut vars: HashMap<String, String> = HashMap::new();
+    let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+
+    load_env_into(&mut vars, &workspace_root.join(".env"));
+    load_env_into(&mut vars, &workspace_root.join(".env.test"));
+    load_env_into(&mut vars, Path::new(".env"));
+    load_env_into(&mut vars, Path::new(".env.test"));
+
+    for key in [
+        "POSTGRES_HOST",
+        "POSTGRES_PORT",
+        "POSTGRES_DATABASE",
+        "POSTGRES_USERNAME",
+        "POSTGRES_PASSWORD",
+        "DATABASE_URL",
+    ] {
+        if let Ok(val) = std::env::var(key) {
+            vars.insert(key.to_owned(), val);
+        }
+    }
+
+    vars.insert("APP_ENV".to_owned(), "test".to_owned());
+    vars.insert(
+        "JWT_SECRET".to_owned(),
+        "cash-tx-integration-secret".to_owned(),
+    );
+
+    AppConfig::from_lookup(|k| vars.get(k).cloned()).expect("failed to build test AppConfig")
+}
+
+async fn json_body(response: axum::response::Response) -> serde_json::Value {
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+struct SeededCashUser {
+    user_id: i64,
+    derived_context_id: i64,
+    token: String,
+}
+
+async fn seed_user(pool: &PgPool, secret: &str) -> SeededCashUser {
+    let tag = Uuid::new_v4();
+    let user_id: i64 = sqlx::query_scalar(
+        "INSERT INTO users (email, encrypted_password, confirmed_at, admin, public_id, created_at, updated_at) \
+         VALUES ($1, 'unused', NOW(), false, $2, NOW(), NOW()) RETURNING id",
+    )
+    .bind(format!("cash-{tag}@example.com"))
+    .bind(tag.to_string())
+    .fetch_one(pool)
+    .await
+    .unwrap();
+
+    let main_context_id: i64 = sqlx::query_scalar(
+        "INSERT INTO contexts (user_id, name, main, created_at, updated_at) \
+         VALUES ($1, 'Main', true, NOW(), NOW()) RETURNING id",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+
+    let derived_context_id: i64 = sqlx::query_scalar(
+        "INSERT INTO contexts (user_id, name, main, scenario_key, created_at, updated_at) \
+         VALUES ($1, 'Scenario', false, $2, NOW(), NOW()) RETURNING id",
+    )
+    .bind(user_id)
+    .bind(Uuid::new_v4().to_string())
+    .fetch_one(pool)
+    .await
+    .unwrap();
+
+    let token = issue_token(
+        secret,
+        user_id,
+        Some(main_context_id),
+        TokenKind::Access,
+        Duration::minutes(15),
+    )
+    .unwrap();
+
+    SeededCashUser {
+        user_id,
+        derived_context_id,
+        token,
+    }
+}
+
+async fn cleanup(pool: &PgPool, user_id: i64) {
+    let _ = sqlx::query(
+        "DELETE FROM installments WHERE installment_type = 'CashInstallment' \
+         AND cash_transaction_id IN (SELECT id FROM cash_transactions WHERE user_id = $1)",
+    )
+    .bind(user_id)
+    .execute(pool)
+    .await;
+    let _ = sqlx::query("DELETE FROM cash_transactions WHERE user_id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM contexts WHERE user_id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await;
+}
+
+async fn send_authed(
+    app: &axum::Router,
+    method: &str,
+    uri: &str,
+    token: &str,
+    context_id: Option<i64>,
+    payload: Option<serde_json::Value>,
+) -> axum::response::Response {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(AUTHORIZATION, format!("Bearer {token}"));
+
+    if let Some(cid) = context_id {
+        builder = builder.header("x-context-id", cid.to_string());
+    }
+
+    let body = if let Some(json) = payload {
+        builder = builder.header(CONTENT_TYPE, "application/json");
+        Body::from(json.to_string())
+    } else {
+        Body::empty()
+    };
+
+    app.clone().oneshot(builder.body(body).unwrap()).await.unwrap()
+}
+
+#[tokio::test]
+async fn cash_transaction_create_balances_and_context_isolation() {
+    let config = test_config();
+    let secret = config.jwt_secret.clone();
+    let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
+    let seeded = seed_user(&pool, &secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+
+    let created = send_authed(
+        &app,
+        "POST",
+        "/api/v1/cash_transactions",
+        &seeded.token,
+        None,
+        Some(serde_json::json!({
+            "description": "Rent Split",
+            "date": "2026-01-15",
+            "price": -1000,
+            "installments_count": 3,
+            "paid": false
+        })),
+    )
+    .await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let body = json_body(created).await;
+    let tx_id = body["transaction"]["id"].as_i64().unwrap();
+    let insts = body["installments"].as_array().unwrap();
+    assert_eq!(insts.len(), 3);
+    assert_eq!(insts[0]["price"], -334);
+    assert_eq!(insts[0]["balance"], -334);
+    assert_eq!(insts[1]["price"], -333);
+    assert_eq!(insts[1]["balance"], -667);
+    assert_eq!(insts[2]["price"], -333);
+    assert_eq!(insts[2]["balance"], -1000);
+
+    // Context isolation: derived context cannot see main transaction
+    let foreign_show = send_authed(
+        &app,
+        "GET",
+        &format!("/api/v1/cash_transactions/{tx_id}"),
+        &seeded.token,
+        Some(seeded.derived_context_id),
+        None,
+    )
+    .await;
+    assert_eq!(foreign_show.status(), StatusCode::NOT_FOUND);
+
+    // Unpaid delete succeeds
+    let del_resp = send_authed(
+        &app,
+        "DELETE",
+        &format!("/api/v1/cash_transactions/{tx_id}"),
+        &seeded.token,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(del_resp.status(), StatusCode::NO_CONTENT);
+
+    cleanup(&pool, seeded.user_id).await;
+}
+
+async fn create_course_tx(app: &axum::Router, token: &str) -> serde_json::Value {
+    let created = send_authed(
+        app,
+        "POST",
+        "/api/v1/cash_transactions",
+        token,
+        None,
+        Some(serde_json::json!({
+            "description": "Course",
+            "date": "2026-01-10",
+            "price": -2000,
+            "installments_count": 2,
+            "paid": false
+        })),
+    )
+    .await;
+    json_body(created).await
+}
+
+#[tokio::test]
+async fn jiraiya_04_paid_history_guards_and_unpaid_date_propagation() {
+    let config = test_config();
+    let secret = config.jwt_secret.clone();
+    let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
+    let seeded = seed_user(&pool, &secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+
+    let body = create_course_tx(&app, &seeded.token).await;
+    let tx_id = body["transaction"]["id"].as_i64().unwrap();
+    let inst1_id = body["installments"][0]["id"].as_i64().unwrap();
+    let inst2_id = body["installments"][1]["id"].as_i64().unwrap();
+
+    // Mark installment 1 paid -> parent stays unpaid (partially paid)
+    let toggle1 = send_authed(
+        &app,
+        "PATCH",
+        &format!("/api/v1/cash_transactions/{tx_id}/installments/{inst1_id}/toggle_paid"),
+        &seeded.token,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(toggle1.status(), StatusCode::OK);
+    assert_eq!(json_body(toggle1).await["transaction"]["paid"], false);
+
+    // Price edit blocked by paid history
+    let price_edit = send_authed(
+        &app,
+        "PATCH",
+        &format!("/api/v1/cash_transactions/{tx_id}"),
+        &seeded.token,
+        None,
+        Some(serde_json::json!({ "price": -3000 })),
+    )
+    .await;
+    assert_eq!(price_edit.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        json_body(price_edit).await["error_key"],
+        "paid_history_locked"
+    );
+
+    // Date change pushing unpaid installment onto/before latest paid date (2026-01-10) is blocked
+    let bad_date = send_authed(
+        &app,
+        "PATCH",
+        &format!("/api/v1/cash_transactions/{tx_id}"),
+        &seeded.token,
+        None,
+        Some(serde_json::json!({ "date": "2025-12-01" })),
+    )
+    .await;
+    assert_eq!(bad_date.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        json_body(bad_date).await["error_key"],
+        "paid_history_date_invalid"
+    );
+
+    // Date change keeping unpaid installment strictly after latest paid date succeeds & preserves inst1 date
+    let ok_date = send_authed(
+        &app,
+        "PATCH",
+        &format!("/api/v1/cash_transactions/{tx_id}"),
+        &seeded.token,
+        None,
+        Some(serde_json::json!({ "date": "2026-01-20" })),
+    )
+    .await;
+    assert_eq!(ok_date.status(), StatusCode::OK);
+    let ok_json = json_body(ok_date).await;
+    assert_eq!(ok_json["installments"][0]["date"], "2026-01-10");
+    assert_eq!(ok_json["installments"][1]["date"], "2026-02-20");
+
+    // Delete blocked while paid history exists without confirmation
+    let del_blocked = send_authed(
+        &app,
+        "DELETE",
+        &format!("/api/v1/cash_transactions/{tx_id}"),
+        &seeded.token,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(del_blocked.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        json_body(del_blocked).await["error_key"],
+        "paid_history_destroy_forbidden"
+    );
+
+    // Toggling installment 2 paid marks parent paid == true
+    let toggle2 = send_authed(
+        &app,
+        "PATCH",
+        &format!("/api/v1/cash_transactions/{tx_id}/installments/{inst2_id}/toggle_paid"),
+        &seeded.token,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(json_body(toggle2).await["transaction"]["paid"], true);
+
+    cleanup(&pool, seeded.user_id).await;
+}

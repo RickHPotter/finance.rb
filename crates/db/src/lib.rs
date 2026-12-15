@@ -13,6 +13,12 @@ pub use repos::cards_and_banks::{
     find_owned_user_card, list_banks, list_cards, list_references_for_card,
     list_user_bank_accounts, list_user_cards, set_user_bank_account_active, update_user_card,
 };
+pub use repos::cash_transactions::{
+    CashInstallmentRecord, CashTransactionFilter, CashTransactionRecord, CashTxError,
+    CreateCashTransactionInput, UpdateCashTransactionInput, create_cash_transaction,
+    delete_cash_transaction, find_cash_transaction_with_installments, list_cash_transactions,
+    toggle_cash_installment_paid, update_cash_transaction,
+};
 pub use repos::contexts::{
     ContextMutationError, archive_context, create_derived_context, delete_derived_context,
     find_owned_context, list_contexts_for_user, resolve_active_context, switch_active_context,
