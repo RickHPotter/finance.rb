@@ -7,6 +7,7 @@ pub mod line_item;
 pub mod messages;
 pub mod money;
 pub mod piggy_bank;
+pub mod subscription;
 pub mod time;
 
 pub use audit::{
@@ -35,6 +36,10 @@ pub use messages::{
 pub use piggy_bank::{
     IofStatus, PIGGY_BANK_IOF_EXEMPT_DAYS, ReconciliationApplyStatus, ReconciliationPlanStatus,
     days_until_iof_exempt, default_iof_exempt_on, evaluate_iof_status,
+};
+pub use subscription::{
+    SubscriptionBulkAction, SubscriptionKind, SubscriptionLifecycleEvent, SubscriptionStatus,
+    expected_kind_for_main_category_family, transition_subscription_status,
 };
 
 pub use error::{DomainError, ErrorCode};

@@ -2,14 +2,14 @@
 
 ## Status
 
-In progress — **Slice 3** complete; **Slice 4** next.
+In progress — **Slice 4** complete; **Slice 5** next.
 
 | Slice | Name | Status |
 | --- | --- | --- |
 | Slice 1 | Two-level `Category` hierarchy, contrast validation, `subtree_ids`, and strict merge (`KAKASHI-18`, `NARUTO-01`) | Done |
 | Slice 2 | Polymorphic `LineItem` breakdown, `product`/`discount` rules, and allocation routing (`NARUTO-02`) | Done |
 | Slice 3 | `LineItem` friend splits, `friend_notification_intent`, and exchange sync (`NARUTO-02`) | Done |
-| Slice 4 | `Subscription` (`finance_subscriptions`) CRUD, transaction attach/sync, and bulk refresh (`NARUTO-04`) | Pending |
+| Slice 4 | `Subscription` (`finance_subscriptions`) CRUD, transaction attach/sync, and bulk refresh (`NARUTO-04`) | Done |
 | Slice 5 | React UI (Category Hierarchy & Merge, Composite LineItem Editor, Subscriptions Manager) | Pending |
 
 ---

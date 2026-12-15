@@ -102,6 +102,13 @@ pub use repos::rollback::{
     RollbackExecuteOutcome, RollbackPreview, RollbackPreviewRow, execute_operation_rollback,
     preview_operation_rollback,
 };
+pub use repos::subscriptions::{
+    AttachedTransactionRow, CreateSubscriptionInput, SubscriptionDetail, SubscriptionError,
+    SubscriptionFilter, SubscriptionRow, UpdateSubscriptionInput,
+    attach_transactions_to_subscription, bulk_update_subscriptions, create_subscription,
+    delete_subscription, find_subscription, list_subscriptions, transition_subscription,
+    update_subscription,
+};
 pub use schema::{
     ColumnExpectation, ObservedColumn, REQUIRED_SCHEMA_CONTRACT, SchemaViolation,
     diff_schema_contract, verify_schema_contract,
