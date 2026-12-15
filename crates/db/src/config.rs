@@ -23,6 +23,7 @@ const URL_COMPONENT_ENCODE_SET: &AsciiSet = &CONTROLS
     .add(b'=');
 use std::env;
 use std::fmt;
+use std::path::PathBuf;
 use thiserror::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +76,7 @@ pub struct AppConfig {
     pub database_url: String,
     pub jwt_secret: String,
     pub rust_log: String,
+    pub storage_root: PathBuf,
 }
 
 impl fmt::Debug for AppConfig {
@@ -86,6 +88,7 @@ impl fmt::Debug for AppConfig {
             .field("database_url", &"[REDACTED]")
             .field("jwt_secret", &"[REDACTED]")
             .field("rust_log", &self.rust_log)
+            .field("storage_root", &self.storage_root)
             .finish()
     }
 }
@@ -150,6 +153,17 @@ impl AppConfig {
             .filter(|v| !v.trim().is_empty())
             .unwrap_or_else(|| "info,finance_web=debug,sqlx=warn".to_owned());
 
+        let storage_root = lookup("STORAGE_ROOT")
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+            .map_or_else(
+                || match env {
+                    AppEnv::Test => PathBuf::from("tmp/storage"),
+                    _ => PathBuf::from("storage"),
+                },
+                PathBuf::from,
+            );
+
         Ok(Self {
             env,
             host,
@@ -157,6 +171,7 @@ impl AppConfig {
             database_url,
             jwt_secret,
             rust_log,
+            storage_root,
         })
     }
 }

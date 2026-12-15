@@ -15,14 +15,18 @@ license = "AGPL-3.0"
 publish = false
 
 [workspace.dependencies]
-axum = "0.8"
+axum = { version = "0.8", features = ["multipart"] }
+base64 = "0.22"
 bcrypt = "0.17"
+bytes = "1"
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
 dotenvy = "0.15"
 hex = "0.4"
 http-body-util = "0.1"
 jsonwebtoken = "9"
+md-5 = "0.10"
+object_store = "0.11"
 percent-encoding = "2.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -39,6 +43,7 @@ uuid = { version = "1", features = ["serde", "v4"] }
 
 finance-db = { path = "crates/db" }
 finance-domain = { path = "crates/domain" }
+finance-fiscal = { path = "crates/fiscal" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

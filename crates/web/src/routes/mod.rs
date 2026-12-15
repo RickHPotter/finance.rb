@@ -1,3 +1,4 @@
+pub mod attachments;
 pub mod audits;
 pub mod auth;
 pub mod budgets;

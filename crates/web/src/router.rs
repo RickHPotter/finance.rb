@@ -1,4 +1,5 @@
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderName, Method, header};
 use axum::routing::{get, patch, post};
 use finance_db::AppEnv;
@@ -12,9 +13,9 @@ use tower_http::trace::TraceLayer;
 use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
 use crate::routes::{
-    audits, auth, budgets, card_transactions, cards_and_banks, cash_transactions, categories,
-    contexts, conversations, exchanges, friendships, health, line_items, monthly_analysis,
-    piggy_banks, profile, references, subscriptions,
+    attachments, audits, auth, budgets, card_transactions, cards_and_banks, cash_transactions,
+    categories, contexts, conversations, exchanges, friendships, health, line_items,
+    monthly_analysis, piggy_banks, profile, references, subscriptions,
 };
 use crate::state::AppState;
 
@@ -242,6 +243,16 @@ fn audit_exchange_and_piggy_routes() -> Router<AppState> {
         .route(
             "/subscriptions/{id}/attach",
             post(subscriptions::attach),
+        )
+        .route(
+            "/attachments",
+            get(attachments::index)
+                .post(attachments::upload)
+                .layer(DefaultBodyLimit::max(11 * 1024 * 1024)),
+        )
+        .route(
+            "/attachments/{id}",
+            get(attachments::download).delete(attachments::destroy),
         )
 }
 

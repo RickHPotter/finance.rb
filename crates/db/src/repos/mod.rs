@@ -1,4 +1,5 @@
 pub mod actionable_messages;
+pub mod attachments;
 pub mod audits;
 pub mod budgets;
 pub mod card_transactions;

@@ -9,6 +9,11 @@ pub use pool::{DbError, PoolSettings, connect_pool, health_check};
 pub use repos::actionable_messages::{
     ActionableMessageOutcome, MessageActionError, perform_message_action,
 };
+pub use repos::attachments::{
+    AttachmentError, AttachmentRecordType, AttachmentRow, CreateAttachmentInput,
+    create_blob_and_attach, delete_owned_attachment, find_owned_attachment,
+    list_attachments_for_record,
+};
 pub use repos::audits::{
     AuditError, AuditOperationRecord, AuditVersionRecord, BeginAuditOperationInput,
     RecordAuditVersionInput, begin_audit_operation_tx, find_audit_operation_with_versions,

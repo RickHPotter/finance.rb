@@ -14,6 +14,7 @@ bcrypt.workspace = true
 chrono.workspace = true
 finance-db.workspace = true
 finance-domain.workspace = true
+finance-fiscal.workspace = true
 jsonwebtoken.workspace = true
 serde.workspace = true
 serde_json.workspace = true
