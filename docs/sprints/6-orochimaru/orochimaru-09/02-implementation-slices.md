@@ -2,12 +2,12 @@
 
 ## Status
 
-In progress — **Slice 1** complete; **Slice 2** next.
+In progress — **Slice 2** complete; **Slice 3** next.
 
 | Slice | Name | Status |
 | --- | --- | --- |
 | Slice 1 | Visual Design System, Dark Mode, Iosevka Shell Chrome & Rails Auth Layout | Done |
-| Slice 2 | Two-Tier Contextual Tabs, Dynamic Card Sub-Tabs & Notification Badges | Pending |
+| Slice 2 | Two-Tier Contextual Tabs, Dynamic Card Sub-Tabs & Notification Badges | Done |
 | Slice 3 | Landing Page Routing, Split Navigation Paths (`Accounts`/`Cards`/`Categories`/`Entities`/`Contexts`) & Tests | Pending |
 
 ---

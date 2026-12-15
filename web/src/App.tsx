@@ -1,6 +1,6 @@
+import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
-  Link,
   Outlet,
   RouterProvider,
   createRootRoute,
@@ -10,6 +10,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { AppShell } from "@/components/AppShell";
+import { AppTabs } from "@/components/AppTabs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
@@ -32,85 +33,18 @@ import { SettingsPage } from "@/routes/SettingsPage";
 import { StatusPage } from "@/routes/StatusPage";
 import { SubscriptionsPage } from "@/routes/SubscriptionsPage";
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: false,
-      staleTime: 10_000,
-    },
-  },
-});
-
 function ShellLayout() {
-  const { isAuthenticated, isLoading, locale } = useAuth();
+  const { isAuthenticated, isLoading } = useAuth();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const t = getTranslations(locale);
 
   const isAuthScreen =
     pathname === "/login" || (!isLoading && !isAuthenticated && pathname !== "/");
 
-  const navBar = (
-    <nav className="flex max-w-full items-center gap-1.5 overflow-x-auto rounded-xl border border-slate-700/70 bg-slate-900/75 px-2 py-1.5 text-xs text-slate-200 shadow-sm backdrop-blur-xs">
-      <Link
-        to="/"
-        className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white"
-      >
-        {t.navStatus}
-      </Link>
-      {isAuthenticated && (
-        <>
-          <Link to="/cash" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
-            {t.navCash}
-          </Link>
-          <Link to="/card-transactions" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
-            {t.navCardTx}
-          </Link>
-          <Link to="/cards" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
-            {t.navCards}
-          </Link>
-          <Link to="/budgets" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
-            {t.navBudgets}
-          </Link>
-          <Link to="/categories" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
-            {t.navCategories}
-          </Link>
-          <Link to="/line-items" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
-            {t.navLineItems}
-          </Link>
-          <Link to="/subscriptions" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
-            {t.navSubscriptions}
-          </Link>
-          <Link to="/fiscal-imports" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
-            {t.navFiscalImports}
-          </Link>
-          <Link to="/analysis" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
-            {t.navAnalysis}
-          </Link>
-          <Link to="/exchanges" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
-            {t.navExchanges}
-          </Link>
-          <Link to="/piggy-banks" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
-            {t.navPiggyBanks}
-          </Link>
-          <Link to="/audits" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
-            {t.navAudits}
-          </Link>
-          <Link to="/conversations" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
-            {t.navInbox}
-          </Link>
-          <Link to="/friends" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
-            {t.navFriends}
-          </Link>
-          <Link to="/settings" className="shrink-0 rounded-lg px-2.5 py-1 font-medium hover:bg-slate-800 hover:text-white">
-            {t.navSettings}
-          </Link>
-        </>
-      )}
-    </nav>
-  );
-
   return (
-    <AppShell isAuthScreen={isAuthScreen} navSlot={navBar}>
+    <AppShell
+      isAuthScreen={isAuthScreen}
+      navSlot={isAuthenticated ? <AppTabs /> : undefined}
+    >
       <Outlet />
     </AppShell>
   );
@@ -400,11 +334,24 @@ declare module "@tanstack/react-router" {
 }
 
 export function App() {
+  const [appQueryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: false,
+            staleTime: 10_000,
+          },
+        },
+      }),
+  );
+  const [appRouter] = useState(() => createRouter({ routeTree }));
+
   return (
-    <QueryClientProvider client={queryClient}>
+    <QueryClientProvider client={appQueryClient}>
       <AuthProvider>
         <NotificationProvider>
-          <RouterProvider router={router} />
+          <RouterProvider router={appRouter} />
         </NotificationProvider>
       </AuthProvider>
     </QueryClientProvider>

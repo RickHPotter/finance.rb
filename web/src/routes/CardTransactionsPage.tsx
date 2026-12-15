@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,9 +26,23 @@ export function CardTransactionsPage() {
   const t = getTranslations(locale);
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
 
-  const [filterCardId, setFilterCardId] = useState("");
+  const initialCardParam =
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("user_card_id") ?? ""
+      : "";
+
+  const [filterCardId, setFilterCardId] = useState(initialCardParam);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [userCardId, setUserCardId] = useState("");
+  const [userCardId, setUserCardId] = useState(initialCardParam);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const next = new URLSearchParams(window.location.search).get("user_card_id") ?? "";
+    setFilterCardId(next);
+    if (next) {
+      setUserCardId(next);
+    }
+  }, [typeof window !== "undefined" ? window.location.search : ""]);
   const [description, setDescription] = useState("");
   const [date, setDate] = useState("2027-02-01");
   const [priceCents, setPriceCents] = useState("-5000");
