@@ -121,6 +121,11 @@ const EN = {
   fiscalImportsTitle: "Fiscal Imports & OCR Receipts",
   fiscalDraftsTitle: "Saved Receipt Drafts",
   receiptAttachmentsTitle: "Receipt Attachments",
+  pushTitle: "Web Push Subscriptions",
+  duePaymentsTitle: "Due Payment Reminders",
+  queueAsyncOcr: "Queue Async OCR",
+  dismissToast: "Dismiss",
+  contractTitle: "Runtime Contract",
   errors: {
     invalid_credentials: "Invalid email or password.",
     email_not_confirmed: "Please confirm your email before signing in.",
@@ -291,6 +296,11 @@ const PT_BR: typeof EN = {
   fiscalImportsTitle: "Importação Fiscal e Recibos OCR",
   fiscalDraftsTitle: "Rascunhos Salvos",
   receiptAttachmentsTitle: "Anexos de Recibo",
+  pushTitle: "Notificações Web Push",
+  duePaymentsTitle: "Lembretes de Vencimento",
+  queueAsyncOcr: "Enfileirar OCR Assíncrono",
+  dismissToast: "Fechar",
+  contractTitle: "Contrato de Execução",
   errors: {
     invalid_credentials: "E-mail ou senha inválidos.",
     email_not_confirmed: "Confirme seu e-mail antes de entrar.",

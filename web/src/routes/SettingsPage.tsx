@@ -10,17 +10,24 @@ import {
   archiveContextApi,
   createContext,
   deleteContextApi,
+  deletePushSubscriptionApi,
+  fetchDuePayments,
   fetchProfile,
   listContexts,
+  listPushSubscriptions,
   unarchiveContextApi,
   updateProfileApi,
+  upsertPushSubscriptionApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
+import { formatCents } from "@/lib/money";
+import { useNotifications } from "@/lib/notifications";
 
 export function SettingsPage() {
   const queryClient = useQueryClient();
   const { locale, switchContext, refreshMe } = useAuth();
+  const { notifyError, notifySuccess } = useNotifications();
   const t = getTranslations(locale);
 
   const profileQuery = useQuery({
@@ -33,6 +40,16 @@ export function SettingsPage() {
     queryFn: listContexts,
   });
 
+  const pushQuery = useQuery({
+    queryKey: ["push-subscriptions"],
+    queryFn: listPushSubscriptions,
+  });
+
+  const dueQuery = useQuery({
+    queryKey: ["due-payments"],
+    queryFn: fetchDuePayments,
+  });
+
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [profileLocale, setProfileLocale] = useState("en");
@@ -40,6 +57,7 @@ export function SettingsPage() {
   const [theme, setTheme] = useState("light");
   const [landingPage, setLandingPage] = useState("cash_transactions");
   const [newContextName, setNewContextName] = useState("");
+  const [pushEndpoint, setPushEndpoint] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -57,12 +75,36 @@ export function SettingsPage() {
   }, [profileQuery.data]);
 
   const handleApiError = (err: unknown) => {
-    if (err instanceof ApiClientError) {
-      setErrorText(translateErrorKey(locale, err.body.error_key));
-    } else {
-      setErrorText(translateErrorKey(locale));
-    }
+    const msg =
+      err instanceof ApiClientError
+        ? translateErrorKey(locale, err.body.error_key)
+        : translateErrorKey(locale);
+    setErrorText(msg);
+    notifyError(msg);
   };
+
+  const upsertPushMutation = useMutation({
+    mutationFn: () =>
+      upsertPushSubscriptionApi({
+        endpoint: pushEndpoint.trim(),
+        p256dh: "browser-p256dh-placeholder",
+        auth: "browser-auth-placeholder",
+      }),
+    onSuccess: async () => {
+      setPushEndpoint("");
+      notifySuccess("Push subscription registered.");
+      await queryClient.invalidateQueries({ queryKey: ["push-subscriptions"] });
+    },
+    onError: handleApiError,
+  });
+
+  const deletePushMutation = useMutation({
+    mutationFn: (id: number) => deletePushSubscriptionApi(id),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["push-subscriptions"] });
+    },
+    onError: handleApiError,
+  });
 
   const saveProfileMutation = useMutation({
     mutationFn: () =>
@@ -293,6 +335,56 @@ export function SettingsPage() {
               );
             })}
           </ul>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t.duePaymentsTitle}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          <p className="text-muted-foreground">
+            Overdue: {dueQuery.data?.overdue_count ?? 0} | Due today:{" "}
+            {dueQuery.data?.due_today_count ?? 0} | Tomorrow: {dueQuery.data?.due_tomorrow_count ?? 0}
+          </p>
+          {(dueQuery.data?.items ?? []).map((item) => (
+            <div key={item.installment_id} className="flex items-center justify-between rounded border border-border p-2">
+              <span>
+                {item.description} ({item.due_date}) <Badge variant="secondary">{item.bucket}</Badge>
+              </span>
+              <span className="font-mono">{formatCents(item.price)}</span>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t.pushTitle}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex gap-2">
+            <Input
+              placeholder="https://fcm.googleapis.com/..."
+              value={pushEndpoint}
+              onChange={(e) => setPushEndpoint(e.target.value)}
+            />
+            <Button
+              variant="secondary"
+              disabled={!pushEndpoint.trim() || upsertPushMutation.isPending}
+              onClick={() => upsertPushMutation.mutate()}
+            >
+              Add Push Endpoint
+            </Button>
+          </div>
+          {(pushQuery.data?.subscriptions ?? []).map((sub) => (
+            <div key={sub.id} className="flex items-center justify-between rounded border border-border p-2 text-xs">
+              <span className="truncate">{sub.endpoint ?? `#${sub.id}`}</span>
+              <Button variant="outline" size="sm" onClick={() => deletePushMutation.mutate(sub.id)}>
+                {t.deleteItem}
+              </Button>
+            </div>
+          ))}
         </CardContent>
       </Card>
     </main>

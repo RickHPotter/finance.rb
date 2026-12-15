@@ -17,17 +17,20 @@ import {
   listFiscalDrafts,
   parseFiscalFileApi,
   parseFiscalSourceApi,
+  queueOcrUploadApi,
   retryFiscalDraftOcrApi,
   uploadAttachmentApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
+import { useNotifications } from "@/lib/notifications";
 import type { FiscalParseResponse } from "@/types/generated/FiscalParseResponse";
 
 export function FiscalImportsPage() {
   const { locale } = useAuth();
   const t = getTranslations(locale);
+  const { notifyError, notifySuccess } = useNotifications();
   const queryClient = useQueryClient();
 
   const [sourceInput, setSourceInput] = useState("");
@@ -36,9 +39,17 @@ export function FiscalImportsPage() {
   const [convertCategoryId, setConvertCategoryId] = useState("");
   const [convertDate, setConvertDate] = useState("2026-12-15");
   const [selectedCashId, setSelectedCashId] = useState("");
+  const [queuedFile, setQueuedFile] = useState<File | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const draftsQuery = useQuery({ queryKey: ["fiscal-drafts"], queryFn: () => listFiscalDrafts() });
+  const draftsQuery = useQuery({
+    queryKey: ["fiscal-drafts"],
+    queryFn: () => listFiscalDrafts(),
+    refetchInterval: (query) => {
+      const drafts = query.state.data?.drafts ?? [];
+      return drafts.some((d) => d.status === "processing") ? 2000 : false;
+    },
+  });
   const categoriesQuery = useQuery({ queryKey: ["categories"], queryFn: () => listCategories() });
   const cashQuery = useQuery({ queryKey: ["cash-transactions"], queryFn: () => listCashTransactions() });
 
@@ -57,15 +68,26 @@ export function FiscalImportsPage() {
   });
 
   const onErr = (err: unknown) => {
-    if (err instanceof ApiClientError) {
-      if (err.body.error_key === "duplicate_fiscal_draft") {
-        setDuplicateConfirmNeeded(true);
-      }
-      setNotice(translateErrorKey(locale, err.body.error_key));
-    } else {
-      setNotice(t.errors.generic);
+    const msg =
+      err instanceof ApiClientError ? translateErrorKey(locale, err.body.error_key) : t.errors.generic;
+    if (err instanceof ApiClientError && err.body.error_key === "duplicate_fiscal_draft") {
+      setDuplicateConfirmNeeded(true);
     }
+    setNotice(msg);
+    notifyError(msg);
   };
+
+  const queueAsyncOcrMutation = useMutation({
+    mutationFn: (file: File) => queueOcrUploadApi(file),
+    onSuccess: (res) => {
+      const msg = `Queued OCR job #${res.draft_id} (${res.status})`;
+      setNotice(msg);
+      notifySuccess(msg);
+      setQueuedFile(null);
+      void queryClient.invalidateQueries({ queryKey: ["fiscal-drafts"] });
+    },
+    onError: onErr,
+  });
 
   const parseFileMutation = useMutation({
     mutationFn: (file: File) => parseFiscalFileApi(file),
@@ -174,9 +196,22 @@ export function FiscalImportsPage() {
                 accept=".xml,.pdf,.jpg,.jpeg,.png,.tiff,.tif,.heic"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
-                  if (f) parseFileMutation.mutate(f);
+                  if (f) {
+                    setQueuedFile(f);
+                    parseFileMutation.mutate(f);
+                  }
                 }}
               />
+              {queuedFile && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={queueAsyncOcrMutation.isPending}
+                  onClick={() => queueAsyncOcrMutation.mutate(queuedFile)}
+                >
+                  {t.queueAsyncOcr}
+                </Button>
+              )}
             </div>
             <div className="space-y-1">
               <Label htmlFor="fiscal-source-input">NFC-e Access Key or QR URL</Label>

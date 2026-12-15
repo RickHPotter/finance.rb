@@ -1,3 +1,4 @@
+import type { ApiContractResponse } from "@/types/generated/ApiContractResponse";
 import type { ApiErrorBody } from "@/types/generated/ApiErrorBody";
 import type { ApplyReconciliationRequest } from "@/types/generated/ApplyReconciliationRequest";
 import type { AttachmentDto } from "@/types/generated/AttachmentDto";
@@ -40,6 +41,7 @@ import type { CreateFiscalReceiptDraftRequest } from "@/types/generated/CreateFi
 import type { CreateFriendshipRequest } from "@/types/generated/CreateFriendshipRequest";
 import type { CreatePiggyBankRequest } from "@/types/generated/CreatePiggyBankRequest";
 import type { CreateSubscriptionRequest } from "@/types/generated/CreateSubscriptionRequest";
+import type { DuePaymentsResponse } from "@/types/generated/DuePaymentsResponse";
 import type { CreateUserBankAccountRequest } from "@/types/generated/CreateUserBankAccountRequest";
 import type { CreateUserCardRequest } from "@/types/generated/CreateUserCardRequest";
 import type { EntityDto } from "@/types/generated/EntityDto";
@@ -62,11 +64,14 @@ import type { MergeReferencesResponse } from "@/types/generated/MergeReferencesR
 import type { MessageActionOutcomeDto } from "@/types/generated/MessageActionOutcomeDto";
 import type { MessageDto } from "@/types/generated/MessageDto";
 import type { MonthlyAnalysisResponse } from "@/types/generated/MonthlyAnalysisResponse";
+import type { OcrQueuedResponse } from "@/types/generated/OcrQueuedResponse";
 import type { ParseFiscalImportRequest } from "@/types/generated/ParseFiscalImportRequest";
 import type { PiggyBankDto } from "@/types/generated/PiggyBankDto";
 import type { PiggyBankListResponse } from "@/types/generated/PiggyBankListResponse";
 import type { PreviewReconciliationRequest } from "@/types/generated/PreviewReconciliationRequest";
 import type { ProfileBundleResponse } from "@/types/generated/ProfileBundleResponse";
+import type { PushSubscriptionDto } from "@/types/generated/PushSubscriptionDto";
+import type { PushSubscriptionListResponse } from "@/types/generated/PushSubscriptionListResponse";
 import type { ReadinessResponse } from "@/types/generated/ReadinessResponse";
 import type { ReconciliationApplyResponseDto } from "@/types/generated/ReconciliationApplyResponseDto";
 import type { ReconciliationPlanDto } from "@/types/generated/ReconciliationPlanDto";
@@ -91,6 +96,7 @@ import type { UpdatePiggyBankRequest } from "@/types/generated/UpdatePiggyBankRe
 import type { UpdateProfileRequest } from "@/types/generated/UpdateProfileRequest";
 import type { UpdateSubscriptionRequest } from "@/types/generated/UpdateSubscriptionRequest";
 import type { UpsertEntityTransactionRequest } from "@/types/generated/UpsertEntityTransactionRequest";
+import type { UpsertPushSubscriptionRequest } from "@/types/generated/UpsertPushSubscriptionRequest";
 import type { UserBankAccountDto } from "@/types/generated/UserBankAccountDto";
 import type { UserCardDto } from "@/types/generated/UserCardDto";
 
@@ -898,4 +904,38 @@ export function convertFiscalDraftCardApi(
 
 export function deleteFiscalDraftApi(id: number): Promise<void> {
   return apiFetch<void>(`/api/v1/fiscal_drafts/${id}`, { method: "DELETE" });
+}
+
+export function queueOcrUploadApi(file: File): Promise<OcrQueuedResponse> {
+  const form = new FormData();
+  form.set("file", file);
+  return apiFetch<OcrQueuedResponse>("/api/v1/fiscal_drafts/ocr_upload", {
+    method: "POST",
+    body: form,
+  });
+}
+
+export function fetchApiContract(): Promise<ApiContractResponse> {
+  return apiFetch<ApiContractResponse>("/api/v1/contract");
+}
+
+export function listPushSubscriptions(): Promise<PushSubscriptionListResponse> {
+  return apiFetch<PushSubscriptionListResponse>("/api/v1/push_subscriptions");
+}
+
+export function upsertPushSubscriptionApi(
+  payload: UpsertPushSubscriptionRequest,
+): Promise<PushSubscriptionDto> {
+  return apiFetch<PushSubscriptionDto>("/api/v1/push_subscriptions", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deletePushSubscriptionApi(id: number): Promise<void> {
+  return apiFetch<void>(`/api/v1/push_subscriptions/${id}`, { method: "DELETE" });
+}
+
+export function fetchDuePayments(): Promise<DuePaymentsResponse> {
+  return apiFetch<DuePaymentsResponse>("/api/v1/reminders/due_payments");
 }

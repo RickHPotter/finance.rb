@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
+import { NotificationProvider } from "@/lib/notifications";
 import { AuditsPage } from "@/routes/AuditsPage";
 import { BudgetsPage } from "@/routes/BudgetsPage";
 import { CardTransactionsPage } from "@/routes/CardTransactionsPage";
@@ -403,7 +404,9 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <RouterProvider router={router} />
+        <NotificationProvider>
+          <RouterProvider router={router} />
+        </NotificationProvider>
       </AuthProvider>
     </QueryClientProvider>
   );

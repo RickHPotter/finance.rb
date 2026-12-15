@@ -3,7 +3,7 @@ import { RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { fetchHealth, fetchReadiness } from "@/lib/api";
+import { fetchApiContract, fetchHealth, fetchReadiness } from "@/lib/api";
 
 export function StatusPage() {
   const healthQuery = useQuery({
@@ -16,9 +16,15 @@ export function StatusPage() {
     queryFn: fetchReadiness,
   });
 
+  const contractQuery = useQuery({
+    queryKey: ["api-contract"],
+    queryFn: fetchApiContract,
+  });
+
   const refreshAll = () => {
     void healthQuery.refetch();
     void readinessQuery.refetch();
+    void contractQuery.refetch();
   };
 
   return (
@@ -81,6 +87,24 @@ export function StatusPage() {
           </CardContent>
         </Card>
       </div>
+
+      {contractQuery.data?.features && (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle>Runtime Contract</CardTitle>
+            <Badge variant="secondary">
+              {contractQuery.data.features.embedded_spa ? "Embedded SPA" : "External SPA"}
+            </Badge>
+          </CardHeader>
+          <CardContent className="text-sm text-muted-foreground">
+            <p>
+              Models: {(contractQuery.data.supported_fiscal_models ?? []).join(", ")} | Locales:{" "}
+              {(contractQuery.data.supported_locales ?? []).join(", ")} | Worker:{" "}
+              {contractQuery.data.features.background_worker ? "Active" : "Disabled"}
+            </p>
+          </CardContent>
+        </Card>
+      )}
     </main>
   );
 }
