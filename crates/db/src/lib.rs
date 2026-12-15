@@ -11,6 +11,11 @@ pub use repos::contexts::{
     find_owned_context, list_contexts_for_user, resolve_active_context, switch_active_context,
     unarchive_context, validate_context_name,
 };
+pub use repos::friendships::{
+    FriendshipMutationError, FriendshipRow, FriendshipState, create_friendship,
+    find_friendship_by_public_id, list_friendships_for_user, merge_auto_accept_policy,
+    parse_auto_accept_policy, remove_friendship, update_friendship, validate_state_transition,
+};
 pub use repos::identity::{
     ContextRecord, UserPreferenceRecord, UserProfileRecord, UserRecord,
     find_active_context_by_id, find_main_context_by_user_id, find_preference_by_user_id,

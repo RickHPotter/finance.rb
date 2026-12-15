@@ -3,6 +3,9 @@ import type { AuthTokensResponse } from "@/types/generated/AuthTokensResponse";
 import type { ContextDto } from "@/types/generated/ContextDto";
 import type { ContextListResponse } from "@/types/generated/ContextListResponse";
 import type { CreateContextRequest } from "@/types/generated/CreateContextRequest";
+import type { CreateFriendshipRequest } from "@/types/generated/CreateFriendshipRequest";
+import type { FriendshipDto } from "@/types/generated/FriendshipDto";
+import type { FriendshipListResponse } from "@/types/generated/FriendshipListResponse";
 import type { HealthResponse } from "@/types/generated/HealthResponse";
 import type { LoginRequest } from "@/types/generated/LoginRequest";
 import type { MeResponse } from "@/types/generated/MeResponse";
@@ -10,6 +13,7 @@ import type { ProfileBundleResponse } from "@/types/generated/ProfileBundleRespo
 import type { ReadinessResponse } from "@/types/generated/ReadinessResponse";
 import type { RefreshRequest } from "@/types/generated/RefreshRequest";
 import type { SwitchContextResponse } from "@/types/generated/SwitchContextResponse";
+import type { UpdateFriendshipRequest } from "@/types/generated/UpdateFriendshipRequest";
 import type { UpdateProfileRequest } from "@/types/generated/UpdateProfileRequest";
 
 export class ApiClientError extends Error {
@@ -199,5 +203,32 @@ export function updateLocaleApi(locale: string): Promise<ProfileBundleResponse> 
   return apiFetch<ProfileBundleResponse>("/api/v1/preferences/locale", {
     method: "PATCH",
     body: JSON.stringify({ locale }),
+  });
+}
+
+export function listFriendships(): Promise<FriendshipListResponse> {
+  return apiFetch<FriendshipListResponse>("/api/v1/friendships");
+}
+
+export function createFriendshipApi(payload: CreateFriendshipRequest): Promise<FriendshipDto> {
+  return apiFetch<FriendshipDto>("/api/v1/friendships", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateFriendshipApi(
+  publicId: string,
+  payload: UpdateFriendshipRequest,
+): Promise<FriendshipDto> {
+  return apiFetch<FriendshipDto>(`/api/v1/friendships/${publicId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function removeFriendshipApi(publicId: string): Promise<FriendshipDto> {
+  return apiFetch<FriendshipDto>(`/api/v1/friendships/${publicId}`, {
+    method: "DELETE",
   });
 }

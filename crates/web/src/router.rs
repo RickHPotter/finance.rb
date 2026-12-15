@@ -11,7 +11,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
-use crate::routes::{auth, contexts, health, profile};
+use crate::routes::{auth, contexts, friendships, health, profile};
 use crate::state::AppState;
 
 const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
@@ -33,6 +33,14 @@ pub fn api_routes() -> Router<AppState> {
         .route("/contexts/{id}/switch", patch(contexts::switch))
         .route("/profile", get(profile::show).patch(profile::update))
         .route("/preferences/locale", patch(profile::update_locale))
+        .route(
+            "/friendships",
+            get(friendships::index).post(friendships::create),
+        )
+        .route(
+            "/friendships/{public_id}",
+            patch(friendships::update).delete(friendships::destroy),
+        )
         .fallback(not_found_fallback)
 }
 

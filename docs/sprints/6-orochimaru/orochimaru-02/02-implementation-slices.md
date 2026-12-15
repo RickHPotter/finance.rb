@@ -2,14 +2,14 @@
 
 ## Status
 
-In progress — **Slice 3** complete; **Slice 4** next.
+In progress — **Slice 4** complete; **Slice 5** next.
 
 | Slice | Name | Status |
 | --- | --- | --- |
 | Slice 1 | `bcrypt` password verification, identity DB queries, and JWT auth endpoints | Done |
 | Slice 2 | Context CRUD, active-context switching, and `ActiveContext` isolation extractor | Done |
 | Slice 3 | User profiles, preferences, and React Auth / Context / Settings UI | Done |
-| Slice 4 | Friendships (`KAKASHI-12`): canonical pairs, state transitions, and policies | Pending |
+| Slice 4 | Friendships (`KAKASHI-12`): canonical pairs, state transitions, and policies | Done |
 | Slice 5 | Conversations & notifications (`KAKASHI-13`): threads, participants, and read state | Pending |
 
 ---

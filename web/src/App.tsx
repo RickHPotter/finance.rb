@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
+import { FriendsPage } from "@/routes/FriendsPage";
 import { LoginPage } from "@/routes/LoginPage";
 import { SettingsPage } from "@/routes/SettingsPage";
 import { StatusPage } from "@/routes/StatusPage";
@@ -43,9 +44,14 @@ function ShellLayout() {
                 {t.navStatus}
               </Link>
               {isAuthenticated && (
-                <Link to="/settings" className="hover:text-foreground">
-                  {t.navSettings}
-                </Link>
+                <>
+                  <Link to="/friends" className="hover:text-foreground">
+                    {t.navFriends}
+                  </Link>
+                  <Link to="/settings" className="hover:text-foreground">
+                    {t.navSettings}
+                  </Link>
+                </>
               )}
             </nav>
           </div>
@@ -95,6 +101,14 @@ function SettingsRouteComponent() {
   return isAuthenticated ? <SettingsPage /> : <LoginRouteComponent />;
 }
 
+function FriendsRouteComponent() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return null;
+  }
+  return isAuthenticated ? <FriendsPage /> : <LoginRouteComponent />;
+}
+
 const rootRoute = createRootRoute({
   component: ShellLayout,
 });
@@ -117,7 +131,18 @@ const settingsRoute = createRoute({
   component: SettingsRouteComponent,
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, loginRoute, settingsRoute]);
+const friendsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/friends",
+  component: FriendsRouteComponent,
+});
+
+const routeTree = rootRoute.addChildren([
+  indexRoute,
+  loginRoute,
+  settingsRoute,
+  friendsRoute,
+]);
 
 const router = createRouter({ routeTree });
 
