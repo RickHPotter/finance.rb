@@ -2,6 +2,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { Heart, LogIn, LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 import { AppFooter } from "@/components/AppFooter";
+import { CalculatorWidget } from "@/components/CalculatorWidget";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
 
@@ -107,6 +108,7 @@ export function AppShell({
       </main>
 
       <AppFooter />
+      {isAuthenticated && <CalculatorWidget />}
     </div>
   );
 }

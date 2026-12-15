@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import { CurrencyInput } from "@/components/CurrencyInput";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -27,9 +28,9 @@ export function BudgetsPage() {
 
   const [newCatName, setNewCatName] = useState("");
   const [newEntName, setNewEntName] = useState("");
-  const [year, setYear] = useState("2027");
-  const [month, setMonth] = useState("2");
-  const [valueCents, setValueCents] = useState("-50000");
+  const [year, setYear] = useState(() => String(new Date().getFullYear()));
+  const [month, setMonth] = useState(() => String(new Date().getMonth() + 1));
+  const [valueCents, setValueCents] = useState(-50000);
   const [inclusive, setInclusive] = useState(true);
   const [firstOnly, setFirstOnly] = useState(false);
   const [categoryIds, setCategoryIds] = useState<number[]>([]);
@@ -164,12 +165,12 @@ export function BudgetsPage() {
               />
             </div>
             <div className="space-y-1 sm:col-span-2">
-              <Label htmlFor="b-val">{t.amountCentsLabel}</Label>
-              <Input
+              <CurrencyInput
                 id="b-val"
-                type="number"
-                value={valueCents}
-                onChange={(e) => setValueCents(e.target.value)}
+                label={t.amountLabel}
+                valueCents={valueCents}
+                onChangeCents={setValueCents}
+                forceExpense
               />
             </div>
             <div className="flex flex-wrap items-center gap-4 text-sm sm:col-span-4">

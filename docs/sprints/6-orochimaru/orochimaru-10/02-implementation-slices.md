@@ -2,13 +2,13 @@
 
 ## Status
 
-In progress — **Slice 2** complete; **Slice 3** next.
+Complete — all 3 slices delivered on branch `feature/orochimaru-10`.
 
 | Slice | Name | Status |
 | --- | --- | --- |
 | Slice 1 | `CurrencyInput`, `DatetimePickerInput`, `MonthYearSelector`, `CalculatorWidget` & `#totalPriceSum` | Done |
 | Slice 2 | Cash & Card Ledger Workspace Rebuild (Filter Toolbar, Create/Edit Modal & `BulkActionBar`) | Done |
-| Slice 3 | `MobileFloatingNav`, Global Calculator Mounting & Budget/Currency Parity | Pending |
+| Slice 3 | `MobileFloatingNav`, Global Calculator Mounting & Budget/Currency Parity | Done |
 
 ---
 

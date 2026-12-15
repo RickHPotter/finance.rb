@@ -110,7 +110,7 @@ describe("CashTransactionsPage", () => {
     expect(document.getElementById("totalPriceSum")?.textContent).toContain("Selected sum (1)");
 
     // Open New transaction modal and enter decimal amount "49,90"
-    fireEvent.click(screen.getByRole("button", { name: "New transaction" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "New transaction" })[0]);
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Coffee" } });
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "49,90" } });
     fireEvent.click(screen.getByRole("button", { name: "Create transaction" }));

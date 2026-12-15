@@ -4,6 +4,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { DatetimePickerInput } from "@/components/DatetimePickerInput";
+import { MobileFloatingNav } from "@/components/MobileFloatingNav";
 import { ModalDialog } from "@/components/ModalDialog";
 import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelector";
 import { Badge } from "@/components/ui/badge";
@@ -487,6 +488,8 @@ export function CashTransactionsPage({
           )}
         </CardContent>
       </Card>
+
+      <MobileFloatingNav onCreate={openCreateModal} />
 
       <ModalDialog
         open={modalOpen}

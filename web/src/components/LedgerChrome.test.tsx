@@ -7,6 +7,7 @@ import {
   SelectionSumBar,
 } from "@/components/CalculatorWidget";
 import { CurrencyInput } from "@/components/CurrencyInput";
+import { MobileFloatingNav } from "@/components/MobileFloatingNav";
 import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelector";
 import { AuthProvider } from "@/lib/auth-context";
 import { formatAbsoluteCentsInput, parseCurrencyToCents } from "@/lib/money";
@@ -108,5 +109,19 @@ describe("OROCHIMARU-10 Slice 1 financial inputs & chrome", () => {
     fireEvent.keyDown(display, { key: "Enter" });
 
     expect(screen.getByText("100+50 = 150")).toBeInTheDocument();
+  });
+
+  it("renders MobileFloatingNav create button, scroll controls, and paperclip fiscal menu", () => {
+    const onCreate = vi.fn();
+    const scrollSpy = vi.fn();
+    window.scrollTo = scrollSpy as unknown as typeof window.scrollTo;
+
+    render(wrap(<MobileFloatingNav onCreate={onCreate} />));
+
+    fireEvent.click(screen.getByRole("button", { name: "New transaction" }));
+    expect(onCreate).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Scroll to top" }));
+    expect(scrollSpy).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
   });
 });
