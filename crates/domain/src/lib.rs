@@ -1,4 +1,5 @@
 pub mod audit;
+pub mod category;
 pub mod error;
 pub mod exchange;
 pub mod ledger;
@@ -11,6 +12,12 @@ pub use audit::{
     AUDIT_METADATA_MAX_BYTES, AUDIT_OBJECT_MAX_BYTES, AuditEventKind, AuditResult, AuditSource,
     MutationSource, RollbackAction, RollbackExecuteStatus, RollbackPreviewState,
     compute_object_changes, validate_audit_metadata_size, validate_audit_snapshot_size,
+};
+pub use category::{
+    CategoryMergeApplyStatus, CategoryMergeOutcome, CategoryMergeRowAction, ColourContrastError,
+    ContrastAssessment, MINIMUM_CONTRAST_RATIO, SUBSCRIPTION_FAMILY_PARENT_NAMES, TextColourMode,
+    assess_contrast, automatic_foreground, contrast_ratio, is_subscription_family_parent_name,
+    normalize_hex_colour, relative_luminance,
 };
 pub use exchange::{
     EntityTxStatus, ExchangeBoundType, ExchangeType, compute_loan_return_percentage,

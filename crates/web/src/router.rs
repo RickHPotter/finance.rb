@@ -12,8 +12,8 @@ use tower_http::trace::TraceLayer;
 use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
 use crate::routes::{
-    audits, auth, budgets, card_transactions, cards_and_banks, cash_transactions, contexts,
-    conversations, exchanges, friendships, health, monthly_analysis, piggy_banks, profile,
+    audits, auth, budgets, card_transactions, cards_and_banks, cash_transactions, categories,
+    contexts, conversations, exchanges, friendships, health, monthly_analysis, piggy_banks, profile,
     references,
 };
 use crate::state::AppState;
@@ -148,7 +148,21 @@ fn ledger_routes() -> Router<AppState> {
         )
         .route(
             "/categories",
-            get(budgets::categories_index).post(budgets::categories_create),
+            get(categories::index).post(categories::create),
+        )
+        .route(
+            "/categories/{id}",
+            get(categories::show)
+                .patch(categories::update)
+                .delete(categories::destroy),
+        )
+        .route(
+            "/categories/{id}/merge/preview",
+            post(categories::merge_preview),
+        )
+        .route(
+            "/categories/{id}/merge",
+            post(categories::merge_apply),
         )
         .route(
             "/entities",

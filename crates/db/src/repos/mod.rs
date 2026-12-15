@@ -4,6 +4,8 @@ pub mod budgets;
 pub mod card_transactions;
 pub mod cards_and_banks;
 pub mod cash_transactions;
+pub mod categories;
+pub mod category_merges;
 pub mod contexts;
 pub mod conversations;
 pub mod exchanges;

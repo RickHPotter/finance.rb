@@ -2,10 +2,9 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use finance_db::{
-    BudgetError, BudgetWithAllocations, CategoryRecord, CreateBudgetInput, EntityRecord,
-    UpdateBudgetInput, create_budgets, create_category_for_user, create_entity_for_user,
-    delete_budget, find_budget, list_budgets, list_categories_for_user, list_entities_for_user,
-    update_budget,
+    BudgetError, BudgetWithAllocations, CreateBudgetInput, EntityRecord, UpdateBudgetInput,
+    create_budgets, create_entity_for_user, delete_budget, find_budget, list_budgets,
+    list_entities_for_user, update_budget,
 };
 use finance_domain::{Cents, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -26,33 +25,6 @@ pub struct ListBudgetsQuery {
 pub struct MonthYearInput {
     pub year: i32,
     pub month: i32,
-}
-
-#[derive(Debug, Deserialize, TS)]
-#[ts(export)]
-pub struct CreateCategoryRequest {
-    pub category_name: String,
-    #[ts(optional)]
-    pub colour: Option<String>,
-}
-
-#[derive(Debug, Serialize, TS)]
-#[ts(export)]
-pub struct CategoryDto {
-    #[ts(type = "number")]
-    pub id: i64,
-    pub category_name: String,
-    pub built_in: bool,
-    pub active: bool,
-    pub colour: String,
-    #[ts(type = "number | null")]
-    pub parent_category_id: Option<i64>,
-}
-
-#[derive(Debug, Serialize, TS)]
-#[ts(export)]
-pub struct CategoryListResponse {
-    pub categories: Vec<CategoryDto>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -149,19 +121,6 @@ pub struct BudgetListResponse {
     pub budgets: Vec<BudgetDto>,
 }
 
-impl From<&CategoryRecord> for CategoryDto {
-    fn from(c: &CategoryRecord) -> Self {
-        Self {
-            id: c.id,
-            category_name: c.category_name.clone(),
-            built_in: c.built_in,
-            active: c.active,
-            colour: c.colour.clone(),
-            parent_category_id: c.parent_category_id,
-        }
-    }
-}
-
 impl From<&EntityRecord> for EntityDto {
     fn from(e: &EntityRecord) -> Self {
         Self {
@@ -219,32 +178,6 @@ fn map_budget_error(err: BudgetError) -> ApiError {
             ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::Validation, key)
         }
     }
-}
-
-pub async fn categories_index(
-    State(state): State<AppState>,
-    active: ActiveContext,
-) -> Result<Json<CategoryListResponse>, ApiError> {
-    let rows = list_categories_for_user(&state.db, active.user_id).await?;
-    Ok(Json(CategoryListResponse {
-        categories: rows.iter().map(CategoryDto::from).collect(),
-    }))
-}
-
-pub async fn categories_create(
-    State(state): State<AppState>,
-    active: ActiveContext,
-    Json(payload): Json<CreateCategoryRequest>,
-) -> Result<(StatusCode, Json<CategoryDto>), ApiError> {
-    let created = create_category_for_user(
-        &state.db,
-        active.user_id,
-        &payload.category_name,
-        payload.colour.as_deref(),
-    )
-    .await?
-    .map_err(map_budget_error)?;
-    Ok((StatusCode::CREATED, Json(CategoryDto::from(&created))))
 }
 
 pub async fn entities_index(

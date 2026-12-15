@@ -39,6 +39,15 @@ pub use repos::cash_transactions::{
     delete_cash_transaction, find_cash_transaction_with_installments, list_cash_transactions,
     toggle_cash_installment_paid, update_cash_transaction,
 };
+pub use repos::categories::{
+    CategoryDetail, CategoryError, CreateCategoryFullInput, UpdateCategoryInput,
+    create_category_detailed, delete_category, find_category_detailed, list_categories_detailed,
+    subtree_ids_for, update_category,
+};
+pub use repos::category_merges::{
+    CategoryMergeApplyOutcome, CategoryMergePlan, CategoryMergeRowPlan, apply_category_merge,
+    preview_category_merge,
+};
 pub use repos::contexts::{
     ContextMutationError, archive_context, create_derived_context, delete_derived_context,
     find_owned_context, list_contexts_for_user, resolve_active_context, switch_active_context,
