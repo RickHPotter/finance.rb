@@ -1,0 +1,299 @@
+use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
+
+const URL_COMPONENT_ENCODE_SET: &AsciiSet = &CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'#')
+    .add(b'%')
+    .add(b'/')
+    .add(b':')
+    .add(b'<')
+    .add(b'>')
+    .add(b'?')
+    .add(b'@')
+    .add(b'[')
+    .add(b'\\')
+    .add(b']')
+    .add(b'^')
+    .add(b'`')
+    .add(b'{')
+    .add(b'|')
+    .add(b'}')
+    .add(b'&')
+    .add(b'=');
+use std::env;
+use std::fmt;
+use thiserror::Error;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppEnv {
+    Development,
+    Test,
+    Homolog,
+    Production,
+}
+
+impl AppEnv {
+    pub fn parse(raw: &str) -> Result<Self, ConfigError> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "development" | "dev" => Ok(Self::Development),
+            "test" => Ok(Self::Test),
+            "homolog" | "hmg" => Ok(Self::Homolog),
+            "production" | "prod" => Ok(Self::Production),
+            other => Err(ConfigError::InvalidEnvValue {
+                key: "APP_ENV",
+                value: other.to_owned(),
+            }),
+        }
+    }
+
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Development => "development",
+            Self::Test => "test",
+            Self::Homolog => "homolog",
+            Self::Production => "production",
+        }
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum ConfigError {
+    #[error("missing required environment variable: {key}")]
+    MissingVar { key: &'static str },
+
+    #[error("invalid value for {key}: {value}")]
+    InvalidEnvValue { key: &'static str, value: String },
+}
+
+#[derive(Clone)]
+pub struct AppConfig {
+    pub env: AppEnv,
+    pub host: String,
+    pub port: u16,
+    pub database_url: String,
+    pub jwt_secret: String,
+    pub rust_log: String,
+}
+
+impl fmt::Debug for AppConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AppConfig")
+            .field("env", &self.env)
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("database_url", &"[REDACTED]")
+            .field("jwt_secret", &"[REDACTED]")
+            .field("rust_log", &self.rust_log)
+            .finish()
+    }
+}
+
+impl AppConfig {
+    /// Loads `.env` (and `.env.<env>` if present) from the current working directory,
+    /// then parses configuration using `std::env::var`.
+    pub fn from_env() -> Result<Self, ConfigError> {
+        let _ = dotenvy::dotenv();
+        let env_name = env::var("APP_ENV")
+            .or_else(|_| env::var("RAILS_ENV"))
+            .unwrap_or_else(|_| "development".to_owned());
+        let app_env = AppEnv::parse(&env_name)?;
+
+        let env_file = format!(".env.{}", app_env.as_str());
+        let _ = dotenvy::from_filename(&env_file);
+
+        Self::from_lookup(|key| env::var(key).ok())
+    }
+
+    /// Pure constructor for deterministic testing without mutating process environment.
+    pub fn from_lookup<F>(lookup: F) -> Result<Self, ConfigError>
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        let env_raw = lookup("APP_ENV")
+            .or_else(|| lookup("RAILS_ENV"))
+            .unwrap_or_else(|| "development".to_owned());
+        let env = AppEnv::parse(&env_raw)?;
+
+        let host = lookup("BIND_HOST").unwrap_or_else(|| "127.0.0.1".to_owned());
+        let port = match lookup("PORT") {
+            Some(raw) if !raw.trim().is_empty() => {
+                raw.trim()
+                    .parse::<u16>()
+                    .map_err(|_| ConfigError::InvalidEnvValue {
+                        key: "PORT",
+                        value: raw,
+                    })?
+            }
+            _ => 3016,
+        };
+
+        let database_url = match lookup("DATABASE_URL") {
+            Some(url) if !url.trim().is_empty() => url,
+            _ => build_postgres_url(env, &lookup)?,
+        };
+
+        let jwt_secret = lookup("JWT_SECRET")
+            .or_else(|| lookup("SECRET_KEY_BASE"))
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| match env {
+                AppEnv::Development | AppEnv::Test => "dev-insecure-jwt-secret-change-me".to_owned(),
+                AppEnv::Homolog | AppEnv::Production => String::new(),
+            });
+
+        if jwt_secret.is_empty() {
+            return Err(ConfigError::MissingVar { key: "JWT_SECRET" });
+        }
+
+        let rust_log = lookup("RUST_LOG")
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "info,finance_web=debug,sqlx=warn".to_owned());
+
+        Ok(Self {
+            env,
+            host,
+            port,
+            database_url,
+            jwt_secret,
+            rust_log,
+        })
+    }
+}
+
+fn build_postgres_url<F>(env: AppEnv, lookup: &F) -> Result<String, ConfigError>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    let pg_host = lookup("POSTGRES_HOST")
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| "127.0.0.1".to_owned());
+    let pg_port = match lookup("POSTGRES_PORT") {
+        Some(raw) if !raw.trim().is_empty() => {
+            raw.trim()
+                .parse::<u16>()
+                .map_err(|_| ConfigError::InvalidEnvValue {
+                    key: "POSTGRES_PORT",
+                    value: raw,
+                })?
+        }
+        _ => 5432,
+    };
+
+    let base_db = lookup("POSTGRES_DATABASE")
+        .filter(|v| !v.trim().is_empty())
+        .ok_or(ConfigError::MissingVar {
+            key: "POSTGRES_DATABASE",
+        })?;
+
+    // Mirror config/database.yml naming:
+    // development -> <db>_development, test -> <db>_test, homolog/production -> <db>
+    let db_name = match env {
+        AppEnv::Development if !base_db.ends_with("_development") => format!("{base_db}_development"),
+        AppEnv::Test if !base_db.ends_with("_test") => format!("{base_db}_test"),
+        _ => base_db,
+    };
+
+    let username = lookup("POSTGRES_USERNAME")
+        .filter(|v| !v.trim().is_empty())
+        .ok_or(ConfigError::MissingVar {
+            key: "POSTGRES_USERNAME",
+        })?;
+    let password = lookup("POSTGRES_PASSWORD").unwrap_or_default();
+
+    let encoded_user = utf8_percent_encode(&username, URL_COMPONENT_ENCODE_SET);
+    let encoded_pass = utf8_percent_encode(&password, URL_COMPONENT_ENCODE_SET);
+    let encoded_db = utf8_percent_encode(&db_name, URL_COMPONENT_ENCODE_SET);
+
+    if password.is_empty() {
+        Ok(format!(
+            "postgres://{encoded_user}@{pg_host}:{pg_port}/{encoded_db}"
+        ))
+    } else {
+        Ok(format!(
+            "postgres://{encoded_user}:{encoded_pass}@{pg_host}:{pg_port}/{encoded_db}"
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn lookup_from<'a>(
+        pairs: &'a [(&'a str, &'a str)],
+    ) -> impl Fn(&str) -> Option<String> + 'a {
+        let map: HashMap<&str, &str> = pairs.iter().copied().collect();
+        move |key: &str| map.get(key).map(|v| (*v).to_owned())
+    }
+
+    #[test]
+    fn builds_database_url_matching_rails_database_yml() {
+        let dev = AppConfig::from_lookup(lookup_from(&[
+            ("POSTGRES_DATABASE", "finance"),
+            ("POSTGRES_USERNAME", "postgres"),
+            ("POSTGRES_PASSWORD", "p@ss:word"),
+            ("PORT", "3016"),
+        ]))
+        .unwrap();
+
+        assert_eq!(dev.env, AppEnv::Development);
+        assert_eq!(dev.port, 3016);
+        assert_eq!(
+            dev.database_url,
+            "postgres://postgres:p%40ss%3Aword@127.0.0.1:5432/finance_development"
+        );
+
+        let test = AppConfig::from_lookup(lookup_from(&[
+            ("RAILS_ENV", "test"),
+            ("POSTGRES_DATABASE", "finance"),
+            ("POSTGRES_USERNAME", "postgres"),
+        ]))
+        .unwrap();
+        assert_eq!(test.env, AppEnv::Test);
+        assert_eq!(test.database_url, "postgres://postgres@127.0.0.1:5432/finance_test");
+
+        let hmg = AppConfig::from_lookup(lookup_from(&[
+            ("APP_ENV", "homolog"),
+            ("POSTGRES_DATABASE", "finance_homolog"),
+            ("POSTGRES_USERNAME", "postgres"),
+            ("POSTGRES_HOST", "financerb-homolog-db"),
+            ("SECRET_KEY_BASE", "super-secret"),
+        ]))
+        .unwrap();
+        assert_eq!(hmg.env, AppEnv::Homolog);
+        assert_eq!(
+            hmg.database_url,
+            "postgres://postgres@financerb-homolog-db:5432/finance_homolog"
+        );
+    }
+
+    #[test]
+    fn requires_jwt_secret_in_homolog_and_production() {
+        let err = AppConfig::from_lookup(lookup_from(&[
+            ("APP_ENV", "homolog"),
+            ("POSTGRES_DATABASE", "finance_homolog"),
+            ("POSTGRES_USERNAME", "postgres"),
+        ]))
+        .unwrap_err();
+
+        assert!(matches!(err, ConfigError::MissingVar { key: "JWT_SECRET" }));
+    }
+
+    #[test]
+    fn redacts_secrets_in_debug_output() {
+        let cfg = AppConfig::from_lookup(lookup_from(&[
+            ("POSTGRES_DATABASE", "finance"),
+            ("POSTGRES_USERNAME", "postgres"),
+            ("POSTGRES_PASSWORD", "secret-pw"),
+            ("JWT_SECRET", "top-secret-jwt"),
+        ]))
+        .unwrap();
+
+        let debug = format!("{cfg:?}");
+        assert!(!debug.contains("secret-pw"));
+        assert!(!debug.contains("top-secret-jwt"));
+        assert!(debug.contains("[REDACTED]"));
+    }
+}

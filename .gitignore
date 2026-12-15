@@ -54,3 +54,10 @@ config/credentials.yml.enc
 /config/credentials/production.key
 
 .codex
+
+# Rust / Vite / Tauri
+/target
+/src-tauri/target
+/web/node_modules
+/web/dist
+/web/dev-dist
