@@ -284,3 +284,20 @@ favour of the Rust binary running against the HMG database, with subsequent Rust
 deploys targeting only HMG while production remains on Rails until ready for full
 cutover. Sprint 7 then picks up `NARUTO-06` and future features directly on the Rust
 stack.
+
+## FINAL SIGN-OFF
+
+| Feature | Scope | Status |
+| --- | --- | --- |
+| `OROCHIMARU-01` | Rust workspace (`domain`, `db`, `web`, `jobs`, `fiscal`), `sqlx` schema contract & `ts-rs` | Done |
+| `OROCHIMARU-02` | Devise `bcrypt` parity, JWT auth, `Context` isolation, friendships & notifications | Done |
+| `OROCHIMARU-03` | Cash/card ledger, installments, closing-date rollover, reference merges & budgets | Done |
+| `OROCHIMARU-04` | Shared exchanges, Piggy Bank IOF valuation & `FinancialAudit` rollback | Done |
+| `OROCHIMARU-05` | Category subtree hierarchy, polymorphic `LineItem` routing & subscriptions | Done |
+| `OROCHIMARU-06` | ActiveStorage local sharding, NF-e/NFC-e XML parser & `tesseract` OCR draft pipeline | Done |
+| `OROCHIMARU-07` | React + shadcn/ui + PWA frontend, Tauri v2 Windows/Linux shell & `finance-jobs` worker | Done |
+| `OROCHIMARU-08` | Kamal `/up` parity suite, `Dockerfile.homolog` single binary, `.github/workflows/rust_ci.yml` & HMG cutover runbook | Done |
+
+Production (`config/deploy.yml`, `finance_production`) remains untouched on Rails 8.1;
+all HMG deploys (`config/deploy.homolog.yml`, `finance_homolog`) target the Rust + React
+single-binary container (`Dockerfile.homolog`).

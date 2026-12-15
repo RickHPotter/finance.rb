@@ -2,7 +2,7 @@
 
 ## Status
 
-In progress — documentation initialized on branch `feature/orochimaru-08` (branched from `feature/orochimaru-07`).
+Complete — all 4 implementation slices delivered on branch `feature/orochimaru-08` and verified against live PostgreSQL, Rust workspace Clippy, Vitest/TypeScript/Vite build, release compilation, and Tauri v2 checks.
 
 ## Goal
 
