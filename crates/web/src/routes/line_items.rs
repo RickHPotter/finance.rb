@@ -2,15 +2,16 @@ use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use finance_db::{
-    LineItemError, LineItemInput, LineItemRow, ReplaceLineItemsInput, list_line_items_for_tx,
-    replace_line_items_for_tx,
+    ExchangeItemInput, LineItemError, LineItemInput, LineItemRow, ReplaceLineItemsInput,
+    list_line_items_for_tx, replace_line_items_for_tx,
 };
-use finance_domain::{Cents, ErrorCode, LineItemKind};
+use finance_domain::{Cents, ErrorCode, FriendNotificationIntent, LineItemKind};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::context::ActiveContext;
 use crate::error::ApiError;
+use crate::routes::exchanges::{ExchangeInputDto, parse_date};
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -31,6 +32,14 @@ pub struct LineItemInputDto {
     pub category_id: Option<i64>,
     #[ts(type = "number | null", optional)]
     pub entity_id: Option<i64>,
+    #[ts(optional)]
+    pub friend_notification_intent: Option<FriendNotificationIntent>,
+    #[ts(optional)]
+    pub price_to_be_returned: Option<Cents>,
+    #[ts(optional)]
+    pub exchanges: Option<Vec<ExchangeInputDto>>,
+    #[ts(optional)]
+    pub historical_correction_confirmation: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -106,6 +115,12 @@ fn map_line_item_err(err: LineItemError) -> ApiError {
                 LineItemError::MustBeLeafCategory => "must_be_leaf_category",
                 LineItemError::DiscountCategoryReserved => "discount_category_reserved",
                 LineItemError::DiscountCategoryRequired => "discount_category_required",
+                LineItemError::FriendNotificationIntentRequired => {
+                    "friend_notification_intent_required"
+                }
+                LineItemError::CardBoundRequiresCreditCard => "card_bound_requires_credit_card",
+                LineItemError::ExchangeScheduleMismatch => "exchange_schedule_mismatch",
+                LineItemError::PaidProjectionLocked => "paid_history_locked",
                 LineItemError::ParentNotFound
                 | LineItemError::CategoryNotFound
                 | LineItemError::EntityNotFound => unreachable!(),
@@ -142,18 +157,34 @@ pub async fn replace(
     Json(payload): Json<ReplaceLineItemsRequest>,
 ) -> Result<Json<LineItemListResponse>, ApiError> {
     active.ensure_writable()?;
-    let items = payload
-        .items
-        .into_iter()
-        .map(|i| LineItemInput {
+    let mut items = Vec::with_capacity(payload.items.len());
+    for i in payload.items {
+        let mut exchanges = Vec::new();
+        for ex in i.exchanges.unwrap_or_default() {
+            exchanges.push(ExchangeItemInput {
+                bound_type: ex.bound_type,
+                exchange_type: ex.exchange_type,
+                price: ex.price,
+                date: parse_date(&ex.date)?,
+                month: ex.month,
+                year: ex.year,
+            });
+        }
+        items.push(LineItemInput {
             description: i.description,
             item_kind: i.item_kind,
             price: i.price,
             comment: i.comment,
             category_id: i.category_id,
             entity_id: i.entity_id,
-        })
-        .collect();
+            friend_notification_intent: i.friend_notification_intent,
+            price_to_be_returned: i.price_to_be_returned,
+            exchanges,
+            historical_correction_confirmation: i
+                .historical_correction_confirmation
+                .unwrap_or(false),
+        });
+    }
 
     let rows = replace_line_items_for_tx(
         &state.db,

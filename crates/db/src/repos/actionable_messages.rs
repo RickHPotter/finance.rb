@@ -81,6 +81,7 @@ pub(crate) struct FriendNotificationParams<'a> {
     pub exchanges: &'a [ExchangeRecord],
     pub action: &'a str,
     pub op_id: Uuid,
+    pub intent: Option<&'a str>,
 }
 
 pub(crate) async fn emit_friend_exchange_notification_tx(
@@ -183,10 +184,12 @@ async fn insert_notification_message_tx(
         json!({
             "version": "message_notification_v2",
             "event": { "action": params.action },
+            "intent": params.intent,
             "replay": {
                 "description": params.description,
                 "date": first_date,
                 "price": mirrored_total,
+                "intent": params.intent,
                 "exchanges": mirrored_exchanges,
             }
         })

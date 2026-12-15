@@ -6,7 +6,7 @@ use finance_domain::{
     MutationSource, compute_loan_return_percentage, format_card_bound_projection_description,
 };
 use serde_json::json;
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::pool::DbError;
@@ -85,6 +85,8 @@ pub enum ExchangeError {
     CardBoundRequiresCreditCard,
     PaidProjectionLocked,
     EntityTransactionNotFound,
+    DiscountEntityForbidden,
+    ExchangeScheduleMismatch,
 }
 
 struct ParentInfo {
@@ -93,6 +95,8 @@ struct ParentInfo {
     user_card_id: Option<i64>,
     card_kind: Option<CardKind>,
     card_name: Option<String>,
+    line_item_kind: Option<String>,
+    friend_notification_intent: Option<String>,
 }
 
 pub async fn list_entity_transactions_for_tx(
@@ -102,7 +106,8 @@ pub async fn list_entity_transactions_for_tx(
     transactable_type: &str,
     transactable_id: i64,
 ) -> Result<Result<Vec<EntityTransactionWithExchanges>, ExchangeError>, DbError> {
-    if load_parent_info(pool, user_id, context_id, transactable_type, transactable_id)
+    let mut conn = pool.acquire().await?;
+    if load_parent_info_conn(&mut conn, user_id, context_id, transactable_type, transactable_id)
         .await?
         .is_none()
     {
@@ -138,18 +143,7 @@ pub async fn upsert_entity_transaction(
     context_id: i64,
     input: UpsertEntityTransactionInput,
 ) -> Result<Result<EntityTransactionWithExchanges, ExchangeError>, DbError> {
-    let (parent, entity_name, et_price_i32, return_price_i32) =
-        match validate_upsert_input(pool, user_id, context_id, &input).await? {
-            Ok(v) => v,
-            Err(err) => return Ok(Err(err)),
-        };
-
     let mut tx = pool.begin().await?;
-    let (existing_et, old_cash_ids) = match prepare_existing_et_tx(&mut tx, &input).await? {
-        Ok(res) => res,
-        Err(err) => return Ok(Err(err)),
-    };
-
     let op_id = begin_audit_operation_tx(
         &mut tx,
         BeginAuditOperationInput {
@@ -173,9 +167,37 @@ pub async fn upsert_entity_transaction(
     })?
     .id;
 
+    let res = match upsert_entity_transaction_in_tx(&mut tx, user_id, context_id, op_id, input).await? {
+        Ok(v) => v,
+        Err(err) => return Ok(Err(err)),
+    };
+
+    recalculate_context_balances_tx(&mut tx, context_id).await?;
+    tx.commit().await?;
+    Ok(Ok(res))
+}
+
+pub(crate) async fn upsert_entity_transaction_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: i64,
+    context_id: i64,
+    op_id: Uuid,
+    input: UpsertEntityTransactionInput,
+) -> Result<Result<EntityTransactionWithExchanges, ExchangeError>, DbError> {
+    let (parent, entity_name, et_price_i32, return_price_i32) =
+        match validate_upsert_input_conn(tx, user_id, context_id, &input).await? {
+            Ok(v) => v,
+            Err(err) => return Ok(Err(err)),
+        };
+
+    let (existing_et, old_cash_ids) = match prepare_existing_et_tx(tx, &input).await? {
+        Ok(res) => res,
+        Err(err) => return Ok(Err(err)),
+    };
+
     let was_update = existing_et.is_some();
     let et_record = upsert_entity_transaction_row_tx(
-        &mut tx,
+        tx,
         existing_et,
         &input,
         user_id,
@@ -188,7 +210,7 @@ pub async fn upsert_entity_transaction(
     .await?;
 
     let touched_cash_ids = insert_exchange_rows_and_projections_tx(
-        &mut tx,
+        tx,
         &input,
         user_id,
         context_id,
@@ -201,14 +223,14 @@ pub async fn upsert_entity_transaction(
     .await?;
 
     for cid in touched_cash_ids {
-        sync_exchange_projection_cash_tx(&mut tx, cid, &parent, &entity_name).await?;
+        sync_exchange_projection_cash_tx(tx, cid, &parent, &entity_name).await?;
     }
 
-    let created_exchanges = fetch_exchanges_for_et_tx(&mut tx, et_record.id).await?;
-    if !created_exchanges.is_empty() {
+    let created_exchanges = fetch_exchanges_for_et_tx(tx, et_record.id).await?;
+    if !created_exchanges.is_empty() || parent.friend_notification_intent.is_some() {
         let action_str = if was_update { "update" } else { "create" };
         emit_friend_exchange_notification_tx(
-            &mut tx,
+            tx,
             &FriendNotificationParams {
                 sender_id: user_id,
                 sender_context_id: context_id,
@@ -219,15 +241,13 @@ pub async fn upsert_entity_transaction(
                 exchanges: &created_exchanges,
                 action: action_str,
                 op_id,
+                intent: parent.friend_notification_intent.as_deref(),
             },
         )
         .await?;
     }
 
-    let final_status = recompute_entity_transaction_status_tx(&mut tx, et_record.id).await?;
-    recalculate_context_balances_tx(&mut tx, context_id).await?;
-    tx.commit().await?;
-
+    let final_status = recompute_entity_transaction_status_tx(tx, et_record.id).await?;
     let mut refreshed = et_record;
     final_status.as_str().clone_into(&mut refreshed.status);
 
@@ -237,21 +257,21 @@ pub async fn upsert_entity_transaction(
     }))
 }
 
-async fn validate_upsert_input(
-    pool: &PgPool,
+async fn validate_upsert_input_conn(
+    conn: &mut PgConnection,
     user_id: i64,
     context_id: i64,
     input: &UpsertEntityTransactionInput,
 ) -> Result<Result<(ParentInfo, String, i32, i32), ExchangeError>, DbError> {
     if !matches!(
         input.transactable_type.as_str(),
-        "CashTransaction" | "CardTransaction"
+        "CashTransaction" | "CardTransaction" | "LineItem"
     ) {
         return Ok(Err(ExchangeError::InvalidTransactableType));
     }
 
-    let Some(parent) = load_parent_info(
-        pool,
+    let Some(parent) = load_parent_info_conn(
+        conn,
         user_id,
         context_id,
         &input.transactable_type,
@@ -262,12 +282,16 @@ async fn validate_upsert_input(
         return Ok(Err(ExchangeError::TransactableNotFound));
     };
 
+    if parent.line_item_kind.as_deref() == Some("discount") {
+        return Ok(Err(ExchangeError::DiscountEntityForbidden));
+    }
+
     let Some(entity_name) = sqlx::query_scalar::<_, String>(
         "SELECT entity_name FROM entities WHERE id = $1 AND user_id = $2 LIMIT 1",
     )
     .bind(input.entity_id)
     .bind(user_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *conn)
     .await?
     else {
         return Ok(Err(ExchangeError::EntityNotFound));
@@ -280,16 +304,22 @@ async fn validate_upsert_input(
         return Ok(Err(ExchangeError::InvalidPrice));
     };
 
+    let mut exchange_sum = 0_i64;
     for ex in &input.exchanges {
         if cents_to_pg(ex.price).is_err() {
             return Ok(Err(ExchangeError::InvalidPrice));
         }
-        if ex.bound_type == ExchangeBoundType::CardBound
-            && (input.transactable_type != "CardTransaction"
-                || parent.card_kind != Some(CardKind::Credit))
-        {
+        exchange_sum = exchange_sum.saturating_add(ex.price.as_i64());
+        if ex.bound_type == ExchangeBoundType::CardBound && parent.card_kind != Some(CardKind::Credit) {
             return Ok(Err(ExchangeError::CardBoundRequiresCreditCard));
         }
+    }
+
+    if input.transactable_type == "LineItem"
+        && !input.exchanges.is_empty()
+        && exchange_sum != i64::from(return_price_i32)
+    {
+        return Ok(Err(ExchangeError::ExchangeScheduleMismatch));
     }
 
     Ok(Ok((parent, entity_name, et_price_i32, return_price_i32)))
@@ -505,6 +535,51 @@ pub async fn delete_entity_transaction(
     entity_transaction_id: i64,
     historical_correction_confirmation: bool,
 ) -> Result<Result<(), ExchangeError>, DbError> {
+    let mut tx = pool.begin().await?;
+    let op = begin_audit_operation_tx(
+        &mut tx,
+        BeginAuditOperationInput {
+            actor_id: Some(user_id),
+            context_id: Some(context_id),
+            request_id: None,
+            source: AuditSource::Api,
+            parent_operation_id: None,
+            rollback_of_operation_id: None,
+            selected_version_id: None,
+            metadata: json!({ "action": "delete_entity_transaction", "id": entity_transaction_id }),
+        },
+    )
+    .await?
+    .map_err(|_| DbError::InvalidPoolSetting {
+        detail: "audit metadata overflow",
+    })?;
+
+    if let Err(err) = delete_entity_transaction_by_id_tx(
+        &mut tx,
+        user_id,
+        context_id,
+        op.id,
+        entity_transaction_id,
+        historical_correction_confirmation,
+    )
+    .await?
+    {
+        return Ok(Err(err));
+    }
+
+    recalculate_context_balances_tx(&mut tx, context_id).await?;
+    tx.commit().await?;
+    Ok(Ok(()))
+}
+
+pub(crate) async fn delete_entity_transaction_by_id_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: i64,
+    context_id: i64,
+    op_id: Uuid,
+    entity_transaction_id: i64,
+    historical_correction_confirmation: bool,
+) -> Result<Result<(), ExchangeError>, DbError> {
     let et = sqlx::query_as::<_, EntityTransactionRecord>(
         "SELECT et.id, et.entity_id, et.transactable_type, et.transactable_id, et.is_payer, et.status, \
                 et.price, et.price_to_be_returned, et.exchanges_count, et.loan_return_percentage::float8 \
@@ -514,15 +589,15 @@ pub async fn delete_entity_transaction(
     )
     .bind(entity_transaction_id)
     .bind(user_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut **tx)
     .await?;
 
     let Some(et) = et else {
         return Ok(Err(ExchangeError::EntityTransactionNotFound));
     };
 
-    let Some(parent) = load_parent_info(
-        pool,
+    let Some(parent) = load_parent_info_conn(
+        tx,
         user_id,
         context_id,
         &et.transactable_type,
@@ -535,64 +610,44 @@ pub async fn delete_entity_transaction(
 
     let entity_name: String = sqlx::query_scalar("SELECT entity_name FROM entities WHERE id = $1")
         .bind(et.entity_id)
-        .fetch_one(pool)
+        .fetch_one(&mut **tx)
         .await?;
 
-    let mut tx = pool.begin().await?;
-    let exchanges = fetch_exchanges_for_et_tx(&mut tx, et.id).await?;
+    let exchanges = fetch_exchanges_for_et_tx(tx, et.id).await?;
     let Some(touched_cash_ids) =
-        collect_unlocked_cash_ids_tx(&mut tx, &exchanges, historical_correction_confirmation)
-            .await?
+        collect_unlocked_cash_ids_tx(tx, &exchanges, historical_correction_confirmation).await?
     else {
         return Ok(Err(ExchangeError::PaidProjectionLocked));
     };
 
-    let op = begin_audit_operation_tx(
-        &mut tx,
-        BeginAuditOperationInput {
-            actor_id: Some(user_id),
-            context_id: Some(context_id),
-            request_id: None,
-            source: AuditSource::Api,
-            parent_operation_id: None,
-            rollback_of_operation_id: None,
-            selected_version_id: None,
-            metadata: json!({ "action": "delete_entity_transaction", "id": et.id }),
-        },
-    )
-    .await?
-    .map_err(|_| DbError::InvalidPoolSetting {
-        detail: "audit metadata overflow",
-    })?;
-
     record_audit_snapshot(
-        &mut tx,
+        tx,
         "EntityTransaction",
         et.id,
         AuditEventKind::Destroy,
         user_id,
         context_id,
-        op.id,
+        op_id,
         json!({ "id": et.id, "entity_id": et.entity_id, "price": et.price }),
     )
     .await?;
 
     sqlx::query("DELETE FROM exchanges WHERE entity_transaction_id = $1")
         .bind(et.id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     sqlx::query("DELETE FROM entity_transactions WHERE id = $1")
         .bind(et.id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
 
     for cid in touched_cash_ids {
-        sync_exchange_projection_cash_tx(&mut tx, cid, &parent, &entity_name).await?;
+        sync_exchange_projection_cash_tx(tx, cid, &parent, &entity_name).await?;
     }
 
-    if !exchanges.is_empty() {
+    if !exchanges.is_empty() || parent.friend_notification_intent.is_some() {
         emit_friend_exchange_notification_tx(
-            &mut tx,
+            tx,
             &FriendNotificationParams {
                 sender_id: user_id,
                 sender_context_id: context_id,
@@ -602,14 +657,13 @@ pub async fn delete_entity_transaction(
                 description: &parent.description,
                 exchanges: &exchanges,
                 action: "destroy",
-                op_id: op.id,
+                op_id,
+                intent: parent.friend_notification_intent.as_deref(),
             },
         )
         .await?;
     }
 
-    recalculate_context_balances_tx(&mut tx, context_id).await?;
-    tx.commit().await?;
     Ok(Ok(()))
 }
 
@@ -632,8 +686,8 @@ async fn collect_unlocked_cash_ids_tx(
     Ok(Some(touched_cash_ids))
 }
 
-async fn load_parent_info(
-    pool: &PgPool,
+async fn load_parent_info_conn(
+    conn: &mut PgConnection,
     user_id: i64,
     context_id: i64,
     transactable_type: &str,
@@ -647,7 +701,7 @@ async fn load_parent_info(
         .bind(transactable_id)
         .bind(user_id)
         .bind(context_id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *conn)
         .await?;
         return Ok(row.map(|(description, price)| ParentInfo {
             description,
@@ -655,6 +709,8 @@ async fn load_parent_info(
             user_card_id: None,
             card_kind: None,
             card_name: None,
+            line_item_kind: None,
+            friend_notification_intent: None,
         }));
     }
 
@@ -668,7 +724,7 @@ async fn load_parent_info(
         .bind(transactable_id)
         .bind(user_id)
         .bind(context_id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *conn)
         .await?;
         return Ok(row.map(|(description, price, uc_id, kind, cname)| ParentInfo {
             description,
@@ -676,7 +732,38 @@ async fn load_parent_info(
             user_card_id: Some(uc_id),
             card_kind: CardKind::parse(&kind),
             card_name: Some(cname),
+            line_item_kind: None,
+            friend_notification_intent: None,
         }));
+    }
+
+    if transactable_type == "LineItem" {
+        let li: Option<(String, String, i32, String, Option<String>)> = sqlx::query_as(
+            "SELECT transactable_type, description, price, item_kind, friend_notification_intent \
+             FROM line_items WHERE id = $1 LIMIT 1",
+        )
+        .bind(transactable_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let Some((p_type, li_desc, li_price, item_kind, intent)) = li else {
+            return Ok(None);
+        };
+        let li_parent_id: i64 = sqlx::query_scalar(
+            "SELECT transactable_id FROM line_items WHERE id = $1 LIMIT 1",
+        )
+        .bind(transactable_id)
+        .fetch_one(&mut *conn)
+        .await?;
+        let Some(mut base) =
+            Box::pin(load_parent_info_conn(conn, user_id, context_id, &p_type, li_parent_id)).await?
+        else {
+            return Ok(None);
+        };
+        base.description = format!("{} / {li_desc}", base.description);
+        base.price = li_price;
+        base.line_item_kind = Some(item_kind);
+        base.friend_notification_intent = intent;
+        return Ok(Some(base));
     }
 
     Ok(None)

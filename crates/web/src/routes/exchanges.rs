@@ -147,6 +147,8 @@ fn map_exchange_error(err: ExchangeError) -> ApiError {
                 ExchangeError::InvalidPrice => "invalid_price",
                 ExchangeError::CardBoundRequiresCreditCard => "card_bound_requires_credit_card",
                 ExchangeError::PaidProjectionLocked => "paid_history_locked",
+                ExchangeError::DiscountEntityForbidden => "discount_entity_forbidden",
+                ExchangeError::ExchangeScheduleMismatch => "exchange_schedule_mismatch",
                 ExchangeError::TransactableNotFound
                 | ExchangeError::EntityNotFound
                 | ExchangeError::EntityTransactionNotFound => unreachable!(),
@@ -156,7 +158,7 @@ fn map_exchange_error(err: ExchangeError) -> ApiError {
     }
 }
 
-fn parse_date(raw: &str) -> Result<NaiveDate, ApiError> {
+pub(crate) fn parse_date(raw: &str) -> Result<NaiveDate, ApiError> {
     NaiveDate::parse_from_str(raw.trim(), "%Y-%m-%d").map_err(|_| {
         ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,

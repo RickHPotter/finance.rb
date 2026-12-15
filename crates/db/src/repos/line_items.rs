@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use finance_domain::{
-    AuditEventKind, AuditSource, Cents, LineItemKind, LineItemPlanRule, LineItemRuleError,
-    MutationSource, validate_line_item_set,
+    AuditEventKind, AuditSource, Cents, FriendNotificationIntent, LineItemKind, LineItemPlanRule,
+    LineItemRuleError, MutationSource, validate_line_item_set,
 };
 use serde_json::json;
 use sqlx::{FromRow, PgConnection, PgPool};
@@ -15,6 +15,10 @@ use crate::repos::audits::{
     record_audit_version_tx,
 };
 use crate::repos::cash_transactions::recalculate_context_balances_tx;
+use crate::repos::exchanges::{
+    ExchangeError, ExchangeItemInput, UpsertEntityTransactionInput,
+    delete_entity_transaction_by_id_tx, upsert_entity_transaction_in_tx,
+};
 use crate::types::cents_to_pg;
 
 #[derive(Debug, Clone, FromRow)]
@@ -41,6 +45,10 @@ pub struct LineItemInput {
     pub comment: Option<String>,
     pub category_id: Option<i64>,
     pub entity_id: Option<i64>,
+    pub friend_notification_intent: Option<FriendNotificationIntent>,
+    pub price_to_be_returned: Option<Cents>,
+    pub exchanges: Vec<ExchangeItemInput>,
+    pub historical_correction_confirmation: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -80,6 +88,14 @@ pub enum LineItemError {
     CategoryNotFound,
     #[error("entity was not found for user")]
     EntityNotFound,
+    #[error("friend_notification_intent is required for friend EXCHANGE cash line items")]
+    FriendNotificationIntentRequired,
+    #[error("card-bound exchanges require a credit card transaction")]
+    CardBoundRequiresCreditCard,
+    #[error("exchange schedule sum must match price_to_be_returned")]
+    ExchangeScheduleMismatch,
+    #[error("paid projection history locks this line item change")]
+    PaidProjectionLocked,
 }
 
 fn map_rule_err(err: LineItemRuleError) -> LineItemError {
@@ -155,7 +171,7 @@ pub async fn replace_line_items_for_tx(
         return Ok(Err(map_rule_err(rule_err)));
     }
 
-    let resolved = match resolve_item_allocations_tx(&mut tx, user_id, &input.items).await? {
+    let resolved = match resolve_item_allocations_tx(&mut tx, user_id, &input.transactable_type, &input.items).await? {
         Ok(list) => list,
         Err(e) => return Ok(Err(e)),
     };
@@ -183,7 +199,10 @@ pub async fn replace_line_items_for_tx(
         detail: "audit metadata overflow",
     })?;
 
-    let touched_cats = execute_replace_line_items_tx(&mut tx, user_id, context_id, &input, &resolved, op.id).await?;
+    let touched_cats = match execute_replace_line_items_tx(&mut tx, user_id, context_id, &input, &resolved, op.id).await? {
+        Ok(cats) => cats,
+        Err(e) => return Ok(Err(e)),
+    };
     refresh_category_rollup_stats_tx(&mut tx, &touched_cats).await?;
     recalculate_context_balances_tx(&mut tx, context_id).await?;
     tx.commit().await?;
@@ -199,9 +218,21 @@ struct ResolvedAllocation {
     price_i32: i32,
 }
 
+fn map_exchange_err(err: ExchangeError) -> LineItemError {
+    match err {
+        ExchangeError::PaidProjectionLocked => LineItemError::PaidProjectionLocked,
+        ExchangeError::CardBoundRequiresCreditCard => LineItemError::CardBoundRequiresCreditCard,
+        ExchangeError::ExchangeScheduleMismatch => LineItemError::ExchangeScheduleMismatch,
+        ExchangeError::EntityNotFound => LineItemError::EntityNotFound,
+        ExchangeError::DiscountEntityForbidden => LineItemError::DiscountEntityForbidden,
+        _ => LineItemError::InvalidTransactableType,
+    }
+}
+
 async fn resolve_item_allocations_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: i64,
+    transactable_type: &str,
     items: &[LineItemInput],
 ) -> Result<Result<Vec<ResolvedAllocation>, LineItemError>, DbError> {
     let mut resolved = Vec::with_capacity(items.len());
@@ -210,17 +241,19 @@ async fn resolve_item_allocations_tx(
             return Ok(Err(LineItemError::LineItemsSumMismatch));
         };
 
+        let mut has_friendship = false;
         if let Some(eid) = item.entity_id {
-            let exists: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM entities WHERE id = $1 AND user_id = $2)",
+            let ent_info: Option<Option<i64>> = sqlx::query_scalar(
+                "SELECT friendship_id FROM entities WHERE id = $1 AND user_id = $2 LIMIT 1",
             )
             .bind(eid)
             .bind(user_id)
-            .fetch_one(&mut **tx)
+            .fetch_optional(&mut **tx)
             .await?;
-            if !exists {
+            let Some(fid_opt) = ent_info else {
                 return Ok(Err(LineItemError::EntityNotFound));
-            }
+            };
+            has_friendship = fid_opt.is_some();
         }
 
         let resolved_cat_id = match item.item_kind {
@@ -233,6 +266,22 @@ async fn resolve_item_allocations_tx(
                 Err(e) => return Ok(Err(e)),
             },
         };
+
+        if transactable_type == "CashTransaction"
+            && has_friendship
+            && let Some(cid) = resolved_cat_id
+        {
+            let cat_name: Option<String> = sqlx::query_scalar("SELECT category_name FROM categories WHERE id = $1")
+                .bind(cid)
+                .fetch_optional(&mut **tx)
+                .await?;
+            if cat_name.as_deref() == Some("EXCHANGE")
+                && !item.exchanges.is_empty()
+                && item.friend_notification_intent.is_none()
+            {
+                return Ok(Err(LineItemError::FriendNotificationIntentRequired));
+            }
+        }
 
         resolved.push(ResolvedAllocation {
             category_id: resolved_cat_id,
@@ -292,8 +341,11 @@ async fn resolve_product_cat_tx(
 
 async fn clear_previous_line_items_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: i64,
+    context_id: i64,
+    op_id: Uuid,
     input: &ReplaceLineItemsInput,
-) -> Result<BTreeSet<i64>, DbError> {
+) -> Result<Result<BTreeSet<i64>, LineItemError>, DbError> {
     let mut touched_cats = BTreeSet::new();
     let existing_ids: Vec<i64> = sqlx::query_scalar(
         "SELECT id FROM line_items WHERE transactable_type = $1 AND transactable_id = $2 ORDER BY id ASC",
@@ -304,6 +356,26 @@ async fn clear_previous_line_items_tx(
     .await?;
 
     if !existing_ids.is_empty() {
+        let et_ids: Vec<i64> = sqlx::query_scalar(
+            "SELECT id FROM entity_transactions WHERE transactable_type = 'LineItem' AND transactable_id = ANY($1) ORDER BY id ASC",
+        )
+        .bind(&existing_ids)
+        .fetch_all(&mut **tx)
+        .await?;
+        let confirm = input
+            .items
+            .iter()
+            .any(|i| i.historical_correction_confirmation);
+        for et_id in et_ids {
+            if let Err(err) = delete_entity_transaction_by_id_tx(
+                tx, user_id, context_id, op_id, et_id, confirm,
+            )
+            .await?
+            {
+                return Ok(Err(map_exchange_err(err)));
+            }
+        }
+
         let prev_cats: Vec<i64> = sqlx::query_scalar(
             "DELETE FROM category_transactions WHERE transactable_type = 'LineItem' AND transactable_id = ANY($1) RETURNING category_id",
         )
@@ -311,13 +383,6 @@ async fn clear_previous_line_items_tx(
         .fetch_all(&mut **tx)
         .await?;
         touched_cats.extend(prev_cats);
-
-        sqlx::query(
-            "DELETE FROM entity_transactions WHERE transactable_type = 'LineItem' AND transactable_id = ANY($1)",
-        )
-        .bind(&existing_ids)
-        .execute(&mut **tx)
-        .await?;
 
         sqlx::query("DELETE FROM line_items WHERE id = ANY($1)")
             .bind(&existing_ids)
@@ -336,7 +401,7 @@ async fn clear_previous_line_items_tx(
         touched_cats.extend(cleared_parent_cats);
     }
 
-    Ok(touched_cats)
+    Ok(Ok(touched_cats))
 }
 
 async fn execute_replace_line_items_tx(
@@ -346,14 +411,18 @@ async fn execute_replace_line_items_tx(
     input: &ReplaceLineItemsInput,
     resolved: &[ResolvedAllocation],
     op_id: Uuid,
-) -> Result<Vec<i64>, DbError> {
-    let mut touched_cats = clear_previous_line_items_tx(tx, input).await?;
+) -> Result<Result<Vec<i64>, LineItemError>, DbError> {
+    let mut touched_cats = match clear_previous_line_items_tx(tx, user_id, context_id, op_id, input).await? {
+        Ok(set) => set,
+        Err(e) => return Ok(Err(e)),
+    };
 
     for (item, alloc) in input.items.iter().zip(resolved.iter()) {
+        let intent_str = item.friend_notification_intent.map(FriendNotificationIntent::as_str);
         let new_id: i64 = sqlx::query_scalar(
             "INSERT INTO line_items \
-                (transactable_type, transactable_id, description, price, comment, item_kind, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW()) RETURNING id",
+                (transactable_type, transactable_id, description, price, comment, item_kind, friend_notification_intent, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW()) RETURNING id",
         )
         .bind(&input.transactable_type)
         .bind(input.transactable_id)
@@ -361,6 +430,7 @@ async fn execute_replace_line_items_tx(
         .bind(alloc.price_i32)
         .bind(item.comment.as_deref().map(str::trim).filter(|s| !s.is_empty()))
         .bind(item.item_kind.as_str())
+        .bind(intent_str)
         .fetch_one(&mut **tx)
         .await?;
 
@@ -376,16 +446,28 @@ async fn execute_replace_line_items_tx(
             .await?;
         }
         if let Some(eid) = alloc.entity_id {
-            sqlx::query(
-                "INSERT INTO entity_transactions \
-                    (entity_id, transactable_type, transactable_id, is_payer, status, price, price_to_be_returned, exchanges_count, created_at, updated_at) \
-                 VALUES ($1, 'LineItem', $2, false, 'finished', $3, 0, 0, NOW(), NOW())",
+            let return_price = item
+                .price_to_be_returned
+                .unwrap_or_else(|| Cents::new(-item.price.as_i64()));
+            if let Err(err) = upsert_entity_transaction_in_tx(
+                tx,
+                user_id,
+                context_id,
+                op_id,
+                UpsertEntityTransactionInput {
+                    transactable_type: "LineItem".to_owned(),
+                    transactable_id: new_id,
+                    entity_id: eid,
+                    price: item.price,
+                    price_to_be_returned: return_price,
+                    exchanges: item.exchanges.clone(),
+                    historical_correction_confirmation: item.historical_correction_confirmation,
+                },
             )
-            .bind(eid)
-            .bind(new_id)
-            .bind(alloc.price_i32)
-            .execute(&mut **tx)
-            .await?;
+            .await?
+            {
+                return Ok(Err(map_exchange_err(err)));
+            }
         }
 
         record_audit_version_tx(
@@ -403,6 +485,7 @@ async fn execute_replace_line_items_tx(
                     "description": item.description.trim(),
                     "price": alloc.price_i32,
                     "item_kind": item.item_kind.as_str(),
+                    "friend_notification_intent": intent_str,
                 })),
                 object_changes: None,
                 operation_id: op_id,
@@ -418,7 +501,7 @@ async fn execute_replace_line_items_tx(
         })?;
     }
 
-    Ok(touched_cats.into_iter().collect())
+    Ok(Ok(touched_cats.into_iter().collect()))
 }
 
 async fn ensure_discount_category_tx(
