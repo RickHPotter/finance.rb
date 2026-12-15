@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod budgets;
 pub mod card_transactions;
 pub mod cards_and_banks;
 pub mod cash_transactions;
@@ -6,5 +7,6 @@ pub mod contexts;
 pub mod conversations;
 pub mod friendships;
 pub mod health;
+pub mod monthly_analysis;
 pub mod profile;
 pub mod references;

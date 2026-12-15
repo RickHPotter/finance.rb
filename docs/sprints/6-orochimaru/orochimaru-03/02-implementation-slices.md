@@ -2,7 +2,7 @@
 
 ## Status
 
-In progress — **Slice 4** complete; **Slice 5** next.
+In progress — **Slice 5** complete; **Slice 6** next.
 
 | Slice | Name | Status |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ In progress — **Slice 4** complete; **Slice 5** next.
 | Slice 2 | `CashTransaction` & `CashInstallment` CRUD, paid-state rules, and date propagation | Done |
 | Slice 3 | `CardTransaction`, `CardInstallment`, billing references, and invoice projection | Done |
 | Slice 4 | `UserCard` reference merge and installment reallocation (`KAKASHI-11`, `KAKASHI-21`) | Done |
-| Slice 5 | `Budget` matching and `MonthlyAnalysis` reporting (`KAKASHI-06`, `KAKASHI-16`) | Pending |
+| Slice 5 | `Budget` matching and `MonthlyAnalysis` reporting (`KAKASHI-06`, `KAKASHI-16`) | Done |
 | Slice 6 | React Ledger UI (Transactions, Cards/Accounts, Budgets, Monthly Analysis) | Pending |
 
 ---

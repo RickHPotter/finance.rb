@@ -46,6 +46,8 @@ pub struct CreateCashTransactionRequest {
     pub user_bank_account_id: Option<i64>,
     #[ts(type = "number[]", optional)]
     pub category_ids: Option<Vec<i64>>,
+    #[ts(type = "number[]", optional)]
+    pub entity_ids: Option<Vec<i64>>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -169,6 +171,7 @@ fn map_cash_tx_error(err: CashTxError) -> ApiError {
     match err {
         CashTxError::BankAccountNotOwned => ApiError::not_found("user_bank_account"),
         CashTxError::CategoryNotOwned => ApiError::not_found("category"),
+        CashTxError::EntityNotOwned => ApiError::not_found("entity"),
         other => {
             let key = match other {
                 CashTxError::InvalidDescription => "invalid_description",
@@ -177,7 +180,9 @@ fn map_cash_tx_error(err: CashTxError) -> ApiError {
                 CashTxError::PaidHistoryLocked => "paid_history_locked",
                 CashTxError::PaidHistoryDateInvalid => "paid_history_date_invalid",
                 CashTxError::PaidHistoryDestroyForbidden => "paid_history_destroy_forbidden",
-                CashTxError::BankAccountNotOwned | CashTxError::CategoryNotOwned => {
+                CashTxError::BankAccountNotOwned
+                | CashTxError::CategoryNotOwned
+                | CashTxError::EntityNotOwned => {
                     unreachable!()
                 }
             };
@@ -241,6 +246,7 @@ pub async fn create(
             paid: payload.paid,
             user_bank_account_id: payload.user_bank_account_id,
             category_ids: payload.category_ids.unwrap_or_default(),
+            entity_ids: payload.entity_ids.unwrap_or_default(),
         },
     )
     .await?

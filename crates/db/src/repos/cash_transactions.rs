@@ -61,6 +61,7 @@ pub struct CreateCashTransactionInput {
     pub paid: Option<bool>,
     pub user_bank_account_id: Option<i64>,
     pub category_ids: Vec<i64>,
+    pub entity_ids: Vec<i64>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -80,6 +81,7 @@ pub enum CashTxError {
     InvalidPrice,
     BankAccountNotOwned,
     CategoryNotOwned,
+    EntityNotOwned,
     PaidHistoryLocked,
     PaidHistoryDateInvalid,
     PaidHistoryDestroyForbidden,
@@ -272,6 +274,19 @@ pub async fn create_cash_transaction(
         .await?;
     }
 
+    for entity_id in input.entity_ids {
+        sqlx::query(
+            "INSERT INTO entity_transactions \
+                (entity_id, transactable_type, transactable_id, is_payer, status, price, \
+                 price_to_be_returned, exchanges_count, loan_return_percentage, created_at, updated_at) \
+             VALUES ($1, 'CashTransaction', $2, false, 'pending', 0, 0, 0, 100.0, NOW(), NOW())",
+        )
+        .bind(entity_id)
+        .bind(parent.id)
+        .execute(&mut *tx)
+        .await?;
+    }
+
     recalculate_context_balances_tx(&mut tx, context_id).await?;
     tx.commit().await?;
 
@@ -306,6 +321,18 @@ async fn validate_create_ownership(
                 .await?;
         if owned.is_none() {
             return Ok(Err(CashTxError::CategoryNotOwned));
+        }
+    }
+
+    for &ent_id in &input.entity_ids {
+        let owned: Option<i64> =
+            sqlx::query_scalar("SELECT id FROM entities WHERE id = $1 AND user_id = $2 LIMIT 1")
+                .bind(ent_id)
+                .bind(user_id)
+                .fetch_optional(pool)
+                .await?;
+        if owned.is_none() {
+            return Ok(Err(CashTxError::EntityNotOwned));
         }
     }
 
@@ -680,25 +707,57 @@ pub async fn delete_cash_transaction(
     Ok(Some(Ok(())))
 }
 
+#[derive(Debug, Clone, FromRow)]
+struct BalanceLedgerRow {
+    id: i64,
+    price: i32,
+    year: i32,
+    month: i32,
+    date: NaiveDateTime,
+    cash_transaction_type: Option<String>,
+    is_budget: bool,
+}
+
 pub async fn recalculate_context_balances_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     context_id: i64,
 ) -> Result<(), DbError> {
-    let rows: Vec<(i64, i32)> = sqlx::query_as(
-        "SELECT i.id, i.price \
+    let mut rows = sqlx::query_as::<_, BalanceLedgerRow>(
+        "SELECT i.id, i.price, i.year, i.month, i.date, ct.cash_transaction_type, false AS is_budget \
          FROM installments i \
          JOIN cash_transactions ct ON ct.id = i.cash_transaction_id \
          WHERE i.installment_type = 'CashInstallment' AND ct.context_id = $1 \
-         ORDER BY i.year ASC, i.month ASC, i.date ASC, i.id ASC",
+         UNION ALL \
+         SELECT b.id, b.remaining_value AS price, b.year, b.month, \
+                make_timestamp(b.year, b.month, 1, 0, 0, 0) AS date, \
+                'Budget' AS cash_transaction_type, true AS is_budget \
+         FROM budgets b \
+         WHERE b.context_id = $1 AND b.active = true",
     )
     .bind(context_id)
     .fetch_all(&mut **tx)
     .await?;
 
+    rows.sort_by_key(|r| {
+        let kind_rank = match r.cash_transaction_type.as_deref() {
+            Some("Investment") => 0_i32,
+            Some("Budget") => 2_i32,
+            _ => 1_i32,
+        };
+        (
+            r.year,
+            r.month,
+            kind_rank,
+            r.date,
+            -i64::from(r.price),
+            r.id,
+        )
+    });
+
     let mut running = Cents::ZERO;
-    for (idx, (inst_id, price)) in rows.into_iter().enumerate() {
+    for (idx, row) in rows.into_iter().enumerate() {
         running = running
-            .checked_add(Cents::from(price))
+            .checked_add(Cents::from(row.price))
             .map_err(|_| DbError::InvalidPoolSetting {
                 detail: "running balance overflow",
             })?;
@@ -707,12 +766,21 @@ pub async fn recalculate_context_balances_tx(
         })?;
         let order_i32 = i32::try_from(idx).unwrap_or(i32::MAX);
 
-        sqlx::query("UPDATE installments SET order_id = $1, balance = $2 WHERE id = $3")
-            .bind(order_i32)
-            .bind(balance_i32)
-            .bind(inst_id)
-            .execute(&mut **tx)
-            .await?;
+        if row.is_budget {
+            sqlx::query("UPDATE budgets SET order_id = $1, balance = $2 WHERE id = $3")
+                .bind(order_i32)
+                .bind(balance_i32)
+                .bind(row.id)
+                .execute(&mut **tx)
+                .await?;
+        } else {
+            sqlx::query("UPDATE installments SET order_id = $1, balance = $2 WHERE id = $3")
+                .bind(order_i32)
+                .bind(balance_i32)
+                .bind(row.id)
+                .execute(&mut **tx)
+                .await?;
+        }
     }
 
     Ok(())

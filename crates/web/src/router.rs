@@ -12,8 +12,8 @@ use tower_http::trace::TraceLayer;
 use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
 use crate::routes::{
-    auth, card_transactions, cards_and_banks, cash_transactions, contexts, conversations,
-    friendships, health, profile, references,
+    auth, budgets, card_transactions, cards_and_banks, cash_transactions, contexts, conversations,
+    friendships, health, monthly_analysis, profile, references,
 };
 use crate::state::AppState;
 
@@ -140,6 +140,22 @@ fn ledger_routes() -> Router<AppState> {
             "/card_transactions/{id}/installments/{inst_id}/toggle_paid",
             patch(card_transactions::toggle_installment_paid),
         )
+        .route(
+            "/categories",
+            get(budgets::categories_index).post(budgets::categories_create),
+        )
+        .route(
+            "/entities",
+            get(budgets::entities_index).post(budgets::entities_create),
+        )
+        .route("/budgets", get(budgets::index).post(budgets::create))
+        .route(
+            "/budgets/{id}",
+            get(budgets::show)
+                .patch(budgets::update)
+                .delete(budgets::destroy),
+        )
+        .route("/monthly_analysis", get(monthly_analysis::show))
 }
 
 pub fn build_router(state: AppState) -> Router {

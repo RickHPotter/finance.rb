@@ -6,6 +6,12 @@ pub mod types;
 
 pub use config::{AppConfig, AppEnv, ConfigError};
 pub use pool::{DbError, PoolSettings, connect_pool, health_check};
+pub use repos::budgets::{
+    BudgetError, BudgetRecord, BudgetWithAllocations, CategoryRecord, CreateBudgetInput,
+    EntityRecord, UpdateBudgetInput, create_budgets, create_category_for_user,
+    create_entity_for_user, delete_budget, find_budget, list_budgets, list_categories_for_user,
+    list_entities_for_user, update_budget,
+};
 pub use repos::card_transactions::{
     CardInstallmentRecord, CardTransactionFilter, CardTransactionRecord, CardTxError,
     CreateCardTransactionInput, UpdateCardTransactionInput, create_card_transaction,
@@ -46,6 +52,9 @@ pub use repos::identity::{
     find_active_context_by_id, find_main_context_by_user_id, find_preference_by_user_id,
     find_profile_by_user_id, find_user_by_email, find_user_by_id, normalize_email,
     resolve_login_context,
+};
+pub use repos::monthly_analysis::{
+    BreakdownBucket, DirectionBreakdown, MonthlyAnalysisReport, compute_monthly_analysis,
 };
 pub use repos::profile::{
     PreferencePatch, ProfilePatch, ProfileValidationError, compute_display_name, is_valid_landing_page,
