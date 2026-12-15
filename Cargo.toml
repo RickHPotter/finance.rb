@@ -23,11 +23,13 @@ chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
 dotenvy = "0.15"
 hex = "0.4"
+hmac = "0.12"
 http-body-util = "0.1"
 jsonwebtoken = "9"
 md-5 = "0.10"
 object_store = "0.11"
 percent-encoding = "2.3"
+quick-xml = "0.37"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -39,6 +41,7 @@ tower-http = { version = "0.6", features = ["trace", "request-id", "compression-
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 ts-rs = { version = "10", features = ["no-serde-warnings"] }
+url = "2"
 uuid = { version = "1", features = ["serde", "v4"] }
 
 finance-db = { path = "crates/db" }

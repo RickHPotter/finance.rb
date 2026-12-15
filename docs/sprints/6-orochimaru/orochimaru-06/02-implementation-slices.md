@@ -2,12 +2,12 @@
 
 ## Status
 
-In progress — **Slice 1** complete; **Slice 2** next.
+In progress — **Slice 2** complete; **Slice 3** next.
 
 | Slice | Name | Status |
 | --- | --- | --- |
 | Slice 1 | ActiveStorage-Compatible Attachment Store (`object_store`, `active_storage_blobs`/`attachments`) | Done |
-| Slice 2 | Fiscal Core (`AccessKey`, `SourceKey`, `IdentityToken`, `quick-xml` Parser, `FiscalDocumentLink`) | Pending |
+| Slice 2 | Fiscal Core (`AccessKey`, `SourceKey`, `IdentityToken`, `quick-xml` Parser, `FiscalDocumentLink`) | Done |
 | Slice 3 | OCR Pipeline (Preprocessing, Extraction, BRL Receipt Parser, `SourceComparator`) | Pending |
 | Slice 4 | `FiscalReceiptDraft` Lifecycle, SEFAZ PR/GO HTML Parsers, and Transaction Conversion API | Pending |
 | Slice 5 | React UI (`FiscalImportPage`, Receipt Attachments & Draft Review) + Vitest Specs | Pending |

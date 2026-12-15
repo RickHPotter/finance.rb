@@ -69,6 +69,9 @@ pub use repos::exchanges::{
     ExchangeRecord, UpsertEntityTransactionInput, delete_entity_transaction,
     list_entity_transactions_for_tx, upsert_entity_transaction,
 };
+pub use repos::fiscal_links::{
+    FiscalLinkError, FiscalLinkRecord, create_fiscal_document_link, find_duplicate_fiscal_links,
+};
 pub use repos::friendships::{
     FriendshipMutationError, FriendshipRow, FriendshipState, create_friendship,
     find_friendship_by_public_id, list_friendships_for_user, merge_auto_accept_policy,

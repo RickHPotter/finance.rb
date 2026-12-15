@@ -14,8 +14,8 @@ use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
 use crate::routes::{
     attachments, audits, auth, budgets, card_transactions, cards_and_banks, cash_transactions,
-    categories, contexts, conversations, exchanges, friendships, health, line_items,
-    monthly_analysis, piggy_banks, profile, references, subscriptions,
+    categories, contexts, conversations, exchanges, fiscal_imports, friendships, health,
+    line_items, monthly_analysis, piggy_banks, profile, references, subscriptions,
 };
 use crate::state::AppState;
 
@@ -254,6 +254,11 @@ fn audit_exchange_and_piggy_routes() -> Router<AppState> {
             "/attachments/{id}",
             get(attachments::download).delete(attachments::destroy),
         )
+        .route(
+            "/fiscal_imports/parse",
+            post(fiscal_imports::parse).layer(DefaultBodyLimit::max(11 * 1024 * 1024)),
+        )
+        .route("/fiscal_document_links", post(fiscal_imports::link_document))
 }
 
 pub fn build_router(state: AppState) -> Router {

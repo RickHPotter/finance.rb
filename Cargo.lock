@@ -457,6 +457,7 @@ dependencies = [
  "chrono-tz",
  "dotenvy",
  "finance-domain",
+ "finance-fiscal",
  "hex",
  "percent-encoding",
  "serde_json",
@@ -485,10 +486,18 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "bytes",
+ "chrono",
+ "hmac",
  "md-5",
  "object_store",
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "sha2",
  "thiserror",
  "tokio",
+ "ts-rs",
+ "url",
  "uuid",
 ]
 
@@ -1451,6 +1460,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "quick-xml"
+version = "0.37.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "331e97a1af0bf59823e6eadffe373d7b27f485be8748f71471c662c1f269b7fb"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]

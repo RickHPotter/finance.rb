@@ -9,6 +9,7 @@ pub mod categories;
 pub mod contexts;
 pub mod conversations;
 pub mod exchanges;
+pub mod fiscal_imports;
 pub mod friendships;
 pub mod health;
 pub mod line_items;
