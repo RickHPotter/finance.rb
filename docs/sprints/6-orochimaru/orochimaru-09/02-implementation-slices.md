@@ -2,13 +2,13 @@
 
 ## Status
 
-In progress — **Slice 2** complete; **Slice 3** next.
+Complete — all 3 slices delivered on branch `feature/orochimaru-09`.
 
 | Slice | Name | Status |
 | --- | --- | --- |
 | Slice 1 | Visual Design System, Dark Mode, Iosevka Shell Chrome & Rails Auth Layout | Done |
 | Slice 2 | Two-Tier Contextual Tabs, Dynamic Card Sub-Tabs & Notification Badges | Done |
-| Slice 3 | Landing Page Routing, Split Navigation Paths (`Accounts`/`Cards`/`Categories`/`Entities`/`Contexts`) & Tests | Pending |
+| Slice 3 | Landing Page Routing, Split Navigation Paths (`Accounts`/`Cards`/`Categories`/`Entities`/`Contexts`) & Tests | Done |
 
 ---
 

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  Navigate,
   Outlet,
   RouterProvider,
   createRootRoute,
@@ -22,6 +23,7 @@ import { CardsAccountsPage } from "@/routes/CardsAccountsPage";
 import { CashTransactionsPage } from "@/routes/CashTransactionsPage";
 import { CategoriesPage } from "@/routes/CategoriesPage";
 import { ConversationsPage } from "@/routes/ConversationsPage";
+import { EntitiesPage } from "@/routes/EntitiesPage";
 import { ExchangesPage } from "@/routes/ExchangesPage";
 import { FiscalImportsPage } from "@/routes/FiscalImportsPage";
 import { FriendsPage } from "@/routes/FriendsPage";
@@ -33,12 +35,35 @@ import { SettingsPage } from "@/routes/SettingsPage";
 import { StatusPage } from "@/routes/StatusPage";
 import { SubscriptionsPage } from "@/routes/SubscriptionsPage";
 
+function resolveLandingPath(landingPage?: string | null): string {
+  switch (landingPage) {
+    case "card_transactions":
+      return "/card-transactions";
+    case "balance":
+    case "balances":
+      return "/analysis";
+    case "investments":
+      return "/piggy-banks";
+    case "budgets":
+      return "/budgets";
+    case "subscriptions":
+      return "/subscriptions";
+    case "cash_transactions":
+    default:
+      return "/cash";
+  }
+}
+
 function ShellLayout() {
   const { isAuthenticated, isLoading } = useAuth();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   const isAuthScreen =
-    pathname === "/login" || (!isLoading && !isAuthenticated && pathname !== "/");
+    pathname === "/login" ||
+    (!isLoading &&
+      !isAuthenticated &&
+      pathname !== "/healthcheck" &&
+      pathname !== "/donate");
 
   return (
     <AppShell
@@ -47,6 +72,37 @@ function ShellLayout() {
     >
       <Outlet />
     </AppShell>
+  );
+}
+
+function LandingRouteComponent() {
+  const { isAuthenticated, isLoading, me } = useAuth();
+  if (isLoading) {
+    return null;
+  }
+  if (!isAuthenticated) {
+    return <LoginRouteComponent />;
+  }
+  return <Navigate to={resolveLandingPath(me?.preference?.landing_page)} replace />;
+}
+
+function ProtectedRoute({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return null;
+  }
+  return isAuthenticated ? <>{children}</> : <LoginRouteComponent />;
+}
+
+function LoginRouteComponent() {
+  const navigate = useNavigate();
+  const { me } = useAuth();
+  return (
+    <LoginPage
+      onSuccess={() =>
+        void navigate({ to: resolveLandingPath(me?.preference?.landing_page) })
+      }
+    />
   );
 }
 
@@ -67,131 +123,6 @@ function DonateRouteComponent() {
   );
 }
 
-function LoginRouteComponent() {
-  const navigate = useNavigate();
-  return <LoginPage onSuccess={() => void navigate({ to: "/settings" })} />;
-}
-
-function SettingsRouteComponent() {
-  const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading) {
-    return null;
-  }
-  return isAuthenticated ? <SettingsPage /> : <LoginRouteComponent />;
-}
-
-function FriendsRouteComponent() {
-  const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading) {
-    return null;
-  }
-  return isAuthenticated ? <FriendsPage /> : <LoginRouteComponent />;
-}
-
-function ConversationsRouteComponent() {
-  const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading) {
-    return null;
-  }
-  return isAuthenticated ? <ConversationsPage /> : <LoginRouteComponent />;
-}
-
-function CashRouteComponent() {
-  const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading) {
-    return null;
-  }
-  return isAuthenticated ? <CashTransactionsPage /> : <LoginRouteComponent />;
-}
-
-function CardTransactionsRouteComponent() {
-  const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading) {
-    return null;
-  }
-  return isAuthenticated ? <CardTransactionsPage /> : <LoginRouteComponent />;
-}
-
-function CardsRouteComponent() {
-  const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading) {
-    return null;
-  }
-  return isAuthenticated ? <CardsAccountsPage /> : <LoginRouteComponent />;
-}
-
-function BudgetsRouteComponent() {
-  const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading) {
-    return null;
-  }
-  return isAuthenticated ? <BudgetsPage /> : <LoginRouteComponent />;
-}
-
-function AnalysisRouteComponent() {
-  const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading) {
-    return null;
-  }
-  return isAuthenticated ? <MonthlyAnalysisPage /> : <LoginRouteComponent />;
-}
-
-function ExchangesRouteComponent() {
-  const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading) {
-    return null;
-  }
-  return isAuthenticated ? <ExchangesPage /> : <LoginRouteComponent />;
-}
-
-function PiggyBanksRouteComponent() {
-  const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading) {
-    return null;
-  }
-  return isAuthenticated ? <PiggyBanksPage /> : <LoginRouteComponent />;
-}
-
-function AuditsRouteComponent() {
-  const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading) {
-    return null;
-  }
-  return isAuthenticated ? <AuditsPage /> : <LoginRouteComponent />;
-}
-
-function CategoriesRouteComponent() {
-  const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading) {
-    return null;
-  }
-  return isAuthenticated ? <CategoriesPage /> : <LoginRouteComponent />;
-}
-
-function LineItemsRouteComponent() {
-  const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading) {
-    return null;
-  }
-  return isAuthenticated ? <LineItemsPage /> : <LoginRouteComponent />;
-}
-
-function SubscriptionsRouteComponent() {
-  const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading) {
-    return null;
-  }
-  return isAuthenticated ? <SubscriptionsPage /> : <LoginRouteComponent />;
-}
-
-function FiscalImportsRouteComponent() {
-  const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading) {
-    return null;
-  }
-  return isAuthenticated ? <FiscalImportsPage /> : <LoginRouteComponent />;
-}
-
 const rootRoute = createRootRoute({
   component: ShellLayout,
 });
@@ -199,7 +130,7 @@ const rootRoute = createRootRoute({
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  component: StatusPage,
+  component: LandingRouteComponent,
 });
 
 const loginRoute = createRoute({
@@ -208,94 +139,190 @@ const loginRoute = createRoute({
   component: LoginRouteComponent,
 });
 
+const healthcheckRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/healthcheck",
+  component: StatusPage,
+});
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
-  component: SettingsRouteComponent,
+  component: () => (
+    <ProtectedRoute>
+      <SettingsPage section="profile" />
+    </ProtectedRoute>
+  ),
+});
+
+const contextsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/contexts",
+  component: () => (
+    <ProtectedRoute>
+      <SettingsPage section="contexts" />
+    </ProtectedRoute>
+  ),
 });
 
 const friendsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/friends",
-  component: FriendsRouteComponent,
+  component: () => (
+    <ProtectedRoute>
+      <FriendsPage />
+    </ProtectedRoute>
+  ),
 });
 
 const conversationsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/conversations",
-  component: ConversationsRouteComponent,
+  component: () => (
+    <ProtectedRoute>
+      <ConversationsPage />
+    </ProtectedRoute>
+  ),
 });
 
 const cashRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/cash",
-  component: CashRouteComponent,
+  component: () => (
+    <ProtectedRoute>
+      <CashTransactionsPage />
+    </ProtectedRoute>
+  ),
 });
 
 const cardTransactionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/card-transactions",
-  component: CardTransactionsRouteComponent,
+  component: () => (
+    <ProtectedRoute>
+      <CardTransactionsPage />
+    </ProtectedRoute>
+  ),
+});
+
+const accountsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/accounts",
+  component: () => (
+    <ProtectedRoute>
+      <CardsAccountsPage section="accounts" />
+    </ProtectedRoute>
+  ),
 });
 
 const cardsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/cards",
-  component: CardsRouteComponent,
+  component: () => (
+    <ProtectedRoute>
+      <CardsAccountsPage section="cards" />
+    </ProtectedRoute>
+  ),
+});
+
+const entitiesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/entities",
+  component: () => (
+    <ProtectedRoute>
+      <EntitiesPage />
+    </ProtectedRoute>
+  ),
 });
 
 const budgetsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/budgets",
-  component: BudgetsRouteComponent,
+  component: () => (
+    <ProtectedRoute>
+      <BudgetsPage />
+    </ProtectedRoute>
+  ),
 });
 
 const analysisRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/analysis",
-  component: AnalysisRouteComponent,
+  component: () => (
+    <ProtectedRoute>
+      <MonthlyAnalysisPage />
+    </ProtectedRoute>
+  ),
 });
 
 const exchangesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/exchanges",
-  component: ExchangesRouteComponent,
+  component: () => (
+    <ProtectedRoute>
+      <ExchangesPage />
+    </ProtectedRoute>
+  ),
 });
 
 const piggyBanksRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/piggy-banks",
-  component: PiggyBanksRouteComponent,
+  component: () => (
+    <ProtectedRoute>
+      <PiggyBanksPage />
+    </ProtectedRoute>
+  ),
 });
 
 const auditsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/audits",
-  component: AuditsRouteComponent,
+  component: () => (
+    <ProtectedRoute>
+      <AuditsPage />
+    </ProtectedRoute>
+  ),
 });
 
 const categoriesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/categories",
-  component: CategoriesRouteComponent,
+  component: () => (
+    <ProtectedRoute>
+      <CategoriesPage />
+    </ProtectedRoute>
+  ),
 });
 
 const lineItemsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/line-items",
-  component: LineItemsRouteComponent,
+  component: () => (
+    <ProtectedRoute>
+      <LineItemsPage />
+    </ProtectedRoute>
+  ),
 });
 
 const subscriptionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/subscriptions",
-  component: SubscriptionsRouteComponent,
+  component: () => (
+    <ProtectedRoute>
+      <SubscriptionsPage />
+    </ProtectedRoute>
+  ),
 });
 
 const fiscalImportsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/fiscal-imports",
-  component: FiscalImportsRouteComponent,
+  component: () => (
+    <ProtectedRoute>
+      <FiscalImportsPage />
+    </ProtectedRoute>
+  ),
 });
 
 const donateRoute = createRoute({
@@ -307,12 +334,16 @@ const donateRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
+  healthcheckRoute,
   settingsRoute,
+  contextsRoute,
   friendsRoute,
   conversationsRoute,
   cashRoute,
   cardTransactionsRoute,
+  accountsRoute,
   cardsRoute,
+  entitiesRoute,
   budgetsRoute,
   analysisRoute,
   exchangesRoute,

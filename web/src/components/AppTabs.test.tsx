@@ -5,6 +5,7 @@ import { App } from "@/App";
 function mockAuthenticatedFetch({
   admin,
   locale = "en",
+  landingPage = "cash_transactions",
   cards = [],
   dueTodayCount = 0,
   pendingIncomingFriend = false,
@@ -12,6 +13,7 @@ function mockAuthenticatedFetch({
 }: {
   admin: boolean;
   locale?: string;
+  landingPage?: string;
   cards?: Array<{ id: number; name: string; active: boolean }>;
   dueTodayCount?: number;
   pendingIncomingFriend?: boolean;
@@ -36,7 +38,7 @@ function mockAuthenticatedFetch({
             },
             preference: {
               theme: "dark",
-              landing_page: "cash_transactions",
+              landing_page: landingPage,
               active_context_id: 1,
               exchange_default_bound_type: "loan",
               row_color_mode: "default",
@@ -169,7 +171,13 @@ describe("AppTabs 2-tier navigation parity", () => {
     // Non-admin user on Hub does not see Health Check / Audit tabs
     expect(screen.queryByRole("tab", { name: /Audit/ })).not.toBeInTheDocument();
 
-    // Switch to Card main tab -> active card sub-tab + Search rendered; inactive card hidden
+    // Switch to Card main tab once active card links finish loading -> active card sub-tab + Search rendered; inactive card hidden
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: /Card/ })).toHaveAttribute(
+        "href",
+        "/card-transactions?user_card_id=11",
+      );
+    });
     fireEvent.click(screen.getByRole("tab", { name: /Card/ }));
 
     await waitFor(() => {
@@ -183,7 +191,7 @@ describe("AppTabs 2-tier navigation parity", () => {
   });
 
   it("exposes Audit and Health Check sub-tabs inside Hub for admins in PT-BR", async () => {
-    mockAuthenticatedFetch({ admin: true, locale: "pt-BR" });
+    mockAuthenticatedFetch({ admin: true, locale: "pt-BR", landingPage: "balance" });
 
     render(<App />);
 

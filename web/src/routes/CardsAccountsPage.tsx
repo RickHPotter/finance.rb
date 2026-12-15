@@ -22,7 +22,13 @@ import { getTranslations, translateErrorKey } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
 import type { ReferenceMergeMode } from "@/types/generated/ReferenceMergeMode";
 
-export function CardsAccountsPage() {
+export function CardsAccountsPage({
+  section = "all",
+}: {
+  section?: "all" | "accounts" | "cards";
+} = {}) {
+  const showAccounts = section === "all" || section === "accounts";
+  const showCards = section === "all" || section === "cards";
   const queryClient = useQueryClient();
   const { locale } = useAuth();
   const t = getTranslations(locale);
@@ -51,14 +57,20 @@ export function CardsAccountsPage() {
   });
   const userCardsQuery = useQuery({ queryKey: ["user_cards"], queryFn: listUserCards });
 
+  const banks = Array.isArray(banksQuery.data) ? banksQuery.data : [];
+  const cardsCatalog = Array.isArray(cardsCatalogQuery.data) ? cardsCatalogQuery.data : [];
+  const accounts = Array.isArray(accountsQuery.data) ? accountsQuery.data : [];
+  const userCards = Array.isArray(userCardsQuery.data) ? userCardsQuery.data : [];
+
   const effectiveRefCardId =
-    refCardId ?? userCardsQuery.data?.find((c) => c.card_kind === "credit")?.id ?? null;
+    refCardId ?? userCards.find((c) => c.card_kind === "credit")?.id ?? null;
 
   const referencesQuery = useQuery({
     queryKey: ["card_references", effectiveRefCardId],
     queryFn: () => listCardReferences(effectiveRefCardId!),
     enabled: effectiveRefCardId !== null,
   });
+  const references = Array.isArray(referencesQuery.data) ? referencesQuery.data : [];
 
   const handleApiError = (err: unknown) => {
     if (err instanceof ApiClientError) {
@@ -71,7 +83,7 @@ export function CardsAccountsPage() {
   const createAccMutation = useMutation({
     mutationFn: () =>
       createUserBankAccountApi({
-        bank_id: Number(accBankId || banksQuery.data?.[0]?.id),
+        bank_id: Number(accBankId || banks[0]?.id),
         name: accName.trim(),
         initial_balance: 0,
       }),
@@ -86,7 +98,7 @@ export function CardsAccountsPage() {
   const createCardMutation = useMutation({
     mutationFn: () =>
       createUserCardApi({
-        card_id: Number(cardId || cardsCatalogQuery.data?.[0]?.id),
+        card_id: Number(cardId || cardsCatalog[0]?.id),
         name: cardName.trim() || undefined,
         card_kind: cardKind,
         due_date_day: cardKind === "credit" ? Number(dueDay) : undefined,
@@ -141,62 +153,65 @@ export function CardsAccountsPage() {
         </Badge>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t.bankAccountsTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <form className="flex flex-wrap gap-2" onSubmit={handleCreateAcc}>
-            <select
-              className="flex h-9 rounded-md border border-input bg-background px-3 py-1 text-sm"
-              value={accBankId || banksQuery.data?.[0]?.id || ""}
-              onChange={(e) => setAccBankId(e.target.value)}
-            >
-              {banksQuery.data?.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.bank_name}
-                </option>
+      {showAccounts && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t.bankAccountsTitle}</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <form className="flex flex-wrap gap-2" onSubmit={handleCreateAcc}>
+              <select
+                className="flex h-9 rounded-md border border-input bg-background px-3 py-1 text-sm"
+                value={accBankId || banks[0]?.id || ""}
+                onChange={(e) => setAccBankId(e.target.value)}
+              >
+                {banks.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.bank_name}
+                  </option>
+                ))}
+              </select>
+              <Input
+                className="max-w-xs"
+                placeholder={t.bankAccountLabel}
+                value={accName}
+                onChange={(e) => setAccName(e.target.value)}
+                required
+              />
+              <Button type="submit">{t.createAccount}</Button>
+            </form>
+
+            <ul className="divide-y divide-border rounded-md border border-border text-sm">
+              {accounts.map((acc) => (
+                <li key={acc.id} className="flex items-center justify-between p-3">
+                  <div>
+                    <span className="font-medium">{acc.name ?? `#${acc.id}`}</span>
+                    <span className="ml-2 text-xs text-muted-foreground">
+                      {formatCents(acc.balance, intlLocale)}
+                    </span>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      void setUserBankAccountActiveApi(acc.id, !acc.active)
+                        .then(() =>
+                          queryClient.invalidateQueries({ queryKey: ["user_bank_accounts"] }),
+                        )
+                        .catch(handleApiError);
+                    }}
+                  >
+                    {acc.active ? "Active" : "Inactive"}
+                  </Button>
+                </li>
               ))}
-            </select>
-            <Input
-              className="max-w-xs"
-              placeholder={t.bankAccountLabel}
-              value={accName}
-              onChange={(e) => setAccName(e.target.value)}
-              required
-            />
-            <Button type="submit">{t.createAccount}</Button>
-          </form>
+            </ul>
+          </CardContent>
+        </Card>
+      )}
 
-          <ul className="divide-y divide-border rounded-md border border-border text-sm">
-            {accountsQuery.data?.map((acc) => (
-              <li key={acc.id} className="flex items-center justify-between p-3">
-                <div>
-                  <span className="font-medium">{acc.name ?? `#${acc.id}`}</span>
-                  <span className="ml-2 text-xs text-muted-foreground">
-                    {formatCents(acc.balance, intlLocale)}
-                  </span>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    void setUserBankAccountActiveApi(acc.id, !acc.active)
-                      .then(() =>
-                        queryClient.invalidateQueries({ queryKey: ["user_bank_accounts"] }),
-                      )
-                      .catch(handleApiError);
-                  }}
-                >
-                  {acc.active ? "Active" : "Inactive"}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
-
-      <Card>
+      {showCards && (
+        <Card>
         <CardHeader>
           <CardTitle>{t.userCardsTitle}</CardTitle>
         </CardHeader>
@@ -204,10 +219,10 @@ export function CardsAccountsPage() {
           <form className="grid gap-3 sm:grid-cols-4" onSubmit={handleCreateCard}>
             <select
               className="flex h-9 rounded-md border border-input bg-background px-3 py-1 text-sm"
-              value={cardId || cardsCatalogQuery.data?.[0]?.id || ""}
+              value={cardId || cardsCatalog[0]?.id || ""}
               onChange={(e) => setCardId(e.target.value)}
             >
-              {cardsCatalogQuery.data?.map((c) => (
+              {cardsCatalog.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.card_name}
                 </option>
@@ -250,7 +265,7 @@ export function CardsAccountsPage() {
                 onChange={(e) => setDebitBankAccId(e.target.value)}
               >
                 <option value="">{t.bankAccountLabel}</option>
-                {accountsQuery.data?.map((a) => (
+                {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name ?? `#${a.id}`}
                   </option>
@@ -261,7 +276,7 @@ export function CardsAccountsPage() {
           </form>
 
           <ul className="divide-y divide-border rounded-md border border-border text-sm">
-            {userCardsQuery.data?.map((card) => (
+            {userCards.map((card) => (
               <li key={card.id} className="flex items-center justify-between p-3">
                 <div className="flex items-center gap-2">
                   <span className="font-medium">{card.name}</span>
@@ -277,8 +292,9 @@ export function CardsAccountsPage() {
           </ul>
         </CardContent>
       </Card>
+      )}
 
-      {effectiveRefCardId !== null && (
+      {showCards && effectiveRefCardId !== null && (
         <Card>
           <CardHeader>
             <CardTitle>{t.referencesTitle}</CardTitle>
@@ -312,7 +328,7 @@ export function CardsAccountsPage() {
               <Button onClick={() => mergeMutation.mutate()}>{t.mergeReferences}</Button>
             </div>
             <ul className="divide-y divide-border rounded-md border border-border text-xs">
-              {referencesQuery.data?.map((r) => (
+              {references.map((r) => (
                 <li key={r.id} className="flex items-center justify-between p-2">
                   <span>
                     {String(r.month).padStart(2, "0")}/{r.year}

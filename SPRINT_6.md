@@ -303,8 +303,8 @@ stack.
 | `OROCHIMARU-06` | ActiveStorage local sharding, NF-e/NFC-e XML parser & `tesseract` OCR draft pipeline | Done |
 | `OROCHIMARU-07` | React + shadcn/ui + PWA frontend, Tauri v2 Windows/Linux shell & `finance-jobs` worker | Done |
 | `OROCHIMARU-08` | Kamal `/up` parity suite, `Dockerfile.homolog` single binary, `.github/workflows/rust_ci.yml` & HMG cutover runbook | Done |
-| `OROCHIMARU-09` | App shell, dark/homolog theme, Iosevka typography, Rails Auth & 2-tier dynamic tabs | In Progress |
-| `OROCHIMARU-10` | Ledger workspace, Month/Year scroller, currency/date inputs, bulk action bar & mobile FAB | Pending |
+| `OROCHIMARU-09` | App shell, dark/homolog theme, Iosevka typography, Rails Auth & 2-tier dynamic tabs | Done |
+| `OROCHIMARU-10` | Ledger workspace, Month/Year scroller, currency/date inputs, bulk action bar & mobile FAB | Next |
 | `OROCHIMARU-11` | Interactive balance dashboard, trend/extremes charts & monthly breakdown visualizations | Pending |
 | `OROCHIMARU-12` | Domain pickers, merge previews, Piggy Bank reconciliation, subscription drawers & PIX donate | Pending |
 

@@ -24,7 +24,13 @@ import { getTranslations, translateErrorKey } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
 
-export function SettingsPage() {
+export function SettingsPage({
+  section = "all",
+}: {
+  section?: "all" | "profile" | "contexts";
+} = {}) {
+  const showProfile = section === "all" || section === "profile";
+  const showContexts = section === "all" || section === "contexts";
   const queryClient = useQueryClient();
   const { locale, switchContext, refreshMe } = useAuth();
   const { notifyError, notifySuccess } = useNotifications();
@@ -165,6 +171,7 @@ export function SettingsPage() {
         </Badge>
       )}
 
+      {showProfile && (
       <Card>
         <CardHeader>
           <CardTitle>{t.settingsTitle}</CardTitle>
@@ -244,7 +251,9 @@ export function SettingsPage() {
           </form>
         </CardContent>
       </Card>
+      )}
 
+      {showContexts && (
       <Card>
         <CardHeader>
           <CardTitle>{t.contextsTitle}</CardTitle>
@@ -337,7 +346,10 @@ export function SettingsPage() {
           </ul>
         </CardContent>
       </Card>
+      )}
 
+      {showProfile && (
+      <>
       <Card>
         <CardHeader>
           <CardTitle>{t.duePaymentsTitle}</CardTitle>
@@ -387,6 +399,8 @@ export function SettingsPage() {
           ))}
         </CardContent>
       </Card>
+      </>
+      )}
     </main>
   );
 }

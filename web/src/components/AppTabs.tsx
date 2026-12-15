@@ -35,7 +35,7 @@ interface SubTabItem {
   key: string;
   label: string;
   to: string;
-  search?: Record<string, string>;
+  search?: Record<string, string | number>;
   icon: LucideIcon;
   notify?: boolean;
   active: boolean;
@@ -45,7 +45,7 @@ interface MainTabItem {
   key: MainMenuKey;
   label: string;
   to: string;
-  search?: Record<string, string>;
+  search?: Record<string, string | number>;
   icon: LucideIcon;
   notify: boolean;
   active: boolean;
@@ -193,7 +193,7 @@ export function AppTabs() {
             key: `card-${card.id}`,
             label: card.name,
             to: "/card-transactions",
-            search: { user_card_id: String(card.id) },
+            search: { user_card_id: card.id },
             icon: CreditCard,
             active:
               pathname.startsWith("/card-transactions") &&

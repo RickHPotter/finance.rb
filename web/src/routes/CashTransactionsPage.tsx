@@ -185,11 +185,13 @@ export function CashTransactionsPage() {
                 onChange={(e) => setBankAccountId(e.target.value)}
               >
                 <option value="">-</option>
-                {accountsQuery.data?.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.name ?? `#${acc.id}`}
-                  </option>
-                ))}
+                {Array.isArray(accountsQuery.data)
+                  ? accountsQuery.data.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name ?? `#${acc.id}`}
+                      </option>
+                    ))
+                  : null}
               </select>
             </div>
             <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
@@ -199,9 +201,17 @@ export function CashTransactionsPage() {
             </div>
           </form>
 
-          {(categoriesQuery.data?.categories.length || entitiesQuery.data?.entities.length) ? (
+          {((Array.isArray(categoriesQuery.data?.categories)
+            ? categoriesQuery.data.categories.length
+            : 0) ||
+            (Array.isArray(entitiesQuery.data?.entities)
+              ? entitiesQuery.data.entities.length
+              : 0)) ? (
             <div className="flex flex-wrap gap-2 text-xs">
-              {categoriesQuery.data?.categories.map((cat) => (
+              {(Array.isArray(categoriesQuery.data?.categories)
+                ? categoriesQuery.data.categories
+                : []
+              ).map((cat) => (
                 <button
                   key={`c-${cat.id}`}
                   type="button"
@@ -215,7 +225,10 @@ export function CashTransactionsPage() {
                   {cat.category_name}
                 </button>
               ))}
-              {entitiesQuery.data?.entities.map((ent) => (
+              {(Array.isArray(entitiesQuery.data?.entities)
+                ? entitiesQuery.data.entities
+                : []
+              ).map((ent) => (
                 <button
                   key={`e-${ent.id}`}
                   type="button"
@@ -239,10 +252,16 @@ export function CashTransactionsPage() {
           />
 
           <ul className="divide-y divide-border rounded-md border border-border">
-            {listQuery.data?.transactions.length === 0 && (
+            {(Array.isArray(listQuery.data?.transactions)
+              ? listQuery.data.transactions
+              : []
+            ).length === 0 && (
               <li className="p-4 text-sm text-muted-foreground">{t.noTransactions}</li>
             )}
-            {listQuery.data?.transactions.map((tx) => (
+            {(Array.isArray(listQuery.data?.transactions)
+              ? listQuery.data.transactions
+              : []
+            ).map((tx) => (
               <li
                 key={tx.id}
                 className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"

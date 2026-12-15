@@ -159,11 +159,13 @@ export function CardTransactionsPage() {
                 value={activeCardId || ""}
                 onChange={(e) => setUserCardId(e.target.value)}
               >
-                {cardsQuery.data?.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.card_kind})
-                  </option>
-                ))}
+                {Array.isArray(cardsQuery.data)
+                  ? cardsQuery.data.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.card_kind})
+                      </option>
+                    ))
+                  : null}
               </select>
             </div>
             <div className="space-y-1">
@@ -213,9 +215,17 @@ export function CardTransactionsPage() {
             </div>
           </form>
 
-          {(categoriesQuery.data?.categories.length || entitiesQuery.data?.entities.length) ? (
+          {((Array.isArray(categoriesQuery.data?.categories)
+            ? categoriesQuery.data.categories.length
+            : 0) ||
+            (Array.isArray(entitiesQuery.data?.entities)
+              ? entitiesQuery.data.entities.length
+              : 0)) ? (
             <div className="flex flex-wrap gap-2 text-xs">
-              {categoriesQuery.data?.categories.map((cat) => (
+              {(Array.isArray(categoriesQuery.data?.categories)
+                ? categoriesQuery.data.categories
+                : []
+              ).map((cat) => (
                 <button
                   key={`c-${cat.id}`}
                   type="button"
@@ -229,7 +239,10 @@ export function CardTransactionsPage() {
                   {cat.category_name}
                 </button>
               ))}
-              {entitiesQuery.data?.entities.map((ent) => (
+              {(Array.isArray(entitiesQuery.data?.entities)
+                ? entitiesQuery.data.entities
+                : []
+              ).map((ent) => (
                 <button
                   key={`e-${ent.id}`}
                   type="button"
@@ -254,19 +267,27 @@ export function CardTransactionsPage() {
               onChange={(e) => setFilterCardId(e.target.value)}
             >
               <option value="">All cards</option>
-              {cardsQuery.data?.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
+              {Array.isArray(cardsQuery.data)
+                ? cardsQuery.data.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))
+                : null}
             </select>
           </div>
 
           <ul className="divide-y divide-border rounded-md border border-border">
-            {listQuery.data?.transactions.length === 0 && (
+            {(Array.isArray(listQuery.data?.transactions)
+              ? listQuery.data.transactions
+              : []
+            ).length === 0 && (
               <li className="p-4 text-sm text-muted-foreground">{t.noTransactions}</li>
             )}
-            {listQuery.data?.transactions.map((tx) => (
+            {(Array.isArray(listQuery.data?.transactions)
+              ? listQuery.data.transactions
+              : []
+            ).map((tx) => (
               <li
                 key={tx.id}
                 className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"
