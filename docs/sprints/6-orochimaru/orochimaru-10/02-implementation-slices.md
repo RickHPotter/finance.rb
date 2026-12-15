@@ -2,12 +2,12 @@
 
 ## Status
 
-In progress — **Slice 1** complete; **Slice 2** next.
+In progress — **Slice 2** complete; **Slice 3** next.
 
 | Slice | Name | Status |
 | --- | --- | --- |
 | Slice 1 | `CurrencyInput`, `DatetimePickerInput`, `MonthYearSelector`, `CalculatorWidget` & `#totalPriceSum` | Done |
-| Slice 2 | Cash & Card Ledger Workspace Rebuild (Filter Toolbar, Create/Edit Modal & `BulkActionBar`) | Pending |
+| Slice 2 | Cash & Card Ledger Workspace Rebuild (Filter Toolbar, Create/Edit Modal & `BulkActionBar`) | Done |
 | Slice 3 | `MobileFloatingNav`, Global Calculator Mounting & Budget/Currency Parity | Pending |
 
 ---
