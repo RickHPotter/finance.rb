@@ -47,6 +47,11 @@ pub use repos::conversations::{
     list_conversations_for_user, mark_conversation_read, resolve_conversation, send_human_message,
     update_participant_flags, validate_message_body,
 };
+pub use repos::exchanges::{
+    EntityTransactionRecord, EntityTransactionWithExchanges, ExchangeError, ExchangeItemInput,
+    ExchangeRecord, UpsertEntityTransactionInput, delete_entity_transaction,
+    list_entity_transactions_for_tx, upsert_entity_transaction,
+};
 pub use repos::friendships::{
     FriendshipMutationError, FriendshipRow, FriendshipState, create_friendship,
     find_friendship_by_public_id, list_friendships_for_user, merge_auto_accept_policy,

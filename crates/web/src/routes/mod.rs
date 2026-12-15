@@ -6,6 +6,7 @@ pub mod cards_and_banks;
 pub mod cash_transactions;
 pub mod contexts;
 pub mod conversations;
+pub mod exchanges;
 pub mod friendships;
 pub mod health;
 pub mod monthly_analysis;

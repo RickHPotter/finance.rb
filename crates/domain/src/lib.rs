@@ -1,5 +1,6 @@
 pub mod audit;
 pub mod error;
+pub mod exchange;
 pub mod ledger;
 pub mod money;
 pub mod time;
@@ -8,6 +9,10 @@ pub use audit::{
     AUDIT_METADATA_MAX_BYTES, AUDIT_OBJECT_MAX_BYTES, AuditEventKind, AuditResult, AuditSource,
     MutationSource, compute_object_changes, validate_audit_metadata_size,
     validate_audit_snapshot_size,
+};
+pub use exchange::{
+    EntityTxStatus, ExchangeBoundType, ExchangeType, compute_loan_return_percentage,
+    format_card_bound_projection_description,
 };
 
 pub use error::{DomainError, ErrorCode};

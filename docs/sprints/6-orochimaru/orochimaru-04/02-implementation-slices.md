@@ -2,12 +2,12 @@
 
 ## Status
 
-In progress — **Slice 1** complete; **Slice 2** next.
+In progress — **Slice 2** complete; **Slice 3** next.
 
 | Slice | Name | Status |
 | --- | --- | --- |
 | Slice 1 | Persistent audit operations, versions, and domain/API foundation (`KAKASHI-08`) | Done |
-| Slice 2 | `EntityTransaction`, `Exchange` (`monetary`/`non_monetary`), and `EXCHANGE RETURN` projections (`KAKASHI-02`, `KAKASHI-19`) | Pending |
+| Slice 2 | `EntityTransaction`, `Exchange` (`monetary`/`non_monetary`), and `EXCHANGE RETURN` projections (`KAKASHI-02`, `KAKASHI-19`) | Done |
 | Slice 3 | Shared friend notifications, actionable messages, and counterpart sync | Pending |
 | Slice 4 | `PiggyBank` linked projections, IOF exemption tracking, and reconciliation (`KAKASHI-05`, `KAKASHI-22`) | Pending |
 | Slice 5 | Guarded rollback engine (`KAKASHI-08`) and React UI (Exchanges, Piggy Banks, Audit Explorer) | Pending |

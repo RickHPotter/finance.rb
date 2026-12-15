@@ -13,7 +13,7 @@ use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
 use crate::routes::{
     audits, auth, budgets, card_transactions, cards_and_banks, cash_transactions, contexts,
-    conversations, friendships, health, monthly_analysis, profile, references,
+    conversations, exchanges, friendships, health, monthly_analysis, profile, references,
 };
 use crate::state::AppState;
 
@@ -159,6 +159,14 @@ fn ledger_routes() -> Router<AppState> {
         .route("/audit_operations", get(audits::operations_index))
         .route("/audit_operations/{id}", get(audits::operations_show))
         .route("/audit_versions", get(audits::versions_index))
+        .route(
+            "/entity_transactions",
+            get(exchanges::index).post(exchanges::upsert),
+        )
+        .route(
+            "/entity_transactions/{id}",
+            axum::routing::delete(exchanges::destroy),
+        )
 }
 
 pub fn build_router(state: AppState) -> Router {
