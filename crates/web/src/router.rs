@@ -1,0 +1,68 @@
+use axum::Router;
+use axum::http::{HeaderName, Method, header};
+use axum::routing::get;
+use finance_db::AppEnv;
+use tower_http::compression::CompressionLayer;
+use tower_http::cors::{Any, CorsLayer};
+use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
+use tower_http::trace::TraceLayer;
+
+use crate::error::ApiError;
+use crate::routes::health;
+use crate::state::AppState;
+
+const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
+
+pub fn api_routes() -> Router<AppState> {
+    Router::new()
+        .route("/health", get(health::liveness))
+        .route("/health/ready", get(health::readiness))
+}
+
+pub fn build_router(state: AppState) -> Router {
+    let cors = build_cors_layer(state.config.env);
+
+    Router::new()
+        .nest("/api/v1", api_routes())
+        .fallback(not_found_fallback)
+        .with_state(state)
+        .layer(CompressionLayer::new())
+        .layer(cors)
+        .layer(TraceLayer::new_for_http())
+        .layer(PropagateRequestIdLayer::new(REQUEST_ID_HEADER))
+        .layer(SetRequestIdLayer::new(REQUEST_ID_HEADER, MakeRequestUuid))
+}
+
+fn build_cors_layer(env: AppEnv) -> CorsLayer {
+    let base = CorsLayer::new()
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            header::ACCEPT,
+            REQUEST_ID_HEADER,
+        ]);
+
+    match env {
+        AppEnv::Development | AppEnv::Test => base.allow_origin(Any),
+        AppEnv::Homolog | AppEnv::Production => {
+            // Single-binary SPA serves same-origin; Tauri desktop origins are explicitly allowed.
+            base.allow_origin([
+                "https://homolog.30fev.com".parse().expect("valid static origin"),
+                "tauri://localhost".parse().expect("valid static origin"),
+                "http://tauri.localhost".parse().expect("valid static origin"),
+            ])
+        }
+    }
+}
+
+async fn not_found_fallback() -> ApiError {
+    ApiError::not_found("route")
+}

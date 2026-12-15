@@ -2,7 +2,7 @@
 
 ## Status
 
-In progress — **Slice 2** complete; **Slice 3** next.
+In progress — **Slice 3** complete; **Slice 4** next.
 
 ## Delivery Strategy
 
@@ -14,7 +14,7 @@ workspace tests (`cargo test --workspace`), and pass `cargo clippy --workspace -
 | --- | --- | --- |
 | Slice 1 | Cargo workspace, shared domain primitives, and `.env` config | Done |
 | Slice 2 | PostgreSQL `sqlx` pool and schema contract verification | Done |
-| Slice 3 | `axum` JSON API foundation, middleware, and health endpoints | Pending |
+| Slice 3 | `axum` JSON API foundation, middleware, and health endpoints | Done |
 | Slice 4 | TypeScript contract export, React (`web/`) + Tauri (`src-tauri/`) bootstrap | Pending |
 
 ---
