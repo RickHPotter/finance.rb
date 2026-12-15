@@ -76,6 +76,9 @@ describe("BudgetsPage", () => {
 
     await waitFor(() => {
       expect(screen.getByText("[ Groceries ] && ( Market )")).toBeInTheDocument();
+      expect(screen.getByText("40%")).toBeInTheDocument();
+      expect(screen.getByText("Available")).toBeInTheDocument();
+      expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40");
     });
   });
 });

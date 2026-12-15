@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import { BudgetPerformanceCard } from "@/components/BudgetPerformanceCard";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,7 +19,6 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
-import { formatCents } from "@/lib/money";
 
 export function BudgetsPage() {
   const queryClient = useQueryClient();
@@ -228,33 +228,21 @@ export function BudgetsPage() {
             </div>
           </form>
 
-          <ul className="divide-y divide-border rounded-md border border-border text-sm">
-            {budgetsQuery.data?.budgets.map((b) => (
-              <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
-                <div>
-                  <div className="font-medium">
-                    {b.description}{" "}
-                    <Badge variant="outline">
-                      {String(b.month).padStart(2, "0")}/{b.year}
-                    </Badge>
-                  </div>
-                  <div className="text-xs text-muted-foreground">
-                    Limit: {formatCents(b.value, intlLocale)} · {t.remainingLabel}:{" "}
-                    {formatCents(b.remaining_value, intlLocale)}
-                  </div>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    void deleteBudgetApi(b.id)
-                      .then(() => queryClient.invalidateQueries({ queryKey: ["budgets"] }))
-                      .catch(handleApiError);
-                  }}
-                >
-                  {t.deleteItem}
-                </Button>
-              </li>
+          <ul className="space-y-3">
+            {(Array.isArray(budgetsQuery.data?.budgets)
+              ? budgetsQuery.data.budgets
+              : []
+            ).map((b) => (
+              <BudgetPerformanceCard
+                key={b.id}
+                budget={b}
+                intlLocale={intlLocale}
+                onDelete={() => {
+                  void deleteBudgetApi(b.id)
+                    .then(() => queryClient.invalidateQueries({ queryKey: ["budgets"] }))
+                    .catch(handleApiError);
+                }}
+              />
             ))}
           </ul>
         </CardContent>

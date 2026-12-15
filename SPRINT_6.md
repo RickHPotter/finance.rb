@@ -305,8 +305,8 @@ stack.
 | `OROCHIMARU-08` | Kamal `/up` parity suite, `Dockerfile.homolog` single binary, `.github/workflows/rust_ci.yml` & HMG cutover runbook | Done |
 | `OROCHIMARU-09` | App shell, dark/homolog theme, Iosevka typography, Rails Auth & 2-tier dynamic tabs | Done |
 | `OROCHIMARU-10` | Ledger workspace, Month/Year scroller, currency/date inputs, bulk action bar & mobile FAB | Done |
-| `OROCHIMARU-11` | Interactive balance dashboard, trend/extremes charts & monthly breakdown visualizations | Next |
-| `OROCHIMARU-12` | Domain pickers, merge previews, Piggy Bank reconciliation, subscription drawers & PIX donate | Pending |
+| `OROCHIMARU-11` | Interactive balance dashboard, trend/extremes charts & monthly breakdown visualizations | Done |
+| `OROCHIMARU-12` | Domain pickers, merge previews, Piggy Bank reconciliation, subscription drawers & PIX donate | Next |
 
 Production (`config/deploy.yml`, `finance_production`) remains untouched on Rails 8.1;
 all HMG deploys (`config/deploy.homolog.yml`, `finance_homolog`) target the Rust + React

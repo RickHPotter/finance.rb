@@ -2,13 +2,13 @@
 
 ## Status
 
-In progress — **Slice 2** complete; **Slice 3** next.
+Complete — all 3 slices delivered on branch `feature/orochimaru-11`.
 
 | Slice | Name | Status |
 | --- | --- | --- |
 | Slice 1 | Balance Overview Repository, `GET /api/v1/balances/overview`, `ts-rs` Bindings & Integration Test | Done |
 | Slice 2 | Tabbed `Overview` (`Low`/`Current`/`High` + Trend & Extremes SVG Charts) & `Monthly Analysis` Breakdown Charts | Done |
-| Slice 3 | `BudgetPerformance` Progress Bars, Category/Entity Filter Charts & Full Verification | Pending |
+| Slice 3 | `BudgetPerformance` Progress Bars, Category/Entity Filter Charts & Full Verification | Done |
 
 ---
 
