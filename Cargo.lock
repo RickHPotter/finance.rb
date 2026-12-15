@@ -540,7 +540,18 @@ dependencies = [
 name = "finance-jobs"
 version = "0.1.0"
 dependencies = [
+ "bytes",
+ "chrono",
+ "dotenvy",
  "finance-db",
+ "finance-domain",
+ "finance-fiscal",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

@@ -1,11 +1,13 @@
-.PHONY: help api web desktop tauri dev dev-web dev-desktop build-web build-desktop build-api build test
+.PHONY: help api web worker desktop tauri dev dev-web dev-worker dev-desktop build-web build-desktop build-api build test
 
 help:
 	@echo "Targets:"
 	@echo "  make api           Run Rust API server (127.0.0.1:3016)"
 	@echo "  make web           Run React + Vite web dev server (localhost:5173)"
+	@echo "  make worker        Run Rust background job worker"
 	@echo "  make desktop       Run Tauri v2 desktop dev app (alias: make tauri)"
 	@echo "  make dev           Run API + Web frontend together (alias: make dev-web)"
+	@echo "  make dev-worker    Run API + Job worker + Web frontend together"
 	@echo "  make dev-desktop   Run API + Tauri desktop frontend together"
 	@echo "  make build-web     Build React + PWA bundle into web/dist"
 	@echo "  make build-api     Build release Rust API binary"
@@ -19,6 +21,9 @@ api:
 web:
 	npm --prefix web run dev
 
+worker:
+	cargo run -p finance-jobs
+
 desktop: tauri
 
 tauri:
@@ -28,6 +33,9 @@ dev: dev-web
 
 dev-web:
 	@bash -c 'trap "kill 0" EXIT INT TERM; cargo run -p finance-web & npm --prefix web run dev & wait'
+
+dev-worker:
+	@bash -c 'trap "kill 0" EXIT INT TERM; cargo run -p finance-web & cargo run -p finance-jobs & npm --prefix web run dev & wait'
 
 dev-desktop:
 	@bash -c 'trap "kill 0" EXIT INT TERM; cargo run -p finance-web & cargo tauri dev & wait'
