@@ -1,5 +1,6 @@
 import type { ApiErrorBody } from "@/types/generated/ApiErrorBody";
 import type { ApplyReconciliationRequest } from "@/types/generated/ApplyReconciliationRequest";
+import type { AttachSubscriptionTransactionsRequest } from "@/types/generated/AttachSubscriptionTransactionsRequest";
 import type { AuditOperationDetailResponse } from "@/types/generated/AuditOperationDetailResponse";
 import type { AuditOperationListResponse } from "@/types/generated/AuditOperationListResponse";
 import type { AuditVersionListResponse } from "@/types/generated/AuditVersionListResponse";
@@ -7,6 +8,8 @@ import type { AuthTokensResponse } from "@/types/generated/AuthTokensResponse";
 import type { BankDto } from "@/types/generated/BankDto";
 import type { BudgetDto } from "@/types/generated/BudgetDto";
 import type { BudgetListResponse } from "@/types/generated/BudgetListResponse";
+import type { BulkUpdateSubscriptionsRequest } from "@/types/generated/BulkUpdateSubscriptionsRequest";
+import type { BulkUpdateSubscriptionsResponse } from "@/types/generated/BulkUpdateSubscriptionsResponse";
 import type { CardDto } from "@/types/generated/CardDto";
 import type { CardTransactionDetailResponse } from "@/types/generated/CardTransactionDetailResponse";
 import type { CardTransactionListResponse } from "@/types/generated/CardTransactionListResponse";
@@ -14,6 +17,10 @@ import type { CashTransactionDetailResponse } from "@/types/generated/CashTransa
 import type { CashTransactionListResponse } from "@/types/generated/CashTransactionListResponse";
 import type { CategoryDto } from "@/types/generated/CategoryDto";
 import type { CategoryListResponse } from "@/types/generated/CategoryListResponse";
+import type { CategoryMergeApplyRequest } from "@/types/generated/CategoryMergeApplyRequest";
+import type { CategoryMergeApplyResponseDto } from "@/types/generated/CategoryMergeApplyResponseDto";
+import type { CategoryMergePlanDto } from "@/types/generated/CategoryMergePlanDto";
+import type { CategoryMergePreviewRequest } from "@/types/generated/CategoryMergePreviewRequest";
 import type { ContextDto } from "@/types/generated/ContextDto";
 import type { ContextListResponse } from "@/types/generated/ContextListResponse";
 import type { ConversationDetailResponse } from "@/types/generated/ConversationDetailResponse";
@@ -27,6 +34,7 @@ import type { CreateContextRequest } from "@/types/generated/CreateContextReques
 import type { CreateEntityRequest } from "@/types/generated/CreateEntityRequest";
 import type { CreateFriendshipRequest } from "@/types/generated/CreateFriendshipRequest";
 import type { CreatePiggyBankRequest } from "@/types/generated/CreatePiggyBankRequest";
+import type { CreateSubscriptionRequest } from "@/types/generated/CreateSubscriptionRequest";
 import type { CreateUserBankAccountRequest } from "@/types/generated/CreateUserBankAccountRequest";
 import type { CreateUserCardRequest } from "@/types/generated/CreateUserCardRequest";
 import type { EntityDto } from "@/types/generated/EntityDto";
@@ -38,6 +46,7 @@ import type { ExecuteRollbackRequest } from "@/types/generated/ExecuteRollbackRe
 import type { FriendshipDto } from "@/types/generated/FriendshipDto";
 import type { FriendshipListResponse } from "@/types/generated/FriendshipListResponse";
 import type { HealthResponse } from "@/types/generated/HealthResponse";
+import type { LineItemListResponse } from "@/types/generated/LineItemListResponse";
 import type { LoginRequest } from "@/types/generated/LoginRequest";
 import type { MeResponse } from "@/types/generated/MeResponse";
 import type { MergeReferencesRequest } from "@/types/generated/MergeReferencesRequest";
@@ -54,17 +63,24 @@ import type { ReconciliationApplyResponseDto } from "@/types/generated/Reconcili
 import type { ReconciliationPlanDto } from "@/types/generated/ReconciliationPlanDto";
 import type { ReferenceDto } from "@/types/generated/ReferenceDto";
 import type { RefreshRequest } from "@/types/generated/RefreshRequest";
+import type { ReplaceLineItemsRequest } from "@/types/generated/ReplaceLineItemsRequest";
 import type { ResolveConversationRequest } from "@/types/generated/ResolveConversationRequest";
 import type { RollbackExecuteDto } from "@/types/generated/RollbackExecuteDto";
 import type { RollbackPreviewDto } from "@/types/generated/RollbackPreviewDto";
 import type { SendMessageRequest } from "@/types/generated/SendMessageRequest";
+import type { SubscriptionDetailResponse } from "@/types/generated/SubscriptionDetailResponse";
+import type { SubscriptionDto } from "@/types/generated/SubscriptionDto";
+import type { SubscriptionListResponse } from "@/types/generated/SubscriptionListResponse";
 import type { SwitchContextResponse } from "@/types/generated/SwitchContextResponse";
+import type { TransitionSubscriptionRequest } from "@/types/generated/TransitionSubscriptionRequest";
 import type { UpdateBudgetRequest } from "@/types/generated/UpdateBudgetRequest";
 import type { UpdateCardTransactionRequest } from "@/types/generated/UpdateCardTransactionRequest";
 import type { UpdateCashTransactionRequest } from "@/types/generated/UpdateCashTransactionRequest";
+import type { UpdateCategoryRequest } from "@/types/generated/UpdateCategoryRequest";
 import type { UpdateFriendshipRequest } from "@/types/generated/UpdateFriendshipRequest";
 import type { UpdatePiggyBankRequest } from "@/types/generated/UpdatePiggyBankRequest";
 import type { UpdateProfileRequest } from "@/types/generated/UpdateProfileRequest";
+import type { UpdateSubscriptionRequest } from "@/types/generated/UpdateSubscriptionRequest";
 import type { UpsertEntityTransactionRequest } from "@/types/generated/UpsertEntityTransactionRequest";
 import type { UserBankAccountDto } from "@/types/generated/UserBankAccountDto";
 import type { UserCardDto } from "@/types/generated/UserCardDto";
@@ -669,4 +685,120 @@ export function executeRollbackApi(
       body: JSON.stringify(payload),
     },
   );
+}
+
+export function updateCategoryApi(
+  id: number,
+  payload: UpdateCategoryRequest,
+): Promise<CategoryDto> {
+  return apiFetch<CategoryDto>(`/api/v1/categories/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteCategoryApi(id: number): Promise<void> {
+  return apiFetch<void>(`/api/v1/categories/${id}`, { method: "DELETE" });
+}
+
+export function previewCategoryMergeApi(
+  sourceId: number,
+  payload: CategoryMergePreviewRequest,
+): Promise<CategoryMergePlanDto> {
+  return apiFetch<CategoryMergePlanDto>(`/api/v1/categories/${sourceId}/merge/preview`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function applyCategoryMergeApi(
+  sourceId: number,
+  payload: CategoryMergeApplyRequest,
+): Promise<CategoryMergeApplyResponseDto> {
+  return apiFetch<CategoryMergeApplyResponseDto>(`/api/v1/categories/${sourceId}/merge`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listLineItems(
+  transactableType: string,
+  transactableId: number,
+): Promise<LineItemListResponse> {
+  return apiFetch<LineItemListResponse>(
+    `/api/v1/line_items?transactable_type=${encodeURIComponent(transactableType)}&transactable_id=${transactableId}`,
+  );
+}
+
+export function replaceLineItemsApi(
+  payload: ReplaceLineItemsRequest,
+): Promise<LineItemListResponse> {
+  return apiFetch<LineItemListResponse>("/api/v1/line_items", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listSubscriptions(filters: {
+  status?: string;
+  kind?: string;
+  search?: string;
+} = {}): Promise<SubscriptionListResponse> {
+  return apiFetch<SubscriptionListResponse>(`/api/v1/subscriptions${buildQuery(filters)}`);
+}
+
+export function getSubscriptionDetail(id: number): Promise<SubscriptionDetailResponse> {
+  return apiFetch<SubscriptionDetailResponse>(`/api/v1/subscriptions/${id}`);
+}
+
+export function createSubscriptionApi(
+  payload: CreateSubscriptionRequest,
+): Promise<SubscriptionDto> {
+  return apiFetch<SubscriptionDto>("/api/v1/subscriptions", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateSubscriptionApi(
+  id: number,
+  payload: UpdateSubscriptionRequest,
+): Promise<SubscriptionDto> {
+  return apiFetch<SubscriptionDto>(`/api/v1/subscriptions/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function transitionSubscriptionApi(
+  id: number,
+  payload: TransitionSubscriptionRequest,
+): Promise<SubscriptionDto> {
+  return apiFetch<SubscriptionDto>(`/api/v1/subscriptions/${id}/transition`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function attachSubscriptionTransactionsApi(
+  id: number,
+  payload: AttachSubscriptionTransactionsRequest,
+): Promise<SubscriptionDto> {
+  return apiFetch<SubscriptionDto>(`/api/v1/subscriptions/${id}/attach`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function bulkUpdateSubscriptionsApi(
+  payload: BulkUpdateSubscriptionsRequest,
+): Promise<BulkUpdateSubscriptionsResponse> {
+  return apiFetch<BulkUpdateSubscriptionsResponse>("/api/v1/subscriptions/bulk", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteSubscriptionApi(id: number): Promise<void> {
+  return apiFetch<void>(`/api/v1/subscriptions/${id}`, { method: "DELETE" });
 }

@@ -17,14 +17,17 @@ import { BudgetsPage } from "@/routes/BudgetsPage";
 import { CardTransactionsPage } from "@/routes/CardTransactionsPage";
 import { CardsAccountsPage } from "@/routes/CardsAccountsPage";
 import { CashTransactionsPage } from "@/routes/CashTransactionsPage";
+import { CategoriesPage } from "@/routes/CategoriesPage";
 import { ConversationsPage } from "@/routes/ConversationsPage";
 import { ExchangesPage } from "@/routes/ExchangesPage";
 import { FriendsPage } from "@/routes/FriendsPage";
+import { LineItemsPage } from "@/routes/LineItemsPage";
 import { LoginPage } from "@/routes/LoginPage";
 import { MonthlyAnalysisPage } from "@/routes/MonthlyAnalysisPage";
 import { PiggyBanksPage } from "@/routes/PiggyBanksPage";
 import { SettingsPage } from "@/routes/SettingsPage";
 import { StatusPage } from "@/routes/StatusPage";
+import { SubscriptionsPage } from "@/routes/SubscriptionsPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -65,6 +68,15 @@ function ShellLayout() {
                   </Link>
                   <Link to="/budgets" className="hover:text-foreground">
                     {t.navBudgets}
+                  </Link>
+                  <Link to="/categories" className="hover:text-foreground">
+                    {t.navCategories}
+                  </Link>
+                  <Link to="/line-items" className="hover:text-foreground">
+                    {t.navLineItems}
+                  </Link>
+                  <Link to="/subscriptions" className="hover:text-foreground">
+                    {t.navSubscriptions}
                   </Link>
                   <Link to="/analysis" className="hover:text-foreground">
                     {t.navAnalysis}
@@ -217,6 +229,30 @@ function AuditsRouteComponent() {
   return isAuthenticated ? <AuditsPage /> : <LoginRouteComponent />;
 }
 
+function CategoriesRouteComponent() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return null;
+  }
+  return isAuthenticated ? <CategoriesPage /> : <LoginRouteComponent />;
+}
+
+function LineItemsRouteComponent() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return null;
+  }
+  return isAuthenticated ? <LineItemsPage /> : <LoginRouteComponent />;
+}
+
+function SubscriptionsRouteComponent() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return null;
+  }
+  return isAuthenticated ? <SubscriptionsPage /> : <LoginRouteComponent />;
+}
+
 const rootRoute = createRootRoute({
   component: ShellLayout,
 });
@@ -299,6 +335,24 @@ const auditsRoute = createRoute({
   component: AuditsRouteComponent,
 });
 
+const categoriesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/categories",
+  component: CategoriesRouteComponent,
+});
+
+const lineItemsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/line-items",
+  component: LineItemsRouteComponent,
+});
+
+const subscriptionsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/subscriptions",
+  component: SubscriptionsRouteComponent,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
@@ -313,6 +367,9 @@ const routeTree = rootRoute.addChildren([
   exchangesRoute,
   piggyBanksRoute,
   auditsRoute,
+  categoriesRoute,
+  lineItemsRoute,
+  subscriptionsRoute,
 ]);
 
 const router = createRouter({ routeTree });

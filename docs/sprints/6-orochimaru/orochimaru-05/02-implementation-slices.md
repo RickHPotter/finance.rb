@@ -2,7 +2,7 @@
 
 ## Status
 
-In progress — **Slice 4** complete; **Slice 5** next.
+Complete — all 5 slices verified (`make test` + Vite production build).
 
 | Slice | Name | Status |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ In progress — **Slice 4** complete; **Slice 5** next.
 | Slice 2 | Polymorphic `LineItem` breakdown, `product`/`discount` rules, and allocation routing (`NARUTO-02`) | Done |
 | Slice 3 | `LineItem` friend splits, `friend_notification_intent`, and exchange sync (`NARUTO-02`) | Done |
 | Slice 4 | `Subscription` (`finance_subscriptions`) CRUD, transaction attach/sync, and bulk refresh (`NARUTO-04`) | Done |
-| Slice 5 | React UI (Category Hierarchy & Merge, Composite LineItem Editor, Subscriptions Manager) | Pending |
+| Slice 5 | React UI (Category Hierarchy & Merge, Composite LineItem Editor, Subscriptions Manager) | Done |
 
 ---
 
