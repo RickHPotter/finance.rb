@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setAccessToken } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth-context";
@@ -7,11 +7,12 @@ import { PiggyBanksPage } from "@/routes/PiggyBanksPage";
 
 describe("PiggyBanksPage", () => {
   afterEach(() => {
+    cleanup();
     window.localStorage.clear();
     vi.restoreAllMocks();
   });
 
-  it("renders piggy bank links with IOF exemption status", async () => {
+  it("renders piggy bank links, IOF status, and reconciliation preview modal", async () => {
     setAccessToken("test-token");
 
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
@@ -42,6 +43,23 @@ describe("PiggyBanksPage", () => {
             status: 200,
             headers: { "Content-Type": "application/json" },
           }),
+        );
+      }
+      if (url.includes("/piggy_bank_reconciliations/preview")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              return_cash_transaction_id: 13,
+              observed_net_cents: 50000,
+              observed_on: "2027-02-01",
+              installment_date: "2027-06-01",
+              delta_cents: 1200,
+              status: "ready",
+              digest: "rec-digest",
+              reason_code: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
         );
       }
       return Promise.resolve(
@@ -90,6 +108,13 @@ describe("PiggyBanksPage", () => {
       expect(screen.getByText("Piggy Banks & IOF")).toBeInTheDocument();
       expect(screen.getByText("Reserva")).toBeInTheDocument();
       expect(screen.getByText("IOF: waiting (12d)")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Reconcile" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("dialog", { name: "Net Reconciliation" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Apply Reconciliation" })).toBeInTheDocument();
     });
   });
 });

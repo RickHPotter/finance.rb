@@ -2,12 +2,12 @@
 
 ## Status
 
-In progress — **Slice 1** complete; **Slice 2** next.
+In progress — **Slice 2** complete; **Slice 3** next.
 
 | Slice | Name | Status |
 | --- | --- | --- |
 | Slice 1 | `ColourPickerField`, WCAG 4.5:1 Accessibility Preview & Category Merge Modal | Done |
-| Slice 2 | `PiggyBanksPage` Currency/Reconciliation Modal & `SubscriptionsPage` Detail Drawer | Pending |
+| Slice 2 | `PiggyBanksPage` Currency/Reconciliation Modal & `SubscriptionsPage` Detail Drawer | Done |
 | Slice 3 | 6-Tier PIX `DonationPage`, Card `CurrencyInput` & Final Sprint 6 Sign-Off | Pending |
 
 ---
