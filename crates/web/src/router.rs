@@ -14,8 +14,8 @@ use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
 use crate::routes::{
     attachments, audits, auth, budgets, card_transactions, cards_and_banks, cash_transactions,
-    categories, contexts, conversations, exchanges, fiscal_imports, friendships, health,
-    line_items, monthly_analysis, piggy_banks, profile, references, subscriptions,
+    categories, contexts, conversations, exchanges, fiscal_drafts, fiscal_imports, friendships,
+    health, line_items, monthly_analysis, piggy_banks, profile, references, subscriptions,
 };
 use crate::state::AppState;
 
@@ -259,6 +259,26 @@ fn audit_exchange_and_piggy_routes() -> Router<AppState> {
             post(fiscal_imports::parse).layer(DefaultBodyLimit::max(11 * 1024 * 1024)),
         )
         .route("/fiscal_document_links", post(fiscal_imports::link_document))
+        .route(
+            "/fiscal_drafts",
+            get(fiscal_drafts::index).post(fiscal_drafts::create),
+        )
+        .route(
+            "/fiscal_drafts/{id}",
+            get(fiscal_drafts::show).delete(fiscal_drafts::destroy),
+        )
+        .route(
+            "/fiscal_drafts/{id}/retry_ocr",
+            post(fiscal_drafts::retry_ocr),
+        )
+        .route(
+            "/fiscal_drafts/{id}/convert_cash",
+            post(fiscal_drafts::convert_cash),
+        )
+        .route(
+            "/fiscal_drafts/{id}/convert_card",
+            post(fiscal_drafts::convert_card),
+        )
 }
 
 pub fn build_router(state: AppState) -> Router {

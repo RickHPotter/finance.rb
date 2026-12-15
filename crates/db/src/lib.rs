@@ -69,6 +69,13 @@ pub use repos::exchanges::{
     ExchangeRecord, UpsertEntityTransactionInput, delete_entity_transaction,
     list_entity_transactions_for_tx, upsert_entity_transaction,
 };
+pub use repos::fiscal_drafts::{
+    ConvertDraftInput, ConvertedTransactionOutcome, FiscalDraftError, FiscalDraftRow,
+    MAX_DRAFT_ITEMS, MAX_DRAFT_PAYLOAD_BYTES, convert_draft_to_card_transaction,
+    convert_draft_to_cash_transaction, create_ocr_draft_with_status, create_ready_fiscal_draft,
+    delete_fiscal_draft, find_fiscal_draft, list_fiscal_drafts, update_ocr_draft_outcome,
+    validate_ready_payload,
+};
 pub use repos::fiscal_links::{
     FiscalLinkError, FiscalLinkRecord, create_fiscal_document_link, find_duplicate_fiscal_links,
 };

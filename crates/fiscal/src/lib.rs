@@ -2,6 +2,7 @@ pub mod access_key;
 pub mod draft;
 pub mod identity_token;
 pub mod ocr;
+pub mod sefaz;
 pub mod source_key;
 pub mod storage;
 pub mod xml_parser;
@@ -16,6 +17,10 @@ pub use ocr::{
     SourceComparisonReport, StubOcrEngine, SystemTesseractEngine, compare_structured_and_ocr,
     extract_pdf_source_text, parse_brazilian_price_cents, parse_ocr_receipt, parse_tesseract_tsv,
     preprocess_ocr_file,
+};
+pub use sefaz::{
+    MAX_SEFAZ_ITEMS, SefazParseError, build_goias_detail_snapshot, extract_goias_embedded_html,
+    parse_goias_danfe_html, parse_parana_html,
 };
 pub use source_key::{ParsedSource, SourceKeyError, parse_fiscal_source};
 pub use storage::{
