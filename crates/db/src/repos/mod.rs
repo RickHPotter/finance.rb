@@ -10,5 +10,7 @@ pub mod exchanges;
 pub mod friendships;
 pub mod identity;
 pub mod monthly_analysis;
+pub mod piggy_bank_reconciliations;
+pub mod piggy_banks;
 pub mod profile;
 pub mod reference_merges;

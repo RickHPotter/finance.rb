@@ -13,7 +13,8 @@ use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
 use crate::routes::{
     audits, auth, budgets, card_transactions, cards_and_banks, cash_transactions, contexts,
-    conversations, exchanges, friendships, health, monthly_analysis, profile, references,
+    conversations, exchanges, friendships, health, monthly_analysis, piggy_banks, profile,
+    references,
 };
 use crate::state::AppState;
 
@@ -22,6 +23,7 @@ const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
 pub fn api_routes() -> Router<AppState> {
     auth_and_social_routes()
         .merge(ledger_routes())
+        .merge(audit_exchange_and_piggy_routes())
         .fallback(not_found_fallback)
 }
 
@@ -160,6 +162,10 @@ fn ledger_routes() -> Router<AppState> {
                 .delete(budgets::destroy),
         )
         .route("/monthly_analysis", get(monthly_analysis::show))
+}
+
+fn audit_exchange_and_piggy_routes() -> Router<AppState> {
+    Router::new()
         .route("/audit_operations", get(audits::operations_index))
         .route("/audit_operations/{id}", get(audits::operations_show))
         .route("/audit_versions", get(audits::versions_index))
@@ -170,6 +176,24 @@ fn ledger_routes() -> Router<AppState> {
         .route(
             "/entity_transactions/{id}",
             axum::routing::delete(exchanges::destroy),
+        )
+        .route(
+            "/piggy_banks",
+            get(piggy_banks::index).post(piggy_banks::create),
+        )
+        .route(
+            "/piggy_banks/{id}",
+            get(piggy_banks::show)
+                .patch(piggy_banks::update)
+                .delete(piggy_banks::destroy),
+        )
+        .route(
+            "/piggy_bank_reconciliations/preview",
+            post(piggy_banks::preview_reconciliation),
+        )
+        .route(
+            "/piggy_bank_reconciliations/apply",
+            post(piggy_banks::apply_reconciliation),
         )
 }
 

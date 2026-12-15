@@ -69,6 +69,14 @@ pub use repos::identity::{
 pub use repos::monthly_analysis::{
     BreakdownBucket, DirectionBreakdown, MonthlyAnalysisReport, compute_monthly_analysis,
 };
+pub use repos::piggy_bank_reconciliations::{
+    ApplyReconciliationInput, PreviewReconciliationInput, ReconciliationApplyResult,
+    ReconciliationPlan, apply_piggy_bank_reconciliation, preview_piggy_bank_reconciliation,
+};
+pub use repos::piggy_banks::{
+    CreatePiggyBankInput, PiggyBankDetail, PiggyBankError, UpdatePiggyBankInput, create_piggy_bank,
+    delete_piggy_bank, find_piggy_bank, list_piggy_banks, update_piggy_bank,
+};
 pub use repos::profile::{
     PreferencePatch, ProfilePatch, ProfileValidationError, compute_display_name, is_valid_landing_page,
     is_valid_locale, is_valid_timezone, update_profile_and_preference,
