@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod card_transactions;
 pub mod cards_and_banks;
 pub mod cash_transactions;
 pub mod contexts;

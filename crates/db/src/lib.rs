@@ -6,6 +6,12 @@ pub mod types;
 
 pub use config::{AppConfig, AppEnv, ConfigError};
 pub use pool::{DbError, PoolSettings, connect_pool, health_check};
+pub use repos::card_transactions::{
+    CardInstallmentRecord, CardTransactionFilter, CardTransactionRecord, CardTxError,
+    CreateCardTransactionInput, UpdateCardTransactionInput, create_card_transaction,
+    delete_card_transaction, find_card_transaction_with_installments, list_card_transactions,
+    toggle_card_installment_paid, update_card_transaction,
+};
 pub use repos::cards_and_banks::{
     BankRecord, CardOrBankError, CardRecord, CreateBankAccountInput, CreateUserCardInput,
     ReferenceRecord, UpdateUserCardInput, UserBankAccountRecord, UserCardRecord,

@@ -12,13 +12,20 @@ use tower_http::trace::TraceLayer;
 use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
 use crate::routes::{
-    auth, cards_and_banks, cash_transactions, contexts, conversations, friendships, health, profile,
+    auth, card_transactions, cards_and_banks, cash_transactions, contexts, conversations,
+    friendships, health, profile,
 };
 use crate::state::AppState;
 
 const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
 
 pub fn api_routes() -> Router<AppState> {
+    auth_and_social_routes()
+        .merge(ledger_routes())
+        .fallback(not_found_fallback)
+}
+
+fn auth_and_social_routes() -> Router<AppState> {
     Router::new()
         .route("/health", get(health::liveness))
         .route("/health/ready", get(health::readiness))
@@ -69,6 +76,10 @@ pub fn api_routes() -> Router<AppState> {
             "/conversations/{public_id}/read",
             patch(conversations::mark_read),
         )
+}
+
+fn ledger_routes() -> Router<AppState> {
+    Router::new()
         .route("/banks", get(cards_and_banks::banks_index))
         .route("/cards", get(cards_and_banks::cards_index))
         .route(
@@ -107,7 +118,20 @@ pub fn api_routes() -> Router<AppState> {
             "/cash_transactions/{id}/installments/{inst_id}/toggle_paid",
             patch(cash_transactions::toggle_installment_paid),
         )
-        .fallback(not_found_fallback)
+        .route(
+            "/card_transactions",
+            get(card_transactions::index).post(card_transactions::create),
+        )
+        .route(
+            "/card_transactions/{id}",
+            get(card_transactions::show)
+                .patch(card_transactions::update)
+                .delete(card_transactions::destroy),
+        )
+        .route(
+            "/card_transactions/{id}/installments/{inst_id}/toggle_paid",
+            patch(card_transactions::toggle_installment_paid),
+        )
 }
 
 pub fn build_router(state: AppState) -> Router {

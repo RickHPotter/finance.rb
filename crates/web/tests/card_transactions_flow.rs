@@ -1,0 +1,478 @@
+use axum::body::Body;
+use axum::http::{
+    Request, StatusCode,
+    header::{AUTHORIZATION, CONTENT_TYPE},
+};
+use chrono::Duration;
+use finance_db::{AppConfig, PoolSettings, connect_pool};
+use finance_web::{AppState, TokenKind, build_router, issue_token};
+use http_body_util::BodyExt;
+use sqlx::PgPool;
+use std::collections::HashMap;
+use std::path::Path;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+fn load_env_into(vars: &mut HashMap<String, String>, path: &Path) {
+    if let Ok(iter) = dotenvy::from_path_iter(path) {
+        for item in iter.flatten() {
+            vars.insert(item.0, item.1);
+        }
+    }
+}
+
+fn test_config() -> AppConfig {
+    let mut vars: HashMap<String, String> = HashMap::new();
+    let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+
+    load_env_into(&mut vars, &workspace_root.join(".env"));
+    load_env_into(&mut vars, &workspace_root.join(".env.test"));
+    load_env_into(&mut vars, Path::new(".env"));
+    load_env_into(&mut vars, Path::new(".env.test"));
+
+    for key in [
+        "POSTGRES_HOST",
+        "POSTGRES_PORT",
+        "POSTGRES_DATABASE",
+        "POSTGRES_USERNAME",
+        "POSTGRES_PASSWORD",
+        "DATABASE_URL",
+    ] {
+        if let Ok(val) = std::env::var(key) {
+            vars.insert(key.to_owned(), val);
+        }
+    }
+
+    vars.insert("APP_ENV".to_owned(), "test".to_owned());
+    vars.insert(
+        "JWT_SECRET".to_owned(),
+        "card-tx-integration-secret".to_owned(),
+    );
+
+    AppConfig::from_lookup(|k| vars.get(k).cloned()).expect("failed to build test AppConfig")
+}
+
+async fn json_body(response: axum::response::Response) -> serde_json::Value {
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+struct SeededCardTxUser {
+    user_id: i64,
+    credit_card_id: i64,
+    prepaid_card_id: i64,
+    card_advance_category_id: i64,
+    token: String,
+}
+
+async fn seed_user_with_cards(pool: &PgPool, secret: &str) -> SeededCardTxUser {
+    let tag = Uuid::new_v4();
+    let user_id: i64 = sqlx::query_scalar(
+        "INSERT INTO users (email, encrypted_password, confirmed_at, admin, public_id, created_at, updated_at) \
+         VALUES ($1, 'unused', NOW(), false, $2, NOW(), NOW()) RETURNING id",
+    )
+    .bind(format!("cardtx-{tag}@example.com"))
+    .bind(tag.to_string())
+    .fetch_one(pool)
+    .await
+    .unwrap();
+
+    let main_context_id: i64 = sqlx::query_scalar(
+        "INSERT INTO contexts (user_id, name, main, created_at, updated_at) \
+         VALUES ($1, 'Main', true, NOW(), NOW()) RETURNING id",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+
+    let bank_id: i64 = sqlx::query_scalar(
+        "INSERT INTO banks (bank_name, bank_code, created_at, updated_at) \
+         VALUES ($1, 777, NOW(), NOW()) RETURNING id",
+    )
+    .bind(format!("Bank-{tag}"))
+    .fetch_one(pool)
+    .await
+    .unwrap();
+
+    let card_id: i64 = sqlx::query_scalar(
+        "INSERT INTO cards (card_name, bank_id, created_at, updated_at) \
+         VALUES ($1, $2, NOW(), NOW()) RETURNING id",
+    )
+    .bind(format!("Card-{tag}"))
+    .bind(bank_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+
+    // Credit card: due day 10, closes 7 days before (3rd)
+    let credit_card_id: i64 = sqlx::query_scalar(
+        "INSERT INTO user_cards \
+            (user_id, card_id, user_card_name, card_kind, due_date_day, days_until_due_date, \
+             min_spend, credit_limit, active, card_transactions_count, card_transactions_total, created_at, updated_at) \
+         VALUES ($1, $2, $3, 'credit', 10, 7, 0, 500000, true, 0, 0, NOW(), NOW()) RETURNING id",
+    )
+    .bind(user_id)
+    .bind(card_id)
+    .bind(format!("Credit-{tag}"))
+    .fetch_one(pool)
+    .await
+    .unwrap();
+
+    let prepaid_card_id: i64 = sqlx::query_scalar(
+        "INSERT INTO user_cards \
+            (user_id, card_id, user_card_name, card_kind, active, card_transactions_count, card_transactions_total, created_at, updated_at) \
+         VALUES ($1, $2, $3, 'prepaid', true, 0, 0, NOW(), NOW()) RETURNING id",
+    )
+    .bind(user_id)
+    .bind(card_id)
+    .bind(format!("Prepaid-{tag}"))
+    .fetch_one(pool)
+    .await
+    .unwrap();
+
+    let card_advance_category_id: i64 = sqlx::query_scalar(
+        "INSERT INTO categories (user_id, category_name, built_in, active, created_at, updated_at) \
+         VALUES ($1, 'CARD ADVANCE', true, true, NOW(), NOW()) RETURNING id",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+
+    let token = issue_token(
+        secret,
+        user_id,
+        Some(main_context_id),
+        TokenKind::Access,
+        Duration::minutes(15),
+    )
+    .unwrap();
+
+    SeededCardTxUser {
+        user_id,
+        credit_card_id,
+        prepaid_card_id,
+        card_advance_category_id,
+        token,
+    }
+}
+
+async fn cleanup(pool: &PgPool, user_id: i64) {
+    let _ = sqlx::query(
+        "DELETE FROM entity_transactions WHERE \
+         (transactable_type = 'CardTransaction' AND transactable_id IN (SELECT id FROM card_transactions WHERE user_id = $1)) OR \
+         (transactable_type = 'CashTransaction' AND transactable_id IN (SELECT id FROM cash_transactions WHERE user_id = $1))",
+    )
+    .bind(user_id)
+    .execute(pool)
+    .await;
+    let _ = sqlx::query(
+        "DELETE FROM category_transactions WHERE \
+         (transactable_type = 'CardTransaction' AND transactable_id IN (SELECT id FROM card_transactions WHERE user_id = $1)) OR \
+         (transactable_type = 'CashTransaction' AND transactable_id IN (SELECT id FROM cash_transactions WHERE user_id = $1))",
+    )
+    .bind(user_id)
+    .execute(pool)
+    .await;
+    let _ = sqlx::query(
+        "DELETE FROM installments WHERE \
+         card_transaction_id IN (SELECT id FROM card_transactions WHERE user_id = $1) OR \
+         cash_transaction_id IN (SELECT id FROM cash_transactions WHERE user_id = $1)",
+    )
+    .bind(user_id)
+    .execute(pool)
+    .await;
+    let _ = sqlx::query("DELETE FROM card_transactions WHERE user_id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM cash_transactions WHERE user_id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await;
+    let _ = sqlx::query(
+        r#"DELETE FROM "references" WHERE user_card_id IN (SELECT id FROM user_cards WHERE user_id = $1)"#,
+    )
+    .bind(user_id)
+    .execute(pool)
+    .await;
+    let _ = sqlx::query("DELETE FROM user_cards WHERE user_id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM categories WHERE user_id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM entities WHERE user_id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM contexts WHERE user_id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await;
+}
+
+async fn post_json(app: &axum::Router, uri: &str, token: &str, body: serde_json::Value) -> (StatusCode, serde_json::Value) {
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header(AUTHORIZATION, format!("Bearer {token}"))
+                .header(CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = res.status();
+    (status, json_body(res).await)
+}
+
+async fn patch_json(app: &axum::Router, uri: &str, token: &str, body: Option<serde_json::Value>) -> (StatusCode, serde_json::Value) {
+    let mut builder = Request::builder()
+        .method("PATCH")
+        .uri(uri)
+        .header(AUTHORIZATION, format!("Bearer {token}"));
+    let body = if let Some(b) = body {
+        builder = builder.header(CONTENT_TYPE, "application/json");
+        Body::from(b.to_string())
+    } else {
+        Body::empty()
+    };
+    let res = app.clone().oneshot(builder.body(body).unwrap()).await.unwrap();
+    let status = res.status();
+    (status, json_body(res).await)
+}
+
+async fn get_json(app: &axum::Router, uri: &str, token: &str) -> (StatusCode, serde_json::Value) {
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(uri)
+                .header(AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = res.status();
+    (status, json_body(res).await)
+}
+
+async fn delete_status(app: &axum::Router, uri: &str, token: &str) -> StatusCode {
+    app.clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(uri)
+                .header(AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .status()
+}
+
+#[tokio::test]
+async fn credit_card_installments_project_invoices_and_accumulate_balances() {
+    let config = test_config();
+    let pool = connect_pool(&config, PoolSettings::default())
+        .await
+        .expect("connect test postgres");
+    let seeded = seed_user_with_cards(&pool, &config.jwt_secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+
+    let (status, created) = post_json(
+        &app,
+        "/api/v1/card_transactions",
+        &seeded.token,
+        serde_json::json!({
+            "user_card_id": seeded.credit_card_id,
+            "description": "Laptop",
+            "date": "2027-02-01",
+            "price": -1000,
+            "installments_count": 2,
+            "paid": false
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["transaction"]["month"], 2);
+    assert_eq!(created["transaction"]["year"], 2027);
+    assert_eq!(created["installments"].as_array().unwrap().len(), 2);
+    let feb_cash_id = created["installments"][0]["cash_transaction_id"]
+        .as_i64()
+        .unwrap();
+    let mar_cash_id = created["installments"][1]["cash_transaction_id"]
+        .as_i64()
+        .unwrap();
+    assert_ne!(feb_cash_id, mar_cash_id);
+
+    let (status2, second) = post_json(
+        &app,
+        "/api/v1/card_transactions",
+        &seeded.token,
+        serde_json::json!({
+            "user_card_id": seeded.credit_card_id,
+            "description": "Mouse",
+            "date": "2027-02-02",
+            "price": -250,
+            "installments_count": 1,
+            "paid": false
+        }),
+    )
+    .await;
+    assert_eq!(status2, StatusCode::CREATED);
+    assert_eq!(second["installments"][0]["cash_transaction_id"], feb_cash_id);
+
+    let (list_status, cash_body) =
+        get_json(&app, "/api/v1/cash_transactions?year=2027&month=2", &seeded.token).await;
+    assert_eq!(list_status, StatusCode::OK);
+    let feb_invoice = cash_body["transactions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == feb_cash_id)
+        .unwrap();
+    assert_eq!(feb_invoice["price"], -750);
+    assert_eq!(feb_invoice["comment"], "Upfront: -250, Installments: -500");
+
+    let (_, feb_detail) = get_json(
+        &app,
+        &format!("/api/v1/cash_transactions/{feb_cash_id}"),
+        &seeded.token,
+    )
+    .await;
+    let feb_inst_id = feb_detail["installments"][0]["id"].as_i64().unwrap();
+    let (pay_status, _) = patch_json(
+        &app,
+        &format!("/api/v1/cash_transactions/{feb_cash_id}/installments/{feb_inst_id}/toggle_paid"),
+        &seeded.token,
+        None,
+    )
+    .await;
+    assert_eq!(pay_status, StatusCode::OK);
+
+    let (late_status, late) = post_json(
+        &app,
+        "/api/v1/card_transactions",
+        &seeded.token,
+        serde_json::json!({
+            "user_card_id": seeded.credit_card_id,
+            "description": "Keyboard",
+            "date": "2027-02-02",
+            "price": -300,
+            "installments_count": 1,
+            "paid": false
+        }),
+    )
+    .await;
+    assert_eq!(late_status, StatusCode::CREATED);
+    assert_ne!(late["installments"][0]["cash_transaction_id"], feb_cash_id);
+
+    cleanup(&pool, seeded.user_id).await;
+}
+
+#[tokio::test]
+async fn noncredit_guards_and_jiraiya_04_card_safety_rules_hold() {
+    let config = test_config();
+    let pool = connect_pool(&config, PoolSettings::default())
+        .await
+        .expect("connect test postgres");
+    let seeded = seed_user_with_cards(&pool, &config.jwt_secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+
+    let (multi_status, multi_body) = post_json(
+        &app,
+        "/api/v1/card_transactions",
+        &seeded.token,
+        serde_json::json!({
+            "user_card_id": seeded.prepaid_card_id,
+            "description": "Prepaid multi",
+            "date": "2026-11-10",
+            "price": -500,
+            "installments_count": 2
+        }),
+    )
+    .await;
+    assert_eq!(multi_status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(multi_body["error_key"], "noncredit_single_installment");
+
+    let (adv_status, adv_body) = post_json(
+        &app,
+        "/api/v1/card_transactions",
+        &seeded.token,
+        serde_json::json!({
+            "user_card_id": seeded.prepaid_card_id,
+            "description": "Prepaid advance",
+            "date": "2026-11-10",
+            "price": -500,
+            "installments_count": 1,
+            "category_ids": [seeded.card_advance_category_id]
+        }),
+    )
+    .await;
+    assert_eq!(adv_status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(adv_body["error_key"], "noncredit_card_advance");
+
+    let (ok_status, prepaid_body) = post_json(
+        &app,
+        "/api/v1/card_transactions",
+        &seeded.token,
+        serde_json::json!({
+            "user_card_id": seeded.prepaid_card_id,
+            "description": "Lunch",
+            "date": "2026-11-10",
+            "price": -350,
+            "installments_count": 1,
+            "paid": true
+        }),
+    )
+    .await;
+    assert_eq!(ok_status, StatusCode::CREATED);
+    let prepaid_tx_id = prepaid_body["transaction"]["id"].as_i64().unwrap();
+    assert!(prepaid_body["installments"][0]["cash_transaction_id"].is_null());
+
+    let (cross_status, cross_body) = patch_json(
+        &app,
+        &format!("/api/v1/card_transactions/{prepaid_tx_id}"),
+        &seeded.token,
+        Some(serde_json::json!({ "user_card_id": seeded.credit_card_id })),
+    )
+    .await;
+    assert_eq!(cross_status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(cross_body["error_key"], "cross_kind_card_change");
+
+    assert_eq!(
+        delete_status(
+            &app,
+            &format!("/api/v1/card_transactions/{prepaid_tx_id}"),
+            &seeded.token
+        )
+        .await,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    assert_eq!(
+        delete_status(
+            &app,
+            &format!("/api/v1/card_transactions/{prepaid_tx_id}?historical_correction_confirmation=true"),
+            &seeded.token
+        )
+        .await,
+        StatusCode::NO_CONTENT
+    );
+
+    cleanup(&pool, seeded.user_id).await;
+}
