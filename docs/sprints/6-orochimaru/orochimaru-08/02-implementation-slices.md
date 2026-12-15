@@ -2,13 +2,13 @@
 
 ## Status
 
-In progress — **Slice 2** complete; **Slice 3** next.
+In progress — **Slice 3** complete; **Slice 4** next.
 
 | Slice | Name | Status |
 | --- | --- | --- |
 | Slice 1 | Kamal `/up` Health Route & Golden-Fixture Parity Suite (`parity_suite.rs`) | Done |
 | Slice 2 | Single-Binary HMG Container (`Dockerfile.homolog`, `bin/homolog-entrypoint`, `deploy.homolog.yml`) | Done |
-| Slice 3 | Rust CI Workflow (`.github/workflows/rust_ci.yml`), `justfile` & Hybrid Dev Tooling | Pending |
+| Slice 3 | Rust CI Workflow (`.github/workflows/rust_ci.yml`), `justfile` & Hybrid Dev Tooling | Done |
 | Slice 4 | Cutover Runbook, `SPRINT_6.md` Final Sign-Off & Full Verification | Pending |
 
 ---

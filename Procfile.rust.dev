@@ -1,0 +1,3 @@
+api: cargo run -p finance-web
+worker: cargo run -p finance-jobs
+web: npm --prefix web run dev
