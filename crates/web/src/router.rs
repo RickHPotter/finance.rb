@@ -322,6 +322,7 @@ fn build_router_with_spa_mode(
     let cors = build_cors_layer(state.config.env);
 
     let api_router = Router::new()
+        .route("/up", get(health::readiness))
         .nest("/api/v1", api_routes())
         .with_state(state);
 
