@@ -12,9 +12,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
+import { BudgetsPage } from "@/routes/BudgetsPage";
+import { CardTransactionsPage } from "@/routes/CardTransactionsPage";
+import { CardsAccountsPage } from "@/routes/CardsAccountsPage";
+import { CashTransactionsPage } from "@/routes/CashTransactionsPage";
 import { ConversationsPage } from "@/routes/ConversationsPage";
 import { FriendsPage } from "@/routes/FriendsPage";
 import { LoginPage } from "@/routes/LoginPage";
+import { MonthlyAnalysisPage } from "@/routes/MonthlyAnalysisPage";
 import { SettingsPage } from "@/routes/SettingsPage";
 import { StatusPage } from "@/routes/StatusPage";
 
@@ -46,6 +51,21 @@ function ShellLayout() {
               </Link>
               {isAuthenticated && (
                 <>
+                  <Link to="/cash" className="hover:text-foreground">
+                    {t.navCash}
+                  </Link>
+                  <Link to="/card-transactions" className="hover:text-foreground">
+                    {t.navCardTx}
+                  </Link>
+                  <Link to="/cards" className="hover:text-foreground">
+                    {t.navCards}
+                  </Link>
+                  <Link to="/budgets" className="hover:text-foreground">
+                    {t.navBudgets}
+                  </Link>
+                  <Link to="/analysis" className="hover:text-foreground">
+                    {t.navAnalysis}
+                  </Link>
                   <Link to="/conversations" className="hover:text-foreground">
                     {t.navInbox}
                   </Link>
@@ -121,6 +141,46 @@ function ConversationsRouteComponent() {
   return isAuthenticated ? <ConversationsPage /> : <LoginRouteComponent />;
 }
 
+function CashRouteComponent() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return null;
+  }
+  return isAuthenticated ? <CashTransactionsPage /> : <LoginRouteComponent />;
+}
+
+function CardTransactionsRouteComponent() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return null;
+  }
+  return isAuthenticated ? <CardTransactionsPage /> : <LoginRouteComponent />;
+}
+
+function CardsRouteComponent() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return null;
+  }
+  return isAuthenticated ? <CardsAccountsPage /> : <LoginRouteComponent />;
+}
+
+function BudgetsRouteComponent() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return null;
+  }
+  return isAuthenticated ? <BudgetsPage /> : <LoginRouteComponent />;
+}
+
+function AnalysisRouteComponent() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return null;
+  }
+  return isAuthenticated ? <MonthlyAnalysisPage /> : <LoginRouteComponent />;
+}
+
 const rootRoute = createRootRoute({
   component: ShellLayout,
 });
@@ -155,12 +215,47 @@ const conversationsRoute = createRoute({
   component: ConversationsRouteComponent,
 });
 
+const cashRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/cash",
+  component: CashRouteComponent,
+});
+
+const cardTransactionsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/card-transactions",
+  component: CardTransactionsRouteComponent,
+});
+
+const cardsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/cards",
+  component: CardsRouteComponent,
+});
+
+const budgetsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/budgets",
+  component: BudgetsRouteComponent,
+});
+
+const analysisRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/analysis",
+  component: AnalysisRouteComponent,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
   settingsRoute,
   friendsRoute,
   conversationsRoute,
+  cashRoute,
+  cardTransactionsRoute,
+  cardsRoute,
+  budgetsRoute,
+  analysisRoute,
 ]);
 
 const router = createRouter({ routeTree });

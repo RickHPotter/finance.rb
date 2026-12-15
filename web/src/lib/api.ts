@@ -1,26 +1,54 @@
 import type { ApiErrorBody } from "@/types/generated/ApiErrorBody";
 import type { AuthTokensResponse } from "@/types/generated/AuthTokensResponse";
+import type { BankDto } from "@/types/generated/BankDto";
+import type { BudgetDto } from "@/types/generated/BudgetDto";
+import type { BudgetListResponse } from "@/types/generated/BudgetListResponse";
+import type { CardDto } from "@/types/generated/CardDto";
+import type { CardTransactionDetailResponse } from "@/types/generated/CardTransactionDetailResponse";
+import type { CardTransactionListResponse } from "@/types/generated/CardTransactionListResponse";
+import type { CashTransactionDetailResponse } from "@/types/generated/CashTransactionDetailResponse";
+import type { CashTransactionListResponse } from "@/types/generated/CashTransactionListResponse";
+import type { CategoryDto } from "@/types/generated/CategoryDto";
+import type { CategoryListResponse } from "@/types/generated/CategoryListResponse";
 import type { ContextDto } from "@/types/generated/ContextDto";
 import type { ContextListResponse } from "@/types/generated/ContextListResponse";
 import type { ConversationDetailResponse } from "@/types/generated/ConversationDetailResponse";
 import type { ConversationListResponse } from "@/types/generated/ConversationListResponse";
 import type { ConversationSummaryDto } from "@/types/generated/ConversationSummaryDto";
+import type { CreateBudgetRequest } from "@/types/generated/CreateBudgetRequest";
+import type { CreateCardTransactionRequest } from "@/types/generated/CreateCardTransactionRequest";
+import type { CreateCashTransactionRequest } from "@/types/generated/CreateCashTransactionRequest";
+import type { CreateCategoryRequest } from "@/types/generated/CreateCategoryRequest";
 import type { CreateContextRequest } from "@/types/generated/CreateContextRequest";
+import type { CreateEntityRequest } from "@/types/generated/CreateEntityRequest";
 import type { CreateFriendshipRequest } from "@/types/generated/CreateFriendshipRequest";
+import type { CreateUserBankAccountRequest } from "@/types/generated/CreateUserBankAccountRequest";
+import type { CreateUserCardRequest } from "@/types/generated/CreateUserCardRequest";
+import type { EntityDto } from "@/types/generated/EntityDto";
+import type { EntityListResponse } from "@/types/generated/EntityListResponse";
 import type { FriendshipDto } from "@/types/generated/FriendshipDto";
 import type { FriendshipListResponse } from "@/types/generated/FriendshipListResponse";
 import type { HealthResponse } from "@/types/generated/HealthResponse";
 import type { LoginRequest } from "@/types/generated/LoginRequest";
 import type { MeResponse } from "@/types/generated/MeResponse";
+import type { MergeReferencesRequest } from "@/types/generated/MergeReferencesRequest";
+import type { MergeReferencesResponse } from "@/types/generated/MergeReferencesResponse";
 import type { MessageDto } from "@/types/generated/MessageDto";
+import type { MonthlyAnalysisResponse } from "@/types/generated/MonthlyAnalysisResponse";
 import type { ProfileBundleResponse } from "@/types/generated/ProfileBundleResponse";
 import type { ReadinessResponse } from "@/types/generated/ReadinessResponse";
+import type { ReferenceDto } from "@/types/generated/ReferenceDto";
 import type { RefreshRequest } from "@/types/generated/RefreshRequest";
 import type { ResolveConversationRequest } from "@/types/generated/ResolveConversationRequest";
 import type { SendMessageRequest } from "@/types/generated/SendMessageRequest";
 import type { SwitchContextResponse } from "@/types/generated/SwitchContextResponse";
+import type { UpdateBudgetRequest } from "@/types/generated/UpdateBudgetRequest";
+import type { UpdateCardTransactionRequest } from "@/types/generated/UpdateCardTransactionRequest";
+import type { UpdateCashTransactionRequest } from "@/types/generated/UpdateCashTransactionRequest";
 import type { UpdateFriendshipRequest } from "@/types/generated/UpdateFriendshipRequest";
 import type { UpdateProfileRequest } from "@/types/generated/UpdateProfileRequest";
+import type { UserBankAccountDto } from "@/types/generated/UserBankAccountDto";
+import type { UserCardDto } from "@/types/generated/UserCardDto";
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -275,4 +303,228 @@ export function setConversationFlagApi(
   return apiFetch<ConversationSummaryDto>(`/api/v1/conversations/${publicId}/${action}`, {
     method: "PATCH",
   });
+}
+
+export function listBanks(): Promise<BankDto[]> {
+  return apiFetch<BankDto[]>("/api/v1/banks");
+}
+
+export function listCards(): Promise<CardDto[]> {
+  return apiFetch<CardDto[]>("/api/v1/cards");
+}
+
+export function listUserBankAccounts(): Promise<UserBankAccountDto[]> {
+  return apiFetch<UserBankAccountDto[]>("/api/v1/user_bank_accounts");
+}
+
+export function createUserBankAccountApi(
+  payload: CreateUserBankAccountRequest,
+): Promise<UserBankAccountDto> {
+  return apiFetch<UserBankAccountDto>("/api/v1/user_bank_accounts", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function setUserBankAccountActiveApi(
+  id: number,
+  active: boolean,
+): Promise<UserBankAccountDto> {
+  return apiFetch<UserBankAccountDto>(`/api/v1/user_bank_accounts/${id}/active`, {
+    method: "PATCH",
+    body: JSON.stringify({ active }),
+  });
+}
+
+export function listUserCards(): Promise<UserCardDto[]> {
+  return apiFetch<UserCardDto[]>("/api/v1/user_cards");
+}
+
+export function createUserCardApi(payload: CreateUserCardRequest): Promise<UserCardDto> {
+  return apiFetch<UserCardDto>("/api/v1/user_cards", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listCardReferences(cardId: number): Promise<ReferenceDto[]> {
+  return apiFetch<ReferenceDto[]>(`/api/v1/user_cards/${cardId}/references`);
+}
+
+export function mergeCardReferencesApi(
+  cardId: number,
+  payload: MergeReferencesRequest,
+): Promise<MergeReferencesResponse> {
+  return apiFetch<MergeReferencesResponse>(`/api/v1/user_cards/${cardId}/references/merge`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+function buildQuery(params: Record<string, string | number | boolean | undefined>): string {
+  const qs = new URLSearchParams();
+  for (const [key, val] of Object.entries(params)) {
+    if (val !== undefined && val !== "") {
+      qs.set(key, String(val));
+    }
+  }
+  const encoded = qs.toString();
+  return encoded ? `?${encoded}` : "";
+}
+
+export function listCashTransactions(filters: {
+  year?: number;
+  month?: number;
+  paid?: boolean;
+  search?: string;
+} = {}): Promise<CashTransactionListResponse> {
+  return apiFetch<CashTransactionListResponse>(`/api/v1/cash_transactions${buildQuery(filters)}`);
+}
+
+export function fetchCashTransaction(id: number): Promise<CashTransactionDetailResponse> {
+  return apiFetch<CashTransactionDetailResponse>(`/api/v1/cash_transactions/${id}`);
+}
+
+export function createCashTransactionApi(
+  payload: CreateCashTransactionRequest,
+): Promise<CashTransactionDetailResponse> {
+  return apiFetch<CashTransactionDetailResponse>("/api/v1/cash_transactions", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateCashTransactionApi(
+  id: number,
+  payload: UpdateCashTransactionRequest,
+): Promise<CashTransactionDetailResponse> {
+  return apiFetch<CashTransactionDetailResponse>(`/api/v1/cash_transactions/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function toggleCashInstallmentPaidApi(
+  txId: number,
+  instId: number,
+): Promise<CashTransactionDetailResponse> {
+  return apiFetch<CashTransactionDetailResponse>(
+    `/api/v1/cash_transactions/${txId}/installments/${instId}/toggle_paid`,
+    { method: "PATCH" },
+  );
+}
+
+export function deleteCashTransactionApi(
+  id: number,
+  confirmHistory = false,
+): Promise<void> {
+  return apiFetch<void>(
+    `/api/v1/cash_transactions/${id}${confirmHistory ? "?historical_correction_confirmation=true" : ""}`,
+    { method: "DELETE" },
+  );
+}
+
+export function listCardTransactions(filters: {
+  user_card_id?: number;
+  year?: number;
+  month?: number;
+  paid?: boolean;
+  search?: string;
+} = {}): Promise<CardTransactionListResponse> {
+  return apiFetch<CardTransactionListResponse>(`/api/v1/card_transactions${buildQuery(filters)}`);
+}
+
+export function fetchCardTransaction(id: number): Promise<CardTransactionDetailResponse> {
+  return apiFetch<CardTransactionDetailResponse>(`/api/v1/card_transactions/${id}`);
+}
+
+export function createCardTransactionApi(
+  payload: CreateCardTransactionRequest,
+): Promise<CardTransactionDetailResponse> {
+  return apiFetch<CardTransactionDetailResponse>("/api/v1/card_transactions", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateCardTransactionApi(
+  id: number,
+  payload: UpdateCardTransactionRequest,
+): Promise<CardTransactionDetailResponse> {
+  return apiFetch<CardTransactionDetailResponse>(`/api/v1/card_transactions/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function toggleCardInstallmentPaidApi(
+  txId: number,
+  instId: number,
+): Promise<CardTransactionDetailResponse> {
+  return apiFetch<CardTransactionDetailResponse>(
+    `/api/v1/card_transactions/${txId}/installments/${instId}/toggle_paid`,
+    { method: "PATCH" },
+  );
+}
+
+export function deleteCardTransactionApi(
+  id: number,
+  confirmHistory = false,
+): Promise<void> {
+  return apiFetch<void>(
+    `/api/v1/card_transactions/${id}${confirmHistory ? "?historical_correction_confirmation=true" : ""}`,
+    { method: "DELETE" },
+  );
+}
+
+export function listCategories(): Promise<CategoryListResponse> {
+  return apiFetch<CategoryListResponse>("/api/v1/categories");
+}
+
+export function createCategoryApi(payload: CreateCategoryRequest): Promise<CategoryDto> {
+  return apiFetch<CategoryDto>("/api/v1/categories", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listEntities(): Promise<EntityListResponse> {
+  return apiFetch<EntityListResponse>("/api/v1/entities");
+}
+
+export function createEntityApi(payload: CreateEntityRequest): Promise<EntityDto> {
+  return apiFetch<EntityDto>("/api/v1/entities", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listBudgets(filters: { year?: number; month?: number } = {}): Promise<BudgetListResponse> {
+  return apiFetch<BudgetListResponse>(`/api/v1/budgets${buildQuery(filters)}`);
+}
+
+export function createBudgetsApi(payload: CreateBudgetRequest): Promise<BudgetListResponse> {
+  return apiFetch<BudgetListResponse>("/api/v1/budgets", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateBudgetApi(id: number, payload: UpdateBudgetRequest): Promise<BudgetDto> {
+  return apiFetch<BudgetDto>(`/api/v1/budgets/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteBudgetApi(id: number): Promise<void> {
+  return apiFetch<void>(`/api/v1/budgets/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export function fetchMonthlyAnalysis(month: string): Promise<MonthlyAnalysisResponse> {
+  return apiFetch<MonthlyAnalysisResponse>(
+    `/api/v1/monthly_analysis?month=${encodeURIComponent(month)}`,
+  );
 }
