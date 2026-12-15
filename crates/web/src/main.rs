@@ -1,5 +1,5 @@
 use finance_db::{AppConfig, PoolSettings, connect_pool, verify_schema_contract};
-use finance_web::{AppState, build_router_with_spa};
+use finance_web::{AppState, build_router_with_spa, has_embedded_spa};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use tokio::net::TcpListener;
@@ -19,7 +19,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let spa_dist_dir = resolve_spa_dist_dir();
     if let Some(ref dir) = spa_dist_dir {
-        tracing::info!(path = %dir.display(), "serving built React SPA assets");
+        tracing::info!(path = %dir.display(), "serving React SPA from filesystem directory");
+    } else if has_embedded_spa() {
+        tracing::info!("serving embedded single-binary React SPA assets");
     }
 
     let addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;

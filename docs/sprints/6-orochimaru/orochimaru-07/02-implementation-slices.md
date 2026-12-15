@@ -2,13 +2,13 @@
 
 ## Status
 
-In progress — **Slice 2** complete; **Slice 3** next.
+In progress — **Slice 3** complete; **Slice 4** next.
 
 | Slice | Name | Status |
 | --- | --- | --- |
 | Slice 1 | Rust Background Job Worker (`crates/jobs` + `FOR UPDATE SKIP LOCKED` Runners) | Done |
 | Slice 2 | Web Push Subscriptions (`public.subscriptions`), Async OCR Enqueue & Due Reminders API | Done |
-| Slice 3 | Single-Binary Embedded SPA (`rust-embed`) & Typed Contract Manifest (`/api/v1/contract`) | Pending |
+| Slice 3 | Single-Binary Embedded SPA (`rust-embed`) & Typed Contract Manifest (`/api/v1/contract`) | Done |
 | Slice 4 | Stacked React Toast Notification Shell, Async OCR/Push UI & Vitest Specs | Pending |
 
 ---

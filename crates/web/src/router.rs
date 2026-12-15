@@ -14,10 +14,11 @@ use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
 use crate::routes::{
     attachments, audits, auth, budgets, card_transactions, cards_and_banks, cash_transactions,
-    categories, contexts, conversations, exchanges, fiscal_drafts, fiscal_imports, friendships,
-    health, line_items, monthly_analysis, piggy_banks, profile, references, reminders,
+    categories, contexts, contract, conversations, exchanges, fiscal_drafts, fiscal_imports,
+    friendships, health, line_items, monthly_analysis, piggy_banks, profile, references, reminders,
     subscriptions,
 };
+use crate::spa::serve_embedded_spa;
 use crate::state::AppState;
 
 const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
@@ -34,6 +35,7 @@ fn auth_and_social_routes() -> Router<AppState> {
     Router::new()
         .route("/health", get(health::liveness))
         .route("/health/ready", get(health::readiness))
+        .route("/contract", get(contract::show))
         .route("/auth/login", post(auth::login))
         .route("/auth/refresh", post(auth::refresh))
         .route("/auth/me", get(auth::me))
@@ -301,10 +303,22 @@ fn fiscal_and_reminder_routes() -> Router<AppState> {
 }
 
 pub fn build_router(state: AppState) -> Router {
-    build_router_with_spa(state, None)
+    build_router_with_spa_mode(state, None, false)
 }
 
 pub fn build_router_with_spa(state: AppState, spa_dist_dir: Option<PathBuf>) -> Router {
+    build_router_with_spa_mode(state, spa_dist_dir, true)
+}
+
+pub fn build_router_with_embedded_spa(state: AppState) -> Router {
+    build_router_with_spa_mode(state, None, true)
+}
+
+fn build_router_with_spa_mode(
+    state: AppState,
+    spa_dist_dir: Option<PathBuf>,
+    enable_embedded_fallback: bool,
+) -> Router {
     let cors = build_cors_layer(state.config.env);
 
     let api_router = Router::new()
@@ -317,6 +331,7 @@ pub fn build_router_with_spa(state: AppState, spa_dist_dir: Option<PathBuf>) -> 
             let serve_spa = ServeDir::new(&dir).fallback(ServeFile::new(index));
             api_router.fallback_service(serve_spa)
         }
+        _ if enable_embedded_fallback => api_router.fallback(serve_embedded_spa),
         _ => api_router.fallback(not_found_fallback),
     };
 

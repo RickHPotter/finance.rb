@@ -7,6 +7,7 @@ pub mod cards_and_banks;
 pub mod cash_transactions;
 pub mod categories;
 pub mod contexts;
+pub mod contract;
 pub mod conversations;
 pub mod exchanges;
 pub mod fiscal_drafts;

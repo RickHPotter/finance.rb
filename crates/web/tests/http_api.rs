@@ -6,7 +6,8 @@ use axum::routing::get;
 use chrono::Duration;
 use finance_db::{AppConfig, PoolSettings, connect_pool};
 use finance_web::{
-    AppState, BearerAuth, TokenKind, api_routes, build_router, build_router_with_spa, issue_token,
+    AppState, BearerAuth, TokenKind, api_routes, build_router, build_router_with_embedded_spa,
+    build_router_with_spa, issue_token,
 };
 use http_body_util::BodyExt;
 use sqlx::postgres::PgPoolOptions;
@@ -254,4 +255,63 @@ async fn spa_fallback_serves_index_while_api_unknown_routes_stay_json_404() {
     assert_eq!(json_body(api_404).await["error_key"], "route_not_found");
 
     let _ = std::fs::remove_dir_all(&temp_dir);
+}
+
+#[tokio::test]
+async fn embedded_spa_and_contract_manifest_serve_cleanly() {
+    let config = test_config();
+    let lazy_pool = PgPoolOptions::new().connect_lazy(&config.database_url).unwrap();
+    let app = build_router_with_embedded_spa(AppState::new(config, lazy_pool));
+
+    let contract_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/contract")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(contract_resp.status(), StatusCode::OK);
+    let contract = json_body(contract_resp).await;
+    assert_eq!(contract["service"], "finance-web");
+    assert_eq!(contract["supported_fiscal_models"], serde_json::json!(["55", "65"]));
+    assert_eq!(contract["supported_locales"], serde_json::json!(["en", "pt-BR"]));
+    assert_eq!(contract["features"]["embedded_spa"], true);
+    assert_eq!(contract["features"]["background_worker"], true);
+
+    let root_resp = app
+        .clone()
+        .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(root_resp.status(), StatusCode::OK);
+    let html = String::from_utf8(root_resp.into_body().collect().await.unwrap().to_bytes().to_vec())
+        .unwrap();
+    assert!(html.contains("<div id=\"root\"></div>"));
+
+    let manifest_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/manifest.webmanifest")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(manifest_resp.status(), StatusCode::OK);
+
+    let api_404 = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/unknown-endpoint")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(api_404.status(), StatusCode::NOT_FOUND);
+    assert_eq!(json_body(api_404).await["error_key"], "route_not_found");
 }
