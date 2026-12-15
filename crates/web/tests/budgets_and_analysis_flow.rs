@@ -396,5 +396,12 @@ async fn budget_matching_uniqueness_and_monthly_analysis_work_end_to_end() {
     assert_eq!(ma_body["outcome"]["total"], 20_000);
     assert_eq!(ma_body["net"], 480_000);
 
+    let (bal_status, bal_body) =
+        get_json(&app, "/api/v1/balances/overview", &seeded.token).await;
+    assert_eq!(bal_status, StatusCode::OK);
+    let points = bal_body["points"].as_array().expect("balance points");
+    assert_ne!(points.len(), 0);
+    assert_eq!(points[0]["raw_month_year"], 202_702);
+
     cleanup(&pool, seeded.user_id).await;
 }

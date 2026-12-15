@@ -1,6 +1,7 @@
 pub mod attachments;
 pub mod audits;
 pub mod auth;
+pub mod balances;
 pub mod budgets;
 pub mod card_transactions;
 pub mod cards_and_banks;

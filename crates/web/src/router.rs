@@ -13,7 +13,7 @@ use tower_http::trace::TraceLayer;
 use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
 use crate::routes::{
-    attachments, audits, auth, budgets, card_transactions, cards_and_banks, cash_transactions,
+    attachments, audits, auth, balances, budgets, card_transactions, cards_and_banks, cash_transactions,
     categories, contexts, contract, conversations, exchanges, fiscal_drafts, fiscal_imports,
     friendships, health, line_items, monthly_analysis, piggy_banks, profile, references, reminders,
     subscriptions,
@@ -181,6 +181,7 @@ fn ledger_routes() -> Router<AppState> {
                 .delete(budgets::destroy),
         )
         .route("/monthly_analysis", get(monthly_analysis::show))
+        .route("/balances/overview", get(balances::overview))
 }
 
 fn audit_exchange_and_piggy_routes() -> Router<AppState> {

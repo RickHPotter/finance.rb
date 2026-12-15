@@ -19,6 +19,10 @@ pub use repos::audits::{
     RecordAuditVersionInput, begin_audit_operation_tx, find_audit_operation_with_versions,
     list_audit_operations, list_audit_versions_for_item, record_audit_version_tx,
 };
+pub use repos::balances::{
+    BalanceOverview, BalanceTimelineInput, BalanceTimelinePoint, build_balance_timeline,
+    compute_balance_overview,
+};
 pub use repos::budgets::{
     BudgetError, BudgetRecord, BudgetWithAllocations, CategoryRecord, CreateBudgetInput,
     EntityRecord, UpdateBudgetInput, create_budgets, create_category_for_user,
