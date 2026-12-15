@@ -5,11 +5,15 @@ use axum::http::header::CONTENT_TYPE;
 use finance_db::{FiscalLinkError, create_fiscal_document_link, find_duplicate_fiscal_links};
 use finance_domain::ErrorCode;
 use finance_fiscal::{
-    AccessKey, FiscalDetails, FiscalDraft, FiscalDraftItem, MAX_XML_BYTES, ParsedSource,
-    SourceKeyError, XmlParseError, issue_identity_token, parse_fiscal_source, parse_fiscal_xml,
+    AccessKey, FiscalDetails, FiscalDraft, FiscalDraftItem, MAX_XML_BYTES, OcrEngine,
+    OcrExtractError, OcrFieldConfidences, ParsedSource, PreprocessError, SourceKeyError,
+    SystemTesseractEngine, XmlParseError, extract_pdf_source_text, issue_identity_token,
+    parse_fiscal_source, parse_fiscal_xml, parse_ocr_receipt, preprocess_ocr_file,
 };
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 use ts_rs::TS;
+use uuid::Uuid;
 
 use crate::context::ActiveContext;
 use crate::error::ApiError;
@@ -48,12 +52,24 @@ pub struct FiscalDraftDto {
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
+pub struct OcrReviewDto {
+    pub field_confidences: OcrFieldConfidences,
+    pub source_engine: String,
+    #[ts(type = "number")]
+    pub processing_ms: u64,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
 pub struct FiscalParseResponse {
     pub draft: Option<FiscalDraftDto>,
     pub normalized_source: Option<String>,
     pub resolved_access_key: Option<String>,
     pub duplicate_transaction: bool,
     pub lookup_required: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ocr_review: Option<OcrReviewDto>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -81,6 +97,24 @@ fn map_xml_err(err: &XmlParseError) -> ApiError {
 }
 
 fn map_source_err(err: &SourceKeyError) -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        ErrorCode::Validation,
+        err.error_key(),
+    )
+    .with_detail(err.to_string())
+}
+
+fn map_preprocess_err(err: &PreprocessError) -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        ErrorCode::Validation,
+        err.error_key(),
+    )
+    .with_detail(err.to_string())
+}
+
+fn map_ocr_err(err: &OcrExtractError) -> ApiError {
     ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
         ErrorCode::Validation,
@@ -117,10 +151,22 @@ fn dto_from_draft(draft: FiscalDraft, identity_token: String) -> FiscalDraftDto 
     }
 }
 
-async fn extract_parse_input(
-    state: &AppState,
-    req: Request,
-) -> Result<(Option<String>, Option<String>), ApiError> {
+enum ParseInput {
+    Xml(String),
+    Source(String),
+    BinaryFile { filename: String, bytes: Vec<u8> },
+}
+
+fn bad_multipart(err: impl std::fmt::Display) -> ApiError {
+    ApiError::new(
+        StatusCode::BAD_REQUEST,
+        ErrorCode::Validation,
+        "invalid_multipart_payload",
+    )
+    .with_detail(err.to_string())
+}
+
+async fn extract_parse_input(state: &AppState, req: Request) -> Result<ParseInput, ApiError> {
     let is_multipart = req
         .headers()
         .get(CONTENT_TYPE)
@@ -128,56 +174,41 @@ async fn extract_parse_input(
         .is_some_and(|ct| ct.to_ascii_lowercase().starts_with("multipart/form-data"));
 
     if is_multipart {
-        let mut multipart = Multipart::from_request(req, state).await.map_err(|err| {
-            ApiError::new(
-                StatusCode::BAD_REQUEST,
-                ErrorCode::Validation,
-                "invalid_multipart_payload",
-            )
-            .with_detail(err.to_string())
-        })?;
-        let mut xml: Option<String> = None;
+        let mut multipart = Multipart::from_request(req, state)
+            .await
+            .map_err(bad_multipart)?;
+        let mut file_entry: Option<(String, Vec<u8>)> = None;
         let mut source: Option<String> = None;
-        while let Some(field) = multipart.next_field().await.map_err(|err| {
-            ApiError::new(
-                StatusCode::BAD_REQUEST,
-                ErrorCode::Validation,
-                "invalid_multipart_payload",
-            )
-            .with_detail(err.to_string())
-        })? {
+
+        while let Some(field) = multipart.next_field().await.map_err(bad_multipart)? {
             match field.name().unwrap_or_default() {
                 "file" => {
-                    let bytes = field.bytes().await.map_err(|err| {
-                        ApiError::new(
-                            StatusCode::BAD_REQUEST,
-                            ErrorCode::Validation,
-                            "invalid_multipart_payload",
-                        )
-                        .with_detail(err.to_string())
-                    })?;
+                    let filename = field.file_name().unwrap_or("upload.xml").to_owned();
+                    let bytes = field.bytes().await.map_err(bad_multipart)?;
                     if bytes.len() > MAX_XML_BYTES {
                         return Err(map_xml_err(&XmlParseError::EmptyOrTooLarge));
                     }
-                    let txt = String::from_utf8(bytes.to_vec())
-                        .map_err(|_| map_xml_err(&XmlParseError::Unreadable))?;
-                    xml = Some(txt);
+                    file_entry = Some((filename, bytes.to_vec()));
                 }
-                "source" => {
-                    let txt = field.text().await.map_err(|err| {
-                        ApiError::new(
-                            StatusCode::BAD_REQUEST,
-                            ErrorCode::Validation,
-                            "invalid_multipart_payload",
-                        )
-                        .with_detail(err.to_string())
-                    })?;
-                    source = Some(txt);
-                }
+                "source" => source = Some(field.text().await.map_err(bad_multipart)?),
                 _ => {}
             }
         }
-        return Ok((xml, source));
+
+        if let Some((filename, bytes)) = file_entry {
+            let ext = Path::new(&filename)
+                .extension()
+                .and_then(|e| e.to_str())
+                .map_or_default(str::to_ascii_lowercase);
+            if ext == "xml" || ext.is_empty() {
+                let txt = String::from_utf8(bytes)
+                    .map_err(|_| map_xml_err(&XmlParseError::Unreadable))?;
+                return Ok(ParseInput::Xml(txt));
+            }
+            return Ok(ParseInput::BinaryFile { filename, bytes });
+        }
+
+        return Ok(ParseInput::Source(source.unwrap_or_default()));
     }
 
     let Json(payload) = Json::<ParseFiscalImportRequest>::from_request(req, state)
@@ -190,46 +221,20 @@ async fn extract_parse_input(
             )
             .with_detail(err.to_string())
         })?;
-    Ok((payload.xml, payload.source))
+    if let Some(xml) = payload.xml {
+        return Ok(ParseInput::Xml(xml));
+    }
+    Ok(ParseInput::Source(payload.source.unwrap_or_default()))
 }
 
-pub async fn parse(
-    ActiveContext { user_id, context }: ActiveContext,
-    State(state): State<AppState>,
-    req: Request,
+async fn handle_source_parse(
+    state: &AppState,
+    user_id: i64,
+    context_id: i64,
+    raw_source: &str,
 ) -> Result<(StatusCode, Json<FiscalParseResponse>), ApiError> {
-    let context_id = context.id;
-    let (xml_opt, source_opt) = extract_parse_input(&state, req).await?;
-
-    if let Some(xml) = xml_opt {
-        let draft = parse_fiscal_xml(&xml).map_err(|err| map_xml_err(&err))?;
-        let access_key = draft.access_key.clone().unwrap_or_default();
-        let identity_token =
-            issue_identity_token(&state.config.jwt_secret, user_id, &access_key).map_err(|_| {
-                ApiError::new(
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    ErrorCode::Validation,
-                    "access_key_invalid",
-                )
-            })?;
-        let duplicates = find_duplicate_fiscal_links(&state.db, user_id, context_id, &access_key)
-            .await
-            .map_err(map_link_err)?;
-
-        return Ok((
-            StatusCode::OK,
-            Json(FiscalParseResponse {
-                draft: Some(dto_from_draft(draft, identity_token)),
-                normalized_source: Some(access_key.clone()),
-                resolved_access_key: Some(access_key),
-                duplicate_transaction: !duplicates.is_empty(),
-                lookup_required: false,
-            }),
-        ));
-    }
-
-    let raw_source = source_opt.as_deref().unwrap_or("").trim();
-    if raw_source.is_empty() {
+    let trimmed = raw_source.trim();
+    if trimmed.is_empty() {
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             ErrorCode::Validation,
@@ -237,7 +242,7 @@ pub async fn parse(
         ));
     }
 
-    let parsed = parse_fiscal_source(raw_source).map_err(|err| map_source_err(&err))?;
+    let parsed = parse_fiscal_source(trimmed).map_err(|err| map_source_err(&err))?;
     let (normalized, key): (String, AccessKey) = match parsed {
         ParsedSource::AccessKey(k) => (k.as_str().to_owned(), k),
         ParsedSource::GoiasUrl { url, access_key } => (url, access_key),
@@ -251,10 +256,9 @@ pub async fn parse(
         ));
     }
 
-    let duplicates =
-        find_duplicate_fiscal_links(&state.db, user_id, context_id, key.as_str())
-            .await
-            .map_err(map_link_err)?;
+    let duplicates = find_duplicate_fiscal_links(&state.db, user_id, context_id, key.as_str())
+        .await
+        .map_err(map_link_err)?;
 
     Ok((
         StatusCode::OK,
@@ -264,8 +268,133 @@ pub async fn parse(
             resolved_access_key: Some(key.as_str().to_owned()),
             duplicate_transaction: !duplicates.is_empty(),
             lookup_required: true,
+            ocr_review: None,
         }),
     ))
+}
+
+async fn handle_binary_file_parse(
+    state: &AppState,
+    user_id: i64,
+    context_id: i64,
+    filename: &str,
+    bytes: &[u8],
+) -> Result<(StatusCode, Json<FiscalParseResponse>), ApiError> {
+    let ext = Path::new(filename)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map_or_default(str::to_ascii_lowercase);
+    if !matches!(
+        ext.as_str(),
+        "jpg" | "jpeg" | "png" | "heic" | "heif" | "tiff" | "tif" | "pdf"
+    ) {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::Validation,
+            "upload_fiscal_file",
+        ));
+    }
+
+    let work_dir = std::env::temp_dir().join(format!("finance_ocr_{}", Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&work_dir)
+        .map_err(|_| map_preprocess_err(&PreprocessError::UnreadableImage))?;
+    let upload_path = work_dir.join(format!("source.{ext}"));
+    if std::fs::write(&upload_path, bytes).is_err() {
+        let _ = std::fs::remove_dir_all(&work_dir);
+        return Err(map_preprocess_err(&PreprocessError::UnreadableImage));
+    }
+
+    if ext == "pdf"
+        && let Ok(Some(pdf_source)) = extract_pdf_source_text(&upload_path)
+    {
+        let _ = std::fs::remove_dir_all(&work_dir);
+        return handle_source_parse(state, user_id, context_id, &pdf_source).await;
+    }
+
+    let pre_res = preprocess_ocr_file(&upload_path, &work_dir);
+    let ocr_res = pre_res.map_err(|err| map_preprocess_err(&err)).and_then(|pages| {
+        SystemTesseractEngine
+            .extract(&pages)
+            .map_err(|err| map_ocr_err(&err))
+    });
+    let _ = std::fs::remove_dir_all(&work_dir);
+    let ocr_output = ocr_res?;
+
+    let receipt = parse_ocr_receipt(&ocr_output);
+    let draft = receipt.to_fiscal_draft();
+    let (identity_token, duplicate_transaction) = match receipt.access_key.as_deref() {
+        Some(key) => {
+            let tok = issue_identity_token(&state.config.jwt_secret, user_id, key)
+                .unwrap_or_default();
+            let dup = find_duplicate_fiscal_links(&state.db, user_id, context_id, key)
+                .await
+                .map_err(map_link_err)?;
+            (tok, !dup.is_empty())
+        }
+        None => (String::new(), false),
+    };
+
+    Ok((
+        StatusCode::OK,
+        Json(FiscalParseResponse {
+            normalized_source: receipt.access_key.clone(),
+            resolved_access_key: receipt.access_key,
+            draft: Some(dto_from_draft(draft, identity_token)),
+            duplicate_transaction,
+            lookup_required: false,
+            ocr_review: Some(OcrReviewDto {
+                field_confidences: receipt.field_confidences,
+                source_engine: receipt.source_engine,
+                processing_ms: receipt.processing_ms,
+            }),
+        }),
+    ))
+}
+
+pub async fn parse(
+    ActiveContext { user_id, context }: ActiveContext,
+    State(state): State<AppState>,
+    req: Request,
+) -> Result<(StatusCode, Json<FiscalParseResponse>), ApiError> {
+    let context_id = context.id;
+    match extract_parse_input(&state, req).await? {
+        ParseInput::Xml(xml) => {
+            let draft = parse_fiscal_xml(&xml).map_err(|err| map_xml_err(&err))?;
+            let access_key = draft.access_key.clone().unwrap_or_default();
+            let identity_token =
+                issue_identity_token(&state.config.jwt_secret, user_id, &access_key).map_err(
+                    |_| {
+                        ApiError::new(
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            ErrorCode::Validation,
+                            "access_key_invalid",
+                        )
+                    },
+                )?;
+            let duplicates =
+                find_duplicate_fiscal_links(&state.db, user_id, context_id, &access_key)
+                    .await
+                    .map_err(map_link_err)?;
+
+            Ok((
+                StatusCode::OK,
+                Json(FiscalParseResponse {
+                    draft: Some(dto_from_draft(draft, identity_token)),
+                    normalized_source: Some(access_key.clone()),
+                    resolved_access_key: Some(access_key),
+                    duplicate_transaction: !duplicates.is_empty(),
+                    lookup_required: false,
+                    ocr_review: None,
+                }),
+            ))
+        }
+        ParseInput::Source(source) => {
+            handle_source_parse(&state, user_id, context_id, &source).await
+        }
+        ParseInput::BinaryFile { filename, bytes } => {
+            handle_binary_file_parse(&state, user_id, context_id, &filename, &bytes).await
+        }
+    }
 }
 
 pub async fn link_document(

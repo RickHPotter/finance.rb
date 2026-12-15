@@ -235,3 +235,77 @@ async fn fiscal_xml_multipart_parse_identity_token_and_duplicate_link_detection(
 
     cleanup_user(&pool, seed.user_id, seed.context_id).await;
 }
+
+async fn post_multipart_file(
+    app: &axum::Router,
+    token: &str,
+    filename: &str,
+    content_type: &str,
+    file_bytes: &[u8],
+) -> (StatusCode, serde_json::Value) {
+    let boundary = "----ocrboundary998";
+    let mut body = Vec::new();
+    body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n\
+             Content-Type: {content_type}\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(file_bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/fiscal_imports/parse")
+        .header(AUTHORIZATION, format!("Bearer {token}"))
+        .header(
+            CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(body))
+        .expect("build ocr multipart req");
+    let resp = app.clone().oneshot(req).await.expect("exec");
+    let status = resp.status();
+    let json = serde_json::from_slice(&resp.into_body().collect().await.expect("body").to_bytes())
+        .unwrap_or(serde_json::Value::Null);
+    (status, json)
+}
+
+#[tokio::test]
+async fn ocr_multipart_parse_extracts_cupom_and_rejects_unreadable() {
+    let cfg = test_config();
+    let pool = connect_pool(&cfg, PoolSettings::default())
+        .await
+        .expect("connect test postgres");
+    let app = build_router(AppState::new(cfg.clone(), pool.clone()));
+    let seed = seed_user(&pool, &cfg.jwt_secret).await;
+
+    let ocr_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/fixtures/files/ocr_naruto_08");
+    let clear_bytes = std::fs::read(ocr_dir.join("clear_cupom.jpg")).expect("clear_cupom.jpg");
+    let (clear_status, clear_json) = post_multipart_file(
+        &app,
+        &seed.token,
+        "clear_cupom.jpg",
+        "image/jpeg",
+        &clear_bytes,
+    )
+    .await;
+    assert_eq!(clear_status, StatusCode::OK);
+    assert_eq!(clear_json["draft"]["source"], "ocr");
+    assert_eq!(clear_json["draft"]["total_cents"], 8529);
+    assert!(clear_json["ocr_review"]["field_confidences"].is_object());
+
+    let bad_bytes = std::fs::read(ocr_dir.join("unreadable.jpg")).expect("unreadable.jpg");
+    let (bad_status, bad_json) = post_multipart_file(
+        &app,
+        &seed.token,
+        "unreadable.jpg",
+        "image/jpeg",
+        &bad_bytes,
+    )
+    .await;
+    assert_eq!(bad_status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(bad_json["error_key"], "ocr_empty_output");
+
+    cleanup_user(&pool, seed.user_id, seed.context_id).await;
+}
