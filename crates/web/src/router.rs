@@ -11,7 +11,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
-use crate::routes::{auth, contexts, friendships, health, profile};
+use crate::routes::{auth, contexts, conversations, friendships, health, profile};
 use crate::state::AppState;
 
 const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
@@ -40,6 +40,32 @@ pub fn api_routes() -> Router<AppState> {
         .route(
             "/friendships/{public_id}",
             patch(friendships::update).delete(friendships::destroy),
+        )
+        .route(
+            "/conversations",
+            get(conversations::index).post(conversations::create),
+        )
+        .route("/conversations/{public_id}", get(conversations::show))
+        .route(
+            "/conversations/{public_id}/messages",
+            post(conversations::send_message),
+        )
+        .route(
+            "/conversations/{public_id}/archive",
+            patch(conversations::archive),
+        )
+        .route(
+            "/conversations/{public_id}/unarchive",
+            patch(conversations::unarchive),
+        )
+        .route("/conversations/{public_id}/mute", patch(conversations::mute))
+        .route(
+            "/conversations/{public_id}/unmute",
+            patch(conversations::unmute),
+        )
+        .route(
+            "/conversations/{public_id}/read",
+            patch(conversations::mark_read),
         )
         .fallback(not_found_fallback)
 }

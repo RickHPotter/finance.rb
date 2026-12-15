@@ -2,6 +2,9 @@ import type { ApiErrorBody } from "@/types/generated/ApiErrorBody";
 import type { AuthTokensResponse } from "@/types/generated/AuthTokensResponse";
 import type { ContextDto } from "@/types/generated/ContextDto";
 import type { ContextListResponse } from "@/types/generated/ContextListResponse";
+import type { ConversationDetailResponse } from "@/types/generated/ConversationDetailResponse";
+import type { ConversationListResponse } from "@/types/generated/ConversationListResponse";
+import type { ConversationSummaryDto } from "@/types/generated/ConversationSummaryDto";
 import type { CreateContextRequest } from "@/types/generated/CreateContextRequest";
 import type { CreateFriendshipRequest } from "@/types/generated/CreateFriendshipRequest";
 import type { FriendshipDto } from "@/types/generated/FriendshipDto";
@@ -9,9 +12,12 @@ import type { FriendshipListResponse } from "@/types/generated/FriendshipListRes
 import type { HealthResponse } from "@/types/generated/HealthResponse";
 import type { LoginRequest } from "@/types/generated/LoginRequest";
 import type { MeResponse } from "@/types/generated/MeResponse";
+import type { MessageDto } from "@/types/generated/MessageDto";
 import type { ProfileBundleResponse } from "@/types/generated/ProfileBundleResponse";
 import type { ReadinessResponse } from "@/types/generated/ReadinessResponse";
 import type { RefreshRequest } from "@/types/generated/RefreshRequest";
+import type { ResolveConversationRequest } from "@/types/generated/ResolveConversationRequest";
+import type { SendMessageRequest } from "@/types/generated/SendMessageRequest";
 import type { SwitchContextResponse } from "@/types/generated/SwitchContextResponse";
 import type { UpdateFriendshipRequest } from "@/types/generated/UpdateFriendshipRequest";
 import type { UpdateProfileRequest } from "@/types/generated/UpdateProfileRequest";
@@ -230,5 +236,43 @@ export function updateFriendshipApi(
 export function removeFriendshipApi(publicId: string): Promise<FriendshipDto> {
   return apiFetch<FriendshipDto>(`/api/v1/friendships/${publicId}`, {
     method: "DELETE",
+  });
+}
+
+export function listConversations(filter = "active"): Promise<ConversationListResponse> {
+  return apiFetch<ConversationListResponse>(
+    `/api/v1/conversations?filter=${encodeURIComponent(filter)}`,
+  );
+}
+
+export function resolveConversationApi(
+  payload: ResolveConversationRequest,
+): Promise<ConversationSummaryDto> {
+  return apiFetch<ConversationSummaryDto>("/api/v1/conversations", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchConversation(publicId: string): Promise<ConversationDetailResponse> {
+  return apiFetch<ConversationDetailResponse>(`/api/v1/conversations/${publicId}`);
+}
+
+export function sendMessageApi(
+  publicId: string,
+  payload: SendMessageRequest,
+): Promise<MessageDto> {
+  return apiFetch<MessageDto>(`/api/v1/conversations/${publicId}/messages`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function setConversationFlagApi(
+  publicId: string,
+  action: "archive" | "unarchive" | "mute" | "unmute" | "read",
+): Promise<ConversationSummaryDto> {
+  return apiFetch<ConversationSummaryDto>(`/api/v1/conversations/${publicId}/${action}`, {
+    method: "PATCH",
   });
 }

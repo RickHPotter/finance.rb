@@ -2,7 +2,7 @@
 
 ## Status
 
-In progress — **Slice 4** complete; **Slice 5** next.
+Complete — all 5 slices delivered and verified (`make test`, `make build-web`).
 
 | Slice | Name | Status |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ In progress — **Slice 4** complete; **Slice 5** next.
 | Slice 2 | Context CRUD, active-context switching, and `ActiveContext` isolation extractor | Done |
 | Slice 3 | User profiles, preferences, and React Auth / Context / Settings UI | Done |
 | Slice 4 | Friendships (`KAKASHI-12`): canonical pairs, state transitions, and policies | Done |
-| Slice 5 | Conversations & notifications (`KAKASHI-13`): threads, participants, and read state | Pending |
+| Slice 5 | Conversations & notifications (`KAKASHI-13`): threads, participants, and read state | Done |
 
 ---
 

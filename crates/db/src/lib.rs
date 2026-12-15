@@ -11,6 +11,12 @@ pub use repos::contexts::{
     find_owned_context, list_contexts_for_user, resolve_active_context, switch_active_context,
     unarchive_context, validate_context_name,
 };
+pub use repos::conversations::{
+    ConversationFilter, ConversationKind, ConversationMutationError, ConversationSummaryRow,
+    MessageRow, find_accessible_conversation, get_conversation_with_messages,
+    list_conversations_for_user, mark_conversation_read, resolve_conversation, send_human_message,
+    update_participant_flags, validate_message_body,
+};
 pub use repos::friendships::{
     FriendshipMutationError, FriendshipRow, FriendshipState, create_friendship,
     find_friendship_by_public_id, list_friendships_for_user, merge_auto_accept_policy,

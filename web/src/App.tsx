@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
+import { ConversationsPage } from "@/routes/ConversationsPage";
 import { FriendsPage } from "@/routes/FriendsPage";
 import { LoginPage } from "@/routes/LoginPage";
 import { SettingsPage } from "@/routes/SettingsPage";
@@ -45,6 +46,9 @@ function ShellLayout() {
               </Link>
               {isAuthenticated && (
                 <>
+                  <Link to="/conversations" className="hover:text-foreground">
+                    {t.navInbox}
+                  </Link>
                   <Link to="/friends" className="hover:text-foreground">
                     {t.navFriends}
                   </Link>
@@ -109,6 +113,14 @@ function FriendsRouteComponent() {
   return isAuthenticated ? <FriendsPage /> : <LoginRouteComponent />;
 }
 
+function ConversationsRouteComponent() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return null;
+  }
+  return isAuthenticated ? <ConversationsPage /> : <LoginRouteComponent />;
+}
+
 const rootRoute = createRootRoute({
   component: ShellLayout,
 });
@@ -137,11 +149,18 @@ const friendsRoute = createRoute({
   component: FriendsRouteComponent,
 });
 
+const conversationsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/conversations",
+  component: ConversationsRouteComponent,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
   settingsRoute,
   friendsRoute,
+  conversationsRoute,
 ]);
 
 const router = createRouter({ routeTree });
