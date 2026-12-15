@@ -565,6 +565,7 @@ dependencies = [
  "finance-db",
  "finance-domain",
  "finance-fiscal",
+ "finance-jobs",
  "http-body-util",
  "jsonwebtoken",
  "serde",

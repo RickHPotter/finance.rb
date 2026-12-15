@@ -18,4 +18,5 @@ pub mod monthly_analysis;
 pub mod piggy_banks;
 pub mod profile;
 pub mod references;
+pub mod reminders;
 pub mod subscriptions;

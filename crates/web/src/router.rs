@@ -15,7 +15,8 @@ use crate::error::ApiError;
 use crate::routes::{
     attachments, audits, auth, budgets, card_transactions, cards_and_banks, cash_transactions,
     categories, contexts, conversations, exchanges, fiscal_drafts, fiscal_imports, friendships,
-    health, line_items, monthly_analysis, piggy_banks, profile, references, subscriptions,
+    health, line_items, monthly_analysis, piggy_banks, profile, references, reminders,
+    subscriptions,
 };
 use crate::state::AppState;
 
@@ -25,6 +26,7 @@ pub fn api_routes() -> Router<AppState> {
     auth_and_social_routes()
         .merge(ledger_routes())
         .merge(audit_exchange_and_piggy_routes())
+        .merge(fiscal_and_reminder_routes())
         .fallback(not_found_fallback)
 }
 
@@ -244,6 +246,10 @@ fn audit_exchange_and_piggy_routes() -> Router<AppState> {
             "/subscriptions/{id}/attach",
             post(subscriptions::attach),
         )
+}
+
+fn fiscal_and_reminder_routes() -> Router<AppState> {
+    Router::new()
         .route(
             "/attachments",
             get(attachments::index)
@@ -279,6 +285,19 @@ fn audit_exchange_and_piggy_routes() -> Router<AppState> {
             "/fiscal_drafts/{id}/convert_card",
             post(fiscal_drafts::convert_card),
         )
+        .route(
+            "/fiscal_drafts/ocr_upload",
+            post(fiscal_drafts::ocr_upload).layer(DefaultBodyLimit::max(11 * 1024 * 1024)),
+        )
+        .route(
+            "/push_subscriptions",
+            get(reminders::push_index).post(reminders::push_upsert),
+        )
+        .route(
+            "/push_subscriptions/{id}",
+            axum::routing::delete(reminders::push_destroy),
+        )
+        .route("/reminders/due_payments", get(reminders::due_payments))
 }
 
 pub fn build_router(state: AppState) -> Router {

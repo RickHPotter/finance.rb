@@ -109,6 +109,11 @@ pub use repos::profile::{
     PreferencePatch, ProfilePatch, ProfileValidationError, compute_display_name, is_valid_landing_page,
     is_valid_locale, is_valid_timezone, update_profile_and_preference,
 };
+pub use repos::push_subscriptions::{
+    DueInstallmentItem, DuePaymentsSummary, PushSubscriptionError, PushSubscriptionRow,
+    delete_push_subscription, due_payment_items_for_user, list_push_subscriptions,
+    upsert_push_subscription,
+};
 pub use repos::reference_merges::{
     ReferenceMergeError, ReferenceMergeInput, ReferenceMergeMode, ReferenceMergeOutcome,
     UpdateReferenceInput, merge_user_card_references, update_reference_dates,

@@ -191,6 +191,12 @@ pub const REQUIRED_SCHEMA_CONTRACT: &[ColumnExpectation] = &[
     ColumnExpectation { table: "active_storage_attachments", column: "record_type", data_type: "character varying" },
     ColumnExpectation { table: "active_storage_attachments", column: "record_id", data_type: "bigint" },
     ColumnExpectation { table: "active_storage_attachments", column: "blob_id", data_type: "bigint" },
+    // web push subscriptions
+    ColumnExpectation { table: "subscriptions", column: "id", data_type: "bigint" },
+    ColumnExpectation { table: "subscriptions", column: "user_id", data_type: "bigint" },
+    ColumnExpectation { table: "subscriptions", column: "endpoint", data_type: "text" },
+    ColumnExpectation { table: "subscriptions", column: "p256dh", data_type: "text" },
+    ColumnExpectation { table: "subscriptions", column: "auth", data_type: "text" },
 ];
 
 #[must_use]

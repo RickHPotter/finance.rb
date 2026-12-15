@@ -49,6 +49,7 @@ uuid = { version = "1", features = ["serde", "v4"] }
 finance-db = { path = "crates/db" }
 finance-domain = { path = "crates/domain" }
 finance-fiscal = { path = "crates/fiscal" }
+finance-jobs = { path = "crates/jobs" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

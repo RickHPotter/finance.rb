@@ -29,5 +29,6 @@ uuid.workspace = true
 
 [dev-dependencies]
 dotenvy.workspace = true
+finance-jobs.workspace = true
 http-body-util.workspace = true
 tower.workspace = true
