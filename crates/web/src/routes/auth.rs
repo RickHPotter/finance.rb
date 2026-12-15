@@ -263,7 +263,7 @@ pub async fn me(
     }))
 }
 
-fn build_tokens_response(
+pub(crate) fn build_tokens_response(
     secret: &str,
     user: &UserRecord,
     active_context: Option<&ContextRecord>,

@@ -6,6 +6,11 @@ pub mod types;
 
 pub use config::{AppConfig, AppEnv, ConfigError};
 pub use pool::{DbError, PoolSettings, connect_pool, health_check};
+pub use repos::contexts::{
+    ContextMutationError, archive_context, create_derived_context, delete_derived_context,
+    find_owned_context, list_contexts_for_user, resolve_active_context, switch_active_context,
+    unarchive_context, validate_context_name,
+};
 pub use repos::identity::{
     ContextRecord, UserPreferenceRecord, UserProfileRecord, UserRecord,
     find_active_context_by_id, find_main_context_by_user_id, find_preference_by_user_id,

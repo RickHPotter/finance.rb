@@ -1,6 +1,6 @@
 use axum::Router;
 use axum::http::{HeaderName, Method, header};
-use axum::routing::{get, post};
+use axum::routing::{get, patch, post};
 use finance_db::AppEnv;
 use std::path::PathBuf;
 use tower_http::compression::CompressionLayer;
@@ -9,8 +9,9 @@ use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetReques
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
+use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
-use crate::routes::{auth, health};
+use crate::routes::{auth, contexts, health};
 use crate::state::AppState;
 
 const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
@@ -22,6 +23,14 @@ pub fn api_routes() -> Router<AppState> {
         .route("/auth/login", post(auth::login))
         .route("/auth/refresh", post(auth::refresh))
         .route("/auth/me", get(auth::me))
+        .route("/contexts", get(contexts::index).post(contexts::create))
+        .route(
+            "/contexts/{id}",
+            get(contexts::show).delete(contexts::destroy),
+        )
+        .route("/contexts/{id}/archive", patch(contexts::archive))
+        .route("/contexts/{id}/unarchive", patch(contexts::unarchive))
+        .route("/contexts/{id}/switch", patch(contexts::switch))
         .fallback(not_found_fallback)
 }
 
@@ -68,6 +77,7 @@ fn build_cors_layer(env: AppEnv) -> CorsLayer {
             header::CONTENT_TYPE,
             header::ACCEPT,
             REQUEST_ID_HEADER,
+            CONTEXT_ID_HEADER,
         ]);
 
     match env {
