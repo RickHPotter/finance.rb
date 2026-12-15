@@ -60,17 +60,46 @@ impl fmt::Display for SchemaViolation {
 /// Core columns and PostgreSQL `information_schema.columns.data_type` values
 /// derived from `db/structure.sql` (Sprint 5 baseline).
 pub const REQUIRED_SCHEMA_CONTRACT: &[ColumnExpectation] = &[
-    // users
+    // users, profiles & preferences
     ColumnExpectation { table: "users", column: "id", data_type: "bigint" },
     ColumnExpectation { table: "users", column: "email", data_type: "character varying" },
     ColumnExpectation { table: "users", column: "encrypted_password", data_type: "character varying" },
+    ColumnExpectation { table: "users", column: "confirmed_at", data_type: "timestamp without time zone" },
     ColumnExpectation { table: "users", column: "admin", data_type: "boolean" },
     ColumnExpectation { table: "users", column: "public_id", data_type: "character varying" },
+    ColumnExpectation { table: "user_profiles", column: "id", data_type: "bigint" },
+    ColumnExpectation { table: "user_profiles", column: "user_id", data_type: "bigint" },
+    ColumnExpectation { table: "user_profiles", column: "locale", data_type: "character varying" },
+    ColumnExpectation { table: "user_profiles", column: "timezone", data_type: "character varying" },
+    ColumnExpectation { table: "user_preferences", column: "id", data_type: "bigint" },
+    ColumnExpectation { table: "user_preferences", column: "user_id", data_type: "bigint" },
+    ColumnExpectation { table: "user_preferences", column: "active_context_id", data_type: "integer" },
+    ColumnExpectation { table: "user_preferences", column: "theme", data_type: "character varying" },
+    ColumnExpectation { table: "user_preferences", column: "landing_page", data_type: "character varying" },
     // contexts
     ColumnExpectation { table: "contexts", column: "id", data_type: "bigint" },
     ColumnExpectation { table: "contexts", column: "user_id", data_type: "bigint" },
     ColumnExpectation { table: "contexts", column: "name", data_type: "character varying" },
     ColumnExpectation { table: "contexts", column: "main", data_type: "boolean" },
+    ColumnExpectation { table: "contexts", column: "archived_at", data_type: "timestamp without time zone" },
+    // friendships & conversations
+    ColumnExpectation { table: "friendships", column: "id", data_type: "bigint" },
+    ColumnExpectation { table: "friendships", column: "user_id", data_type: "bigint" },
+    ColumnExpectation { table: "friendships", column: "friend_id", data_type: "bigint" },
+    ColumnExpectation { table: "friendships", column: "state", data_type: "character varying" },
+    ColumnExpectation { table: "friendships", column: "policies", data_type: "jsonb" },
+    ColumnExpectation { table: "conversations", column: "id", data_type: "bigint" },
+    ColumnExpectation { table: "conversations", column: "kind", data_type: "character varying" },
+    ColumnExpectation { table: "conversations", column: "public_id", data_type: "uuid" },
+    ColumnExpectation { table: "conversation_participants", column: "conversation_id", data_type: "bigint" },
+    ColumnExpectation { table: "conversation_participants", column: "user_id", data_type: "bigint" },
+    ColumnExpectation { table: "conversation_participants", column: "last_read_message_id", data_type: "bigint" },
+    ColumnExpectation { table: "messages", column: "id", data_type: "bigint" },
+    ColumnExpectation { table: "messages", column: "conversation_id", data_type: "bigint" },
+    ColumnExpectation { table: "messages", column: "kind", data_type: "character varying" },
+    ColumnExpectation { table: "messages", column: "action_state", data_type: "character varying" },
+    ColumnExpectation { table: "message_actions", column: "id", data_type: "bigint" },
+    ColumnExpectation { table: "message_actions", column: "outcome", data_type: "character varying" },
     // cash_transactions
     ColumnExpectation { table: "cash_transactions", column: "id", data_type: "bigint" },
     ColumnExpectation { table: "cash_transactions", column: "description", data_type: "character varying" },

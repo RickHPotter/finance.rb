@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 axum.workspace = true
+bcrypt.workspace = true
 chrono.workspace = true
 finance-db.workspace = true
 finance-domain.workspace = true
@@ -28,3 +29,4 @@ dotenvy.workspace = true
 http-body-util.workspace = true
 serde_json.workspace = true
 tower.workspace = true
+uuid.workspace = true

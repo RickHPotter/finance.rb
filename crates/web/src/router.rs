@@ -1,6 +1,6 @@
 use axum::Router;
 use axum::http::{HeaderName, Method, header};
-use axum::routing::get;
+use axum::routing::{get, post};
 use finance_db::AppEnv;
 use std::path::PathBuf;
 use tower_http::compression::CompressionLayer;
@@ -10,7 +10,7 @@ use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
 use crate::error::ApiError;
-use crate::routes::health;
+use crate::routes::{auth, health};
 use crate::state::AppState;
 
 const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
@@ -19,6 +19,9 @@ pub fn api_routes() -> Router<AppState> {
     Router::new()
         .route("/health", get(health::liveness))
         .route("/health/ready", get(health::readiness))
+        .route("/auth/login", post(auth::login))
+        .route("/auth/refresh", post(auth::refresh))
+        .route("/auth/me", get(auth::me))
         .fallback(not_found_fallback)
 }
 

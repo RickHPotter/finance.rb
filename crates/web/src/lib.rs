@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod error;
+pub mod password;
 pub mod router;
 pub mod routes;
 pub mod state;

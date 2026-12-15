@@ -16,6 +16,7 @@ publish = false
 
 [workspace.dependencies]
 axum = "0.8"
+bcrypt = "0.17"
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
 dotenvy = "0.15"
