@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use ts_rs::TS;
 
 use crate::error::DomainError;
 
@@ -7,9 +8,12 @@ use crate::error::DomainError;
 ///
 /// Never uses floating-point arithmetic. PostgreSQL money columns in `db/structure.sql`
 /// are `integer` (`i32`), so [`Cents::to_i32_checked`] and `From<i32>` bridge the DB boundary.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize, TS,
+)]
 #[serde(transparent)]
-pub struct Cents(i64);
+#[ts(export)]
+pub struct Cents(#[ts(type = "number")] i64);
 
 impl Cents {
     pub const ZERO: Self = Self(0);

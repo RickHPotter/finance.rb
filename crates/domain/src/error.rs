@@ -1,12 +1,14 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use ts_rs::TS;
 
 /// Machine-readable error codes returned by the API.
 ///
 /// User-facing copy lives in the React frontend i18n dictionaries (`en`, `pt-BR`),
 /// keeping backend responses structured and locale-independent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(export)]
 pub enum ErrorCode {
     Validation,
     Unauthorized,

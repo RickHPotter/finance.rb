@@ -28,9 +28,10 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio",
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.6", features = ["trace", "request-id", "compression-gzip", "cors"] }
+tower-http = { version = "0.6", features = ["trace", "request-id", "compression-gzip", "cors", "fs"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+ts-rs = { version = "10", features = ["no-serde-warnings"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 
 finance-db = { path = "crates/db" }

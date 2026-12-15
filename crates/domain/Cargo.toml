@@ -13,6 +13,7 @@ chrono.workspace = true
 chrono-tz.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+ts-rs.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

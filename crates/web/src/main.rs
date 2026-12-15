@@ -1,6 +1,7 @@
 use finance_db::{AppConfig, PoolSettings, connect_pool, verify_schema_contract};
-use finance_web::{AppState, build_router};
+use finance_web::{AppState, build_router_with_spa};
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use tokio::net::TcpListener;
 use tokio::signal;
 use tracing_subscriber::EnvFilter;
@@ -16,9 +17,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = connect_pool(&config, PoolSettings::default()).await?;
     verify_schema_contract(&pool).await?;
 
+    let spa_dist_dir = resolve_spa_dist_dir();
+    if let Some(ref dir) = spa_dist_dir {
+        tracing::info!(path = %dir.display(), "serving built React SPA assets");
+    }
+
     let addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;
     let state = AppState::new(config, pool);
-    let app = build_router(state);
+    let app = build_router_with_spa(state, spa_dist_dir);
 
     let listener = TcpListener::bind(addr).await?;
     tracing::info!(%addr, "finance-web listening");
@@ -49,4 +55,15 @@ async fn shutdown_signal() {
         () = ctrl_c => {},
         () = terminate => {},
     }
+}
+
+fn resolve_spa_dist_dir() -> Option<PathBuf> {
+    if let Ok(raw) = std::env::var("SPA_DIST_DIR") {
+        let p = PathBuf::from(raw);
+        if p.is_dir() {
+            return Some(p);
+        }
+    }
+    let default = PathBuf::from("web/dist");
+    default.is_dir().then_some(default)
 }

@@ -1,0 +1,17 @@
+[workspace]
+
+[package]
+name = "finance-desktop"
+version = "0.1.0"
+description = "Finance desktop shell for Windows and Linux"
+edition = "2024"
+license = "AGPL-3.0"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[lints.rust]
+unsafe_code = "forbid"

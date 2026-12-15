@@ -2,11 +2,13 @@ use axum::Json;
 use axum::extract::State;
 use finance_db::health_check;
 use serde::Serialize;
+use ts_rs::TS;
 
 use crate::error::ApiError;
 use crate::state::AppState;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
 pub struct HealthResponse {
     pub status: &'static str,
     pub service: &'static str,
@@ -14,7 +16,8 @@ pub struct HealthResponse {
     pub version: &'static str,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
 pub struct ReadinessResponse {
     pub status: &'static str,
     pub database: &'static str,

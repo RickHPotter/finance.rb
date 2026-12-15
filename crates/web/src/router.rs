@@ -2,9 +2,11 @@ use axum::Router;
 use axum::http::{HeaderName, Method, header};
 use axum::routing::get;
 use finance_db::AppEnv;
+use std::path::PathBuf;
 use tower_http::compression::CompressionLayer;
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
+use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
 use crate::error::ApiError;
@@ -17,15 +19,30 @@ pub fn api_routes() -> Router<AppState> {
     Router::new()
         .route("/health", get(health::liveness))
         .route("/health/ready", get(health::readiness))
+        .fallback(not_found_fallback)
 }
 
 pub fn build_router(state: AppState) -> Router {
+    build_router_with_spa(state, None)
+}
+
+pub fn build_router_with_spa(state: AppState, spa_dist_dir: Option<PathBuf>) -> Router {
     let cors = build_cors_layer(state.config.env);
 
-    Router::new()
+    let api_router = Router::new()
         .nest("/api/v1", api_routes())
-        .fallback(not_found_fallback)
-        .with_state(state)
+        .with_state(state);
+
+    let router = match spa_dist_dir {
+        Some(dir) if dir.is_dir() => {
+            let index = dir.join("index.html");
+            let serve_spa = ServeDir::new(&dir).fallback(ServeFile::new(index));
+            api_router.fallback_service(serve_spa)
+        }
+        _ => api_router.fallback(not_found_fallback),
+    };
+
+    router
         .layer(CompressionLayer::new())
         .layer(cors)
         .layer(TraceLayer::new_for_http())

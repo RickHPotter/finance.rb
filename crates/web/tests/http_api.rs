@@ -5,7 +5,9 @@ use axum::http::{Request, StatusCode, header::AUTHORIZATION};
 use axum::routing::get;
 use chrono::Duration;
 use finance_db::{AppConfig, PoolSettings, connect_pool};
-use finance_web::{AppState, BearerAuth, TokenKind, api_routes, build_router, issue_token};
+use finance_web::{
+    AppState, BearerAuth, TokenKind, api_routes, build_router, build_router_with_spa, issue_token,
+};
 use http_body_util::BodyExt;
 use sqlx::postgres::PgPoolOptions;
 use std::collections::HashMap;
@@ -215,4 +217,41 @@ async fn bearer_auth_extractor_enforces_valid_access_tokens() {
     let body = json_body(ok).await;
     assert_eq!(body["user_id"], 99);
     assert_eq!(body["context_id"], 12);
+}
+
+#[tokio::test]
+async fn spa_fallback_serves_index_while_api_unknown_routes_stay_json_404() {
+    let temp_dir = std::env::temp_dir().join(format!("finance-web-spa-test-{}", std::process::id()));
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    std::fs::write(temp_dir.join("index.html"), "<!doctype html><div id=\"root\"></div>").unwrap();
+
+    let config = test_config();
+    let lazy_pool = PgPoolOptions::new().connect_lazy(&config.database_url).unwrap();
+    let app = build_router_with_spa(AppState::new(config, lazy_pool), Some(temp_dir.clone()));
+
+    let spa_resp = app
+        .clone()
+        .oneshot(Request::builder().uri("/dashboard").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(spa_resp.status(), StatusCode::OK);
+    let html = String::from_utf8(
+        spa_resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
+    )
+    .unwrap();
+    assert!(html.contains("<div id=\"root\"></div>"));
+
+    let api_404 = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/does-not-exist")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(api_404.status(), StatusCode::NOT_FOUND);
+    assert_eq!(json_body(api_404).await["error_key"], "route_not_found");
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
 }
