@@ -327,7 +327,12 @@ pub async fn update_piggy_bank(
         user_id,
         context_id,
         op,
-        json!({ "id": piggy_bank_id, "return_price": next_price, "return_date": next_date.to_string(), "iof_exempt_on": next_iof.map(|d| d.to_string()) }),
+        json!({
+            "id": piggy_bank_id,
+            "return_price": existing.return_price,
+            "return_date": existing.return_date.date().to_string(),
+            "iof_exempt_on": existing.iof_exempt_on.map(|d| d.to_string()),
+        }),
     )
     .await?;
 

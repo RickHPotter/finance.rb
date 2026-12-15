@@ -6,7 +6,7 @@ pub const PIGGY_BANK_IOF_EXEMPT_DAYS: i64 = 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../../web/src/types/generated/")]
+#[ts(export)]
 pub enum IofStatus {
     NotRecorded,
     Waiting,
@@ -26,7 +26,7 @@ impl IofStatus {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../../web/src/types/generated/")]
+#[ts(export)]
 pub enum ReconciliationPlanStatus {
     Ready,
     Noop,
@@ -46,7 +46,7 @@ impl ReconciliationPlanStatus {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../../web/src/types/generated/")]
+#[ts(export)]
 pub enum ReconciliationApplyStatus {
     Applied,
     Noop,

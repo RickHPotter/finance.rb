@@ -85,6 +85,10 @@ pub use repos::reference_merges::{
     ReferenceMergeError, ReferenceMergeInput, ReferenceMergeMode, ReferenceMergeOutcome,
     UpdateReferenceInput, merge_user_card_references, update_reference_dates,
 };
+pub use repos::rollback::{
+    RollbackExecuteOutcome, RollbackPreview, RollbackPreviewRow, execute_operation_rollback,
+    preview_operation_rollback,
+};
 pub use schema::{
     ColumnExpectation, ObservedColumn, REQUIRED_SCHEMA_CONTRACT, SchemaViolation,
     diff_schema_contract, verify_schema_contract,

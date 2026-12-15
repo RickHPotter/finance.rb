@@ -2,7 +2,7 @@
 
 ## Status
 
-In progress — **Slice 4** complete; **Slice 5** next.
+Complete — all 5 slices verified (`make test` + Vite production build).
 
 | Slice | Name | Status |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ In progress — **Slice 4** complete; **Slice 5** next.
 | Slice 2 | `EntityTransaction`, `Exchange` (`monetary`/`non_monetary`), and `EXCHANGE RETURN` projections (`KAKASHI-02`, `KAKASHI-19`) | Done |
 | Slice 3 | Shared friend notifications, actionable messages, and counterpart sync | Done |
 | Slice 4 | `PiggyBank` linked projections, IOF exemption tracking, and reconciliation (`KAKASHI-05`, `KAKASHI-22`) | Done |
-| Slice 5 | Guarded rollback engine (`KAKASHI-08`) and React UI (Exchanges, Piggy Banks, Audit Explorer) | Pending |
+| Slice 5 | Guarded rollback engine (`KAKASHI-08`) and React UI (Exchanges, Piggy Banks, Audit Explorer) | Done |
 
 ---
 

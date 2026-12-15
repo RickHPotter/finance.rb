@@ -2,10 +2,13 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use finance_db::{
-    AuditOperationRecord, AuditVersionRecord, find_audit_operation_with_versions,
-    list_audit_operations, list_audit_versions_for_item,
+    AuditOperationRecord, AuditVersionRecord, RollbackExecuteOutcome, RollbackPreview,
+    RollbackPreviewRow, execute_operation_rollback, find_audit_operation_with_versions,
+    list_audit_operations, list_audit_versions_for_item, preview_operation_rollback,
 };
-use finance_domain::ErrorCode;
+use finance_domain::{
+    ErrorCode, RollbackAction, RollbackExecuteStatus, RollbackPreviewState,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
@@ -187,6 +190,142 @@ pub async fn versions_index(
     Ok(Json(AuditVersionListResponse {
         versions: rows.iter().map(AuditVersionDto::from).collect(),
     }))
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct RollbackPreviewRowDto {
+    pub key: String,
+    pub record_type: String,
+    #[ts(type = "number")]
+    pub item_id: i64,
+    pub action: RollbackAction,
+    #[ts(type = "unknown | null")]
+    pub before_state: Option<Value>,
+    #[ts(type = "unknown | null")]
+    pub live_state: Option<Value>,
+    pub conflicts: Vec<String>,
+    pub prohibitions: Vec<String>,
+    pub support_issues: Vec<String>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct RollbackPreviewDto {
+    pub operation_id: String,
+    pub state: RollbackPreviewState,
+    pub global_issues: Vec<String>,
+    pub rows: Vec<RollbackPreviewRowDto>,
+    pub preview_digest: String,
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[ts(export)]
+pub struct ExecuteRollbackRequest {
+    pub preview_digest: String,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct RollbackExecuteDto {
+    pub status: RollbackExecuteStatus,
+    pub reason_code: Option<String>,
+    pub operation_id: String,
+    pub rollback_operation_id: Option<String>,
+    pub preview_digest: String,
+}
+
+impl From<&RollbackPreviewRow> for RollbackPreviewRowDto {
+    fn from(r: &RollbackPreviewRow) -> Self {
+        Self {
+            key: r.key.clone(),
+            record_type: r.record_type.clone(),
+            item_id: r.item_id,
+            action: r.action,
+            before_state: r.before_state.clone(),
+            live_state: r.live_state.clone(),
+            conflicts: r.conflicts.clone(),
+            prohibitions: r.prohibitions.clone(),
+            support_issues: r.support_issues.clone(),
+        }
+    }
+}
+
+impl From<RollbackPreview> for RollbackPreviewDto {
+    fn from(p: RollbackPreview) -> Self {
+        Self {
+            operation_id: p.operation_id.to_string(),
+            state: p.state,
+            global_issues: p.global_issues,
+            rows: p.rows.iter().map(RollbackPreviewRowDto::from).collect(),
+            preview_digest: p.preview_digest,
+        }
+    }
+}
+
+impl From<RollbackExecuteOutcome> for RollbackExecuteDto {
+    fn from(o: RollbackExecuteOutcome) -> Self {
+        Self {
+            status: o.status,
+            reason_code: o.reason_code,
+            operation_id: o.operation_id.to_string(),
+            rollback_operation_id: o.rollback_operation_id.map(|u| u.to_string()),
+            preview_digest: o.preview_digest,
+        }
+    }
+}
+
+pub async fn rollback_preview(
+    State(state): State<AppState>,
+    active: ActiveContext,
+    Path(id): Path<String>,
+) -> Result<Json<RollbackPreviewDto>, ApiError> {
+    let uuid = Uuid::parse_str(&id).map_err(|_| {
+        ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::Validation,
+            "invalid_operation_id",
+        )
+    })?;
+
+    let preview = preview_operation_rollback(&state.db, active.user_id, active.id(), uuid)
+        .await?
+        .ok_or_else(|| ApiError::not_found("audit_operation"))?;
+
+    Ok(Json(preview.into()))
+}
+
+pub async fn rollback_execute(
+    State(state): State<AppState>,
+    active: ActiveContext,
+    Path(id): Path<String>,
+    Json(body): Json<ExecuteRollbackRequest>,
+) -> Result<(StatusCode, Json<RollbackExecuteDto>), ApiError> {
+    active.ensure_writable()?;
+    let uuid = Uuid::parse_str(&id).map_err(|_| {
+        ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::Validation,
+            "invalid_operation_id",
+        )
+    })?;
+
+    let outcome = execute_operation_rollback(
+        &state.db,
+        active.user_id,
+        active.id(),
+        uuid,
+        &body.preview_digest,
+    )
+    .await?
+    .ok_or_else(|| ApiError::not_found("audit_operation"))?;
+
+    let status_code = match outcome.status {
+        RollbackExecuteStatus::Applied | RollbackExecuteStatus::Duplicate => StatusCode::OK,
+        RollbackExecuteStatus::Rejected => StatusCode::CONFLICT,
+    };
+
+    Ok((status_code, Json(outcome.into())))
 }
 
 #[cfg(test)]

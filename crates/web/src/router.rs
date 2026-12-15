@@ -168,6 +168,14 @@ fn audit_exchange_and_piggy_routes() -> Router<AppState> {
     Router::new()
         .route("/audit_operations", get(audits::operations_index))
         .route("/audit_operations/{id}", get(audits::operations_show))
+        .route(
+            "/audit_operations/{id}/rollback/preview",
+            post(audits::rollback_preview),
+        )
+        .route(
+            "/audit_operations/{id}/rollback",
+            post(audits::rollback_execute),
+        )
         .route("/audit_versions", get(audits::versions_index))
         .route(
             "/entity_transactions",

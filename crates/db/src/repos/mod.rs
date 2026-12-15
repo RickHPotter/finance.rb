@@ -14,3 +14,4 @@ pub mod piggy_bank_reconciliations;
 pub mod piggy_banks;
 pub mod profile;
 pub mod reference_merges;
+pub mod rollback;

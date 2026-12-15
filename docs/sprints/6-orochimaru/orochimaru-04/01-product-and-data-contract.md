@@ -2,7 +2,7 @@
 
 ## Status
 
-In progress — **Slice 4** complete on branch `feature/orochimaru-04` (branched from `feature/orochimaru-03`).
+Complete — all 5 slices implemented on branch `feature/orochimaru-04` (branched from `feature/orochimaru-03`).
 
 ## Goal
 

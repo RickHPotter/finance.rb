@@ -205,6 +205,35 @@ pub fn compute_object_changes(before: Option<&Value>, after: Option<&Value>) -> 
     Value::Object(diff)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum RollbackPreviewState {
+    Previewable,
+    ReadOnly,
+    Conflicted,
+    Prohibited,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum RollbackAction {
+    Destroy,
+    Update,
+    Recreate,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum RollbackExecuteStatus {
+    Applied,
+    Duplicate,
+    Rejected,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

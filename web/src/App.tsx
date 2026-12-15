@@ -12,14 +12,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
+import { AuditsPage } from "@/routes/AuditsPage";
 import { BudgetsPage } from "@/routes/BudgetsPage";
 import { CardTransactionsPage } from "@/routes/CardTransactionsPage";
 import { CardsAccountsPage } from "@/routes/CardsAccountsPage";
 import { CashTransactionsPage } from "@/routes/CashTransactionsPage";
 import { ConversationsPage } from "@/routes/ConversationsPage";
+import { ExchangesPage } from "@/routes/ExchangesPage";
 import { FriendsPage } from "@/routes/FriendsPage";
 import { LoginPage } from "@/routes/LoginPage";
 import { MonthlyAnalysisPage } from "@/routes/MonthlyAnalysisPage";
+import { PiggyBanksPage } from "@/routes/PiggyBanksPage";
 import { SettingsPage } from "@/routes/SettingsPage";
 import { StatusPage } from "@/routes/StatusPage";
 
@@ -65,6 +68,15 @@ function ShellLayout() {
                   </Link>
                   <Link to="/analysis" className="hover:text-foreground">
                     {t.navAnalysis}
+                  </Link>
+                  <Link to="/exchanges" className="hover:text-foreground">
+                    {t.navExchanges}
+                  </Link>
+                  <Link to="/piggy-banks" className="hover:text-foreground">
+                    {t.navPiggyBanks}
+                  </Link>
+                  <Link to="/audits" className="hover:text-foreground">
+                    {t.navAudits}
                   </Link>
                   <Link to="/conversations" className="hover:text-foreground">
                     {t.navInbox}
@@ -181,6 +193,30 @@ function AnalysisRouteComponent() {
   return isAuthenticated ? <MonthlyAnalysisPage /> : <LoginRouteComponent />;
 }
 
+function ExchangesRouteComponent() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return null;
+  }
+  return isAuthenticated ? <ExchangesPage /> : <LoginRouteComponent />;
+}
+
+function PiggyBanksRouteComponent() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return null;
+  }
+  return isAuthenticated ? <PiggyBanksPage /> : <LoginRouteComponent />;
+}
+
+function AuditsRouteComponent() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return null;
+  }
+  return isAuthenticated ? <AuditsPage /> : <LoginRouteComponent />;
+}
+
 const rootRoute = createRootRoute({
   component: ShellLayout,
 });
@@ -245,6 +281,24 @@ const analysisRoute = createRoute({
   component: AnalysisRouteComponent,
 });
 
+const exchangesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/exchanges",
+  component: ExchangesRouteComponent,
+});
+
+const piggyBanksRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/piggy-banks",
+  component: PiggyBanksRouteComponent,
+});
+
+const auditsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/audits",
+  component: AuditsRouteComponent,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
@@ -256,6 +310,9 @@ const routeTree = rootRoute.addChildren([
   cardsRoute,
   budgetsRoute,
   analysisRoute,
+  exchangesRoute,
+  piggyBanksRoute,
+  auditsRoute,
 ]);
 
 const router = createRouter({ routeTree });

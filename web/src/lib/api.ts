@@ -1,4 +1,8 @@
 import type { ApiErrorBody } from "@/types/generated/ApiErrorBody";
+import type { ApplyReconciliationRequest } from "@/types/generated/ApplyReconciliationRequest";
+import type { AuditOperationDetailResponse } from "@/types/generated/AuditOperationDetailResponse";
+import type { AuditOperationListResponse } from "@/types/generated/AuditOperationListResponse";
+import type { AuditVersionListResponse } from "@/types/generated/AuditVersionListResponse";
 import type { AuthTokensResponse } from "@/types/generated/AuthTokensResponse";
 import type { BankDto } from "@/types/generated/BankDto";
 import type { BudgetDto } from "@/types/generated/BudgetDto";
@@ -22,10 +26,15 @@ import type { CreateCategoryRequest } from "@/types/generated/CreateCategoryRequ
 import type { CreateContextRequest } from "@/types/generated/CreateContextRequest";
 import type { CreateEntityRequest } from "@/types/generated/CreateEntityRequest";
 import type { CreateFriendshipRequest } from "@/types/generated/CreateFriendshipRequest";
+import type { CreatePiggyBankRequest } from "@/types/generated/CreatePiggyBankRequest";
 import type { CreateUserBankAccountRequest } from "@/types/generated/CreateUserBankAccountRequest";
 import type { CreateUserCardRequest } from "@/types/generated/CreateUserCardRequest";
 import type { EntityDto } from "@/types/generated/EntityDto";
 import type { EntityListResponse } from "@/types/generated/EntityListResponse";
+import type { EntityTransactionDto } from "@/types/generated/EntityTransactionDto";
+import type { EntityTransactionListResponse } from "@/types/generated/EntityTransactionListResponse";
+import type { ExecuteMessageActionRequest } from "@/types/generated/ExecuteMessageActionRequest";
+import type { ExecuteRollbackRequest } from "@/types/generated/ExecuteRollbackRequest";
 import type { FriendshipDto } from "@/types/generated/FriendshipDto";
 import type { FriendshipListResponse } from "@/types/generated/FriendshipListResponse";
 import type { HealthResponse } from "@/types/generated/HealthResponse";
@@ -33,20 +42,30 @@ import type { LoginRequest } from "@/types/generated/LoginRequest";
 import type { MeResponse } from "@/types/generated/MeResponse";
 import type { MergeReferencesRequest } from "@/types/generated/MergeReferencesRequest";
 import type { MergeReferencesResponse } from "@/types/generated/MergeReferencesResponse";
+import type { MessageActionOutcomeDto } from "@/types/generated/MessageActionOutcomeDto";
 import type { MessageDto } from "@/types/generated/MessageDto";
 import type { MonthlyAnalysisResponse } from "@/types/generated/MonthlyAnalysisResponse";
+import type { PiggyBankDto } from "@/types/generated/PiggyBankDto";
+import type { PiggyBankListResponse } from "@/types/generated/PiggyBankListResponse";
+import type { PreviewReconciliationRequest } from "@/types/generated/PreviewReconciliationRequest";
 import type { ProfileBundleResponse } from "@/types/generated/ProfileBundleResponse";
 import type { ReadinessResponse } from "@/types/generated/ReadinessResponse";
+import type { ReconciliationApplyResponseDto } from "@/types/generated/ReconciliationApplyResponseDto";
+import type { ReconciliationPlanDto } from "@/types/generated/ReconciliationPlanDto";
 import type { ReferenceDto } from "@/types/generated/ReferenceDto";
 import type { RefreshRequest } from "@/types/generated/RefreshRequest";
 import type { ResolveConversationRequest } from "@/types/generated/ResolveConversationRequest";
+import type { RollbackExecuteDto } from "@/types/generated/RollbackExecuteDto";
+import type { RollbackPreviewDto } from "@/types/generated/RollbackPreviewDto";
 import type { SendMessageRequest } from "@/types/generated/SendMessageRequest";
 import type { SwitchContextResponse } from "@/types/generated/SwitchContextResponse";
 import type { UpdateBudgetRequest } from "@/types/generated/UpdateBudgetRequest";
 import type { UpdateCardTransactionRequest } from "@/types/generated/UpdateCardTransactionRequest";
 import type { UpdateCashTransactionRequest } from "@/types/generated/UpdateCashTransactionRequest";
 import type { UpdateFriendshipRequest } from "@/types/generated/UpdateFriendshipRequest";
+import type { UpdatePiggyBankRequest } from "@/types/generated/UpdatePiggyBankRequest";
 import type { UpdateProfileRequest } from "@/types/generated/UpdateProfileRequest";
+import type { UpsertEntityTransactionRequest } from "@/types/generated/UpsertEntityTransactionRequest";
 import type { UserBankAccountDto } from "@/types/generated/UserBankAccountDto";
 import type { UserCardDto } from "@/types/generated/UserCardDto";
 
@@ -526,5 +545,128 @@ export function deleteBudgetApi(id: number): Promise<void> {
 export function fetchMonthlyAnalysis(month: string): Promise<MonthlyAnalysisResponse> {
   return apiFetch<MonthlyAnalysisResponse>(
     `/api/v1/monthly_analysis?month=${encodeURIComponent(month)}`,
+  );
+}
+
+export function listEntityTransactions(
+  transactableType: string,
+  transactableId: number,
+): Promise<EntityTransactionListResponse> {
+  return apiFetch<EntityTransactionListResponse>(
+    `/api/v1/entity_transactions?transactable_type=${encodeURIComponent(transactableType)}&transactable_id=${transactableId}`,
+  );
+}
+
+export function upsertEntityTransactionApi(
+  payload: UpsertEntityTransactionRequest,
+): Promise<EntityTransactionDto> {
+  return apiFetch<EntityTransactionDto>("/api/v1/entity_transactions", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteEntityTransactionApi(
+  id: number,
+  confirmHistory = false,
+): Promise<void> {
+  return apiFetch<void>(
+    `/api/v1/entity_transactions/${id}${confirmHistory ? "?historical_correction_confirmation=true" : ""}`,
+    { method: "DELETE" },
+  );
+}
+
+export function executeMessageActionApi(
+  conversationPublicId: string,
+  messageId: number,
+  payload: ExecuteMessageActionRequest,
+): Promise<MessageActionOutcomeDto> {
+  return apiFetch<MessageActionOutcomeDto>(
+    `/api/v1/conversations/${encodeURIComponent(conversationPublicId)}/messages/${messageId}/actions`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function listPiggyBanks(): Promise<PiggyBankListResponse> {
+  return apiFetch<PiggyBankListResponse>("/api/v1/piggy_banks");
+}
+
+export function createPiggyBankApi(payload: CreatePiggyBankRequest): Promise<PiggyBankDto> {
+  return apiFetch<PiggyBankDto>("/api/v1/piggy_banks", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updatePiggyBankApi(
+  id: number,
+  payload: UpdatePiggyBankRequest,
+): Promise<PiggyBankDto> {
+  return apiFetch<PiggyBankDto>(`/api/v1/piggy_banks/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deletePiggyBankApi(id: number): Promise<void> {
+  return apiFetch<void>(`/api/v1/piggy_banks/${id}`, { method: "DELETE" });
+}
+
+export function previewReconciliationApi(
+  payload: PreviewReconciliationRequest,
+): Promise<ReconciliationPlanDto> {
+  return apiFetch<ReconciliationPlanDto>("/api/v1/piggy_bank_reconciliations/preview", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function applyReconciliationApi(
+  payload: ApplyReconciliationRequest,
+): Promise<ReconciliationApplyResponseDto> {
+  return apiFetch<ReconciliationApplyResponseDto>("/api/v1/piggy_bank_reconciliations/apply", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listAuditOperations(limit = 50): Promise<AuditOperationListResponse> {
+  return apiFetch<AuditOperationListResponse>(`/api/v1/audit_operations?limit=${limit}`);
+}
+
+export function getAuditOperation(id: string): Promise<AuditOperationDetailResponse> {
+  return apiFetch<AuditOperationDetailResponse>(
+    `/api/v1/audit_operations/${encodeURIComponent(id)}`,
+  );
+}
+
+export function listAuditVersions(filters: {
+  item_type?: string;
+  item_id?: number;
+  limit?: number;
+} = {}): Promise<AuditVersionListResponse> {
+  return apiFetch<AuditVersionListResponse>(`/api/v1/audit_versions${buildQuery(filters)}`);
+}
+
+export function previewRollbackApi(operationId: string): Promise<RollbackPreviewDto> {
+  return apiFetch<RollbackPreviewDto>(
+    `/api/v1/audit_operations/${encodeURIComponent(operationId)}/rollback/preview`,
+    { method: "POST" },
+  );
+}
+
+export function executeRollbackApi(
+  operationId: string,
+  payload: ExecuteRollbackRequest,
+): Promise<RollbackExecuteDto> {
+  return apiFetch<RollbackExecuteDto>(
+    `/api/v1/audit_operations/${encodeURIComponent(operationId)}/rollback`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
   );
 }
