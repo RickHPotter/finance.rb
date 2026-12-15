@@ -2,6 +2,7 @@ pub mod audit;
 pub mod error;
 pub mod exchange;
 pub mod ledger;
+pub mod messages;
 pub mod money;
 pub mod time;
 
@@ -13,6 +14,10 @@ pub use audit::{
 pub use exchange::{
     EntityTxStatus, ExchangeBoundType, ExchangeType, compute_loan_return_percentage,
     format_card_bound_projection_description,
+};
+pub use messages::{
+    MessageActionKind, MessageActionState, MessageKind, ParsedNotificationHeader,
+    parse_actionable_headers, validate_action_transition,
 };
 
 pub use error::{DomainError, ErrorCode};

@@ -2,11 +2,12 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use finance_db::{
-    ConversationFilter, ConversationKind, ConversationMutationError, ConversationSummaryRow,
-    MessageRow, get_conversation_with_messages, list_conversations_for_user,
-    mark_conversation_read, resolve_conversation, send_human_message, update_participant_flags,
+    ActionableMessageOutcome, ConversationFilter, ConversationKind, ConversationMutationError,
+    ConversationSummaryRow, MessageActionError, MessageRow, get_conversation_with_messages,
+    list_conversations_for_user, mark_conversation_read, perform_message_action,
+    resolve_conversation, send_human_message, update_participant_flags,
 };
-use finance_domain::ErrorCode;
+use finance_domain::{ErrorCode, MessageActionKind};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -273,6 +274,91 @@ pub async fn mark_read(
     .ok_or_else(|| ApiError::not_found("conversation"))?;
 
     Ok(Json(ConversationSummaryDto::from(&updated)))
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[ts(export)]
+pub struct ExecuteMessageActionRequest {
+    pub action: MessageActionKind,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct MessageActionOutcomeDto {
+    #[ts(type = "number")]
+    pub message_id: i64,
+    pub action: MessageActionKind,
+    pub outcome: String,
+    pub resulting_state: String,
+    pub error_code: Option<String>,
+    pub audit_operation_id: Option<String>,
+    #[ts(type = "number | null")]
+    pub local_cash_transaction_id: Option<i64>,
+}
+
+impl From<&ActionableMessageOutcome> for MessageActionOutcomeDto {
+    fn from(o: &ActionableMessageOutcome) -> Self {
+        Self {
+            message_id: o.message_id,
+            action: o.action,
+            outcome: o.outcome.clone(),
+            resulting_state: o.resulting_state.clone(),
+            error_code: o.error_code.clone(),
+            audit_operation_id: o.audit_operation_id.map(|u| u.to_string()),
+            local_cash_transaction_id: o.local_cash_transaction_id,
+        }
+    }
+}
+
+fn map_message_action_error(err: MessageActionError) -> ApiError {
+    match err {
+        MessageActionError::ConversationNotFound => ApiError::not_found("conversation"),
+        MessageActionError::MessageNotFound => ApiError::not_found("message"),
+        MessageActionError::WrongRecipient | MessageActionError::WrongContext => ApiError::new(
+            StatusCode::FORBIDDEN,
+            ErrorCode::Forbidden,
+            match err {
+                MessageActionError::WrongRecipient => "wrong_recipient",
+                _ => "wrong_context",
+            },
+        ),
+        other => {
+            let key = match other {
+                MessageActionError::HumanMessageNotActionable => "unsupported_action",
+                MessageActionError::InvalidPayload => "invalid_payload",
+                MessageActionError::StateUnavailable => "state_unavailable",
+                MessageActionError::PaidHistoryLocked => "paid_history",
+                MessageActionError::ConversationNotFound
+                | MessageActionError::MessageNotFound
+                | MessageActionError::WrongRecipient
+                | MessageActionError::WrongContext => unreachable!(),
+            };
+            ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::Validation, key)
+        }
+    }
+}
+
+pub async fn execute_action(
+    State(state): State<AppState>,
+    active: ActiveContext,
+    Path((public_id, message_id)): Path<(String, i64)>,
+    Json(payload): Json<ExecuteMessageActionRequest>,
+) -> Result<Json<MessageActionOutcomeDto>, ApiError> {
+    active.ensure_writable()?;
+    let conv_uuid = parse_conversation_uuid(&public_id)?;
+
+    let outcome = perform_message_action(
+        &state.db,
+        active.user_id,
+        active.id(),
+        conv_uuid,
+        message_id,
+        payload.action,
+    )
+    .await?
+    .map_err(map_message_action_error)?;
+
+    Ok(Json(MessageActionOutcomeDto::from(&outcome)))
 }
 
 async fn update_flag(

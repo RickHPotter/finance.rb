@@ -26,6 +26,7 @@ pub struct EntityRecord {
     pub entity_name: String,
     pub built_in: bool,
     pub active: bool,
+    pub friendship_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -175,7 +176,7 @@ pub async fn list_entities_for_user(
     user_id: i64,
 ) -> Result<Vec<EntityRecord>, DbError> {
     sqlx::query_as::<_, EntityRecord>(
-        "SELECT id, user_id, entity_name, built_in, active \
+        "SELECT id, user_id, entity_name, built_in, active, friendship_id \
          FROM entities WHERE user_id = $1 ORDER BY entity_name ASC, id ASC",
     )
     .bind(user_id)
@@ -188,19 +189,34 @@ pub async fn create_entity_for_user(
     pool: &PgPool,
     user_id: i64,
     name: &str,
+    friendship_id: Option<i64>,
 ) -> Result<Result<EntityRecord, BudgetError>, DbError> {
     let trimmed = name.trim();
     if trimmed.is_empty() || trimmed.len() > 255 {
         return Ok(Err(BudgetError::InvalidName));
     }
 
+    if let Some(fid) = friendship_id {
+        let valid: Option<i64> = sqlx::query_scalar(
+            "SELECT id FROM friendships WHERE id = $1 AND (user_id = $2 OR friend_id = $2) LIMIT 1",
+        )
+        .bind(fid)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await?;
+        if valid.is_none() {
+            return Ok(Err(BudgetError::EntityNotOwned));
+        }
+    }
+
     let row = sqlx::query_as::<_, EntityRecord>(
-        "INSERT INTO entities (user_id, entity_name, built_in, active, created_at, updated_at) \
-         VALUES ($1, $2, false, true, NOW(), NOW()) \
-         RETURNING id, user_id, entity_name, built_in, active",
+        "INSERT INTO entities (user_id, entity_name, built_in, active, friendship_id, created_at, updated_at) \
+         VALUES ($1, $2, false, true, $3, NOW(), NOW()) \
+         RETURNING id, user_id, entity_name, built_in, active, friendship_id",
     )
     .bind(user_id)
     .bind(trimmed)
+    .bind(friendship_id)
     .fetch_one(pool)
     .await;
 

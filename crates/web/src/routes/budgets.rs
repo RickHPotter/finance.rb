@@ -59,6 +59,8 @@ pub struct CategoryListResponse {
 #[ts(export)]
 pub struct CreateEntityRequest {
     pub entity_name: String,
+    #[ts(type = "number | null", optional)]
+    pub friendship_id: Option<i64>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -69,6 +71,8 @@ pub struct EntityDto {
     pub entity_name: String,
     pub built_in: bool,
     pub active: bool,
+    #[ts(type = "number | null")]
+    pub friendship_id: Option<i64>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -165,6 +169,7 @@ impl From<&EntityRecord> for EntityDto {
             entity_name: e.entity_name.clone(),
             built_in: e.built_in,
             active: e.active,
+            friendship_id: e.friendship_id,
         }
     }
 }
@@ -257,9 +262,14 @@ pub async fn entities_create(
     active: ActiveContext,
     Json(payload): Json<CreateEntityRequest>,
 ) -> Result<(StatusCode, Json<EntityDto>), ApiError> {
-    let created = create_entity_for_user(&state.db, active.user_id, &payload.entity_name)
-        .await?
-        .map_err(map_budget_error)?;
+    let created = create_entity_for_user(
+        &state.db,
+        active.user_id,
+        &payload.entity_name,
+        payload.friendship_id,
+    )
+    .await?
+    .map_err(map_budget_error)?;
     Ok((StatusCode::CREATED, Json(EntityDto::from(&created))))
 }
 

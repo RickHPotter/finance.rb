@@ -6,6 +6,9 @@ pub mod types;
 
 pub use config::{AppConfig, AppEnv, ConfigError};
 pub use pool::{DbError, PoolSettings, connect_pool, health_check};
+pub use repos::actionable_messages::{
+    ActionableMessageOutcome, MessageActionError, perform_message_action,
+};
 pub use repos::audits::{
     AuditError, AuditOperationRecord, AuditVersionRecord, BeginAuditOperationInput,
     RecordAuditVersionInput, begin_audit_operation_tx, find_audit_operation_with_versions,

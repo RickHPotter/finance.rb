@@ -10,6 +10,7 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::pool::DbError;
+use crate::repos::actionable_messages::{FriendNotificationParams, emit_friend_exchange_notification_tx};
 use crate::repos::audits::{
     BeginAuditOperationInput, RecordAuditVersionInput, begin_audit_operation_tx,
     record_audit_version_tx,
@@ -172,6 +173,7 @@ pub async fn upsert_entity_transaction(
     })?
     .id;
 
+    let was_update = existing_et.is_some();
     let et_record = upsert_entity_transaction_row_tx(
         &mut tx,
         existing_et,
@@ -202,17 +204,36 @@ pub async fn upsert_entity_transaction(
         sync_exchange_projection_cash_tx(&mut tx, cid, &parent, &entity_name).await?;
     }
 
+    let created_exchanges = fetch_exchanges_for_et_tx(&mut tx, et_record.id).await?;
+    if !created_exchanges.is_empty() {
+        let action_str = if was_update { "update" } else { "create" };
+        emit_friend_exchange_notification_tx(
+            &mut tx,
+            &FriendNotificationParams {
+                sender_id: user_id,
+                sender_context_id: context_id,
+                entity_id: input.entity_id,
+                transactable_type: &input.transactable_type,
+                transactable_id: input.transactable_id,
+                description: &parent.description,
+                exchanges: &created_exchanges,
+                action: action_str,
+                op_id,
+            },
+        )
+        .await?;
+    }
+
     let final_status = recompute_entity_transaction_status_tx(&mut tx, et_record.id).await?;
     recalculate_context_balances_tx(&mut tx, context_id).await?;
     tx.commit().await?;
 
     let mut refreshed = et_record;
     final_status.as_str().clone_into(&mut refreshed.status);
-    let exchanges = fetch_exchanges_for_et(pool, refreshed.id).await?;
 
     Ok(Ok(EntityTransactionWithExchanges {
         entity_transaction: refreshed,
-        exchanges,
+        exchanges: created_exchanges,
     }))
 }
 
@@ -519,17 +540,12 @@ pub async fn delete_entity_transaction(
 
     let mut tx = pool.begin().await?;
     let exchanges = fetch_exchanges_for_et_tx(&mut tx, et.id).await?;
-    let mut touched_cash_ids = BTreeSet::new();
-    for ex in &exchanges {
-        if let Some(cid) = ex.cash_transaction_id {
-            touched_cash_ids.insert(cid);
-            if !historical_correction_confirmation
-                && cash_transaction_has_paid_history_tx(&mut tx, cid).await?
-            {
-                return Ok(Err(ExchangeError::PaidProjectionLocked));
-            }
-        }
-    }
+    let Some(touched_cash_ids) =
+        collect_unlocked_cash_ids_tx(&mut tx, &exchanges, historical_correction_confirmation)
+            .await?
+    else {
+        return Ok(Err(ExchangeError::PaidProjectionLocked));
+    };
 
     let op = begin_audit_operation_tx(
         &mut tx,
@@ -574,9 +590,46 @@ pub async fn delete_entity_transaction(
         sync_exchange_projection_cash_tx(&mut tx, cid, &parent, &entity_name).await?;
     }
 
+    if !exchanges.is_empty() {
+        emit_friend_exchange_notification_tx(
+            &mut tx,
+            &FriendNotificationParams {
+                sender_id: user_id,
+                sender_context_id: context_id,
+                entity_id: et.entity_id,
+                transactable_type: &et.transactable_type,
+                transactable_id: et.transactable_id,
+                description: &parent.description,
+                exchanges: &exchanges,
+                action: "destroy",
+                op_id: op.id,
+            },
+        )
+        .await?;
+    }
+
     recalculate_context_balances_tx(&mut tx, context_id).await?;
     tx.commit().await?;
     Ok(Ok(()))
+}
+
+async fn collect_unlocked_cash_ids_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    exchanges: &[ExchangeRecord],
+    historical_correction_confirmation: bool,
+) -> Result<Option<BTreeSet<i64>>, DbError> {
+    let mut touched_cash_ids = BTreeSet::new();
+    for ex in exchanges {
+        if let Some(cid) = ex.cash_transaction_id {
+            touched_cash_ids.insert(cid);
+            if !historical_correction_confirmation
+                && cash_transaction_has_paid_history_tx(tx, cid).await?
+            {
+                return Ok(None);
+            }
+        }
+    }
+    Ok(Some(touched_cash_ids))
 }
 
 async fn load_parent_info(

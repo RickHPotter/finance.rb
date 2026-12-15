@@ -76,6 +76,10 @@ fn auth_and_social_routes() -> Router<AppState> {
             "/conversations/{public_id}/read",
             patch(conversations::mark_read),
         )
+        .route(
+            "/conversations/{public_id}/messages/{message_id}/actions",
+            post(conversations::execute_action),
+        )
 }
 
 fn ledger_routes() -> Router<AppState> {
