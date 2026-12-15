@@ -21,9 +21,13 @@ dotenvy = "0.15"
 percent-encoding = "2.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "chrono", "uuid", "json", "macros"] }
 thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+uuid = { version = "1", features = ["serde", "v4"] }
 
 finance-db = { path = "crates/db" }
+finance-domain = { path = "crates/domain" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
