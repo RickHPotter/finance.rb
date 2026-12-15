@@ -1,0 +1,300 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState, type FormEvent } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  ApiClientError,
+  archiveContextApi,
+  createContext,
+  deleteContextApi,
+  fetchProfile,
+  listContexts,
+  unarchiveContextApi,
+  updateProfileApi,
+} from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { getTranslations, translateErrorKey } from "@/lib/i18n";
+
+export function SettingsPage() {
+  const queryClient = useQueryClient();
+  const { locale, switchContext, refreshMe } = useAuth();
+  const t = getTranslations(locale);
+
+  const profileQuery = useQuery({
+    queryKey: ["profile"],
+    queryFn: fetchProfile,
+  });
+
+  const contextsQuery = useQuery({
+    queryKey: ["contexts"],
+    queryFn: listContexts,
+  });
+
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [profileLocale, setProfileLocale] = useState("en");
+  const [timezone, setTimezone] = useState("UTC");
+  const [theme, setTheme] = useState("light");
+  const [landingPage, setLandingPage] = useState("cash_transactions");
+  const [newContextName, setNewContextName] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [errorText, setErrorText] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (profileQuery.data?.profile) {
+      setFirstName(profileQuery.data.profile.first_name ?? "");
+      setLastName(profileQuery.data.profile.last_name ?? "");
+      setProfileLocale(profileQuery.data.profile.locale);
+      setTimezone(profileQuery.data.profile.timezone);
+    }
+    if (profileQuery.data?.preference) {
+      setTheme(profileQuery.data.preference.theme);
+      setLandingPage(profileQuery.data.preference.landing_page);
+    }
+  }, [profileQuery.data]);
+
+  const handleApiError = (err: unknown) => {
+    if (err instanceof ApiClientError) {
+      setErrorText(translateErrorKey(locale, err.body.error_key));
+    } else {
+      setErrorText(translateErrorKey(locale));
+    }
+  };
+
+  const saveProfileMutation = useMutation({
+    mutationFn: () =>
+      updateProfileApi({
+        profile: {
+          first_name: firstName,
+          last_name: lastName,
+          locale: profileLocale,
+          timezone,
+        },
+        preference: {
+          theme,
+          landing_page: landingPage,
+        },
+      }),
+    onSuccess: async () => {
+      setErrorText(null);
+      setNotice(t.savedNotice);
+      await queryClient.invalidateQueries({ queryKey: ["profile"] });
+      await refreshMe();
+    },
+    onError: handleApiError,
+  });
+
+  const createContextMutation = useMutation({
+    mutationFn: (name: string) => createContext({ name }),
+    onSuccess: async () => {
+      setErrorText(null);
+      setNewContextName("");
+      await queryClient.invalidateQueries({ queryKey: ["contexts"] });
+    },
+    onError: handleApiError,
+  });
+
+  const handleSaveProfile = (event: FormEvent) => {
+    event.preventDefault();
+    setNotice(null);
+    saveProfileMutation.mutate();
+  };
+
+  const handleCreateContext = (event: FormEvent) => {
+    event.preventDefault();
+    if (newContextName.trim()) {
+      createContextMutation.mutate(newContextName.trim());
+    }
+  };
+
+  return (
+    <main className="mx-auto max-w-3xl space-y-6 px-4 py-8">
+      {notice && (
+        <Badge variant="secondary" className="w-full justify-start py-1.5">
+          {notice}
+        </Badge>
+      )}
+      {errorText && (
+        <Badge variant="destructive" className="w-full justify-start py-1.5">
+          {errorText}
+        </Badge>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t.settingsTitle}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form className="grid gap-4 sm:grid-cols-2" onSubmit={handleSaveProfile}>
+            <div className="space-y-1.5">
+              <Label htmlFor="first-name">{t.firstName}</Label>
+              <Input
+                id="first-name"
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="last-name">{t.lastName}</Label>
+              <Input
+                id="last-name"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="locale-select">{t.localeLabel}</Label>
+              <select
+                id="locale-select"
+                className="flex h-9 w-full rounded-md border border-border bg-background px-3 text-sm"
+                value={profileLocale}
+                onChange={(e) => setProfileLocale(e.target.value)}
+              >
+                <option value="en">English (en)</option>
+                <option value="pt-BR">Português (pt-BR)</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="timezone-input">{t.timezoneLabel}</Label>
+              <Input
+                id="timezone-input"
+                value={timezone}
+                onChange={(e) => setTimezone(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="theme-select">{t.themeLabel}</Label>
+              <select
+                id="theme-select"
+                className="flex h-9 w-full rounded-md border border-border bg-background px-3 text-sm"
+                value={theme}
+                onChange={(e) => setTheme(e.target.value)}
+              >
+                <option value="system">system</option>
+                <option value="light">light</option>
+                <option value="dark">dark</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="landing-select">{t.landingPageLabel}</Label>
+              <select
+                id="landing-select"
+                className="flex h-9 w-full rounded-md border border-border bg-background px-3 text-sm"
+                value={landingPage}
+                onChange={(e) => setLandingPage(e.target.value)}
+              >
+                <option value="cash_transactions">cash_transactions</option>
+                <option value="card_transactions">card_transactions</option>
+                <option value="balance">balance</option>
+                <option value="investments">investments</option>
+                <option value="budgets">budgets</option>
+                <option value="subscriptions">subscriptions</option>
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <Button type="submit" disabled={saveProfileMutation.isPending}>
+                {t.saveChanges}
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t.contextsTitle}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <form className="flex gap-2" onSubmit={handleCreateContext}>
+            <Input
+              placeholder={t.newContextPlaceholder}
+              value={newContextName}
+              onChange={(e) => setNewContextName(e.target.value)}
+            />
+            <Button type="submit" disabled={createContextMutation.isPending}>
+              {t.createContext}
+            </Button>
+          </form>
+
+          <ul className="divide-y divide-border rounded-md border border-border">
+            {contextsQuery.data?.contexts.map((ctx) => {
+              const isActive = ctx.id === contextsQuery.data?.active_context_id;
+              return (
+                <li
+                  key={ctx.id}
+                  className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">{ctx.name}</span>
+                    {ctx.main && <Badge variant="secondary">{t.mainBadge}</Badge>}
+                    {ctx.archived_at && (
+                      <Badge variant="outline">{t.archivedBadge}</Badge>
+                    )}
+                    {isActive && <Badge>{t.activeContext}</Badge>}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {!isActive && !ctx.archived_at && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          void switchContext(ctx.id).then(() =>
+                            queryClient.invalidateQueries({ queryKey: ["contexts"] }),
+                          );
+                        }}
+                      >
+                        {t.switchContext}
+                      </Button>
+                    )}
+                    {!ctx.main && !ctx.archived_at && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          void archiveContextApi(ctx.id).then(() =>
+                            queryClient.invalidateQueries({ queryKey: ["contexts"] }),
+                          );
+                        }}
+                      >
+                        {t.archiveContext}
+                      </Button>
+                    )}
+                    {!ctx.main && ctx.archived_at && (
+                      <>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            void unarchiveContextApi(ctx.id).then(() =>
+                              queryClient.invalidateQueries({ queryKey: ["contexts"] }),
+                            );
+                          }}
+                        >
+                          {t.unarchiveContext}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            void deleteContextApi(ctx.id).then(() =>
+                              queryClient.invalidateQueries({ queryKey: ["contexts"] }),
+                            );
+                          }}
+                        >
+                          {t.deleteContext}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </CardContent>
+      </Card>
+    </main>
+  );
+}

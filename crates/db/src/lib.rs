@@ -17,6 +17,10 @@ pub use repos::identity::{
     find_profile_by_user_id, find_user_by_email, find_user_by_id, normalize_email,
     resolve_login_context,
 };
+pub use repos::profile::{
+    PreferencePatch, ProfilePatch, ProfileValidationError, compute_display_name, is_valid_landing_page,
+    is_valid_locale, is_valid_timezone, update_profile_and_preference,
+};
 pub use schema::{
     ColumnExpectation, ObservedColumn, REQUIRED_SCHEMA_CONTRACT, SchemaViolation,
     diff_schema_contract, verify_schema_contract,
