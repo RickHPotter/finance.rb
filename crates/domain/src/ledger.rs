@@ -35,6 +35,14 @@ impl CardKind {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ReferenceMergeMode {
+    CombineIntoTarget,
+    ReallocateInstallments,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BillingReferenceDates {
     pub month: u32,

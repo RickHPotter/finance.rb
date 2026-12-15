@@ -13,7 +13,7 @@ use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
 use crate::routes::{
     auth, card_transactions, cards_and_banks, cash_transactions, contexts, conversations,
-    friendships, health, profile,
+    friendships, health, profile, references,
 };
 use crate::state::AppState;
 
@@ -103,6 +103,14 @@ fn ledger_routes() -> Router<AppState> {
             "/user_cards/{id}/references",
             get(cards_and_banks::user_card_references_index)
                 .post(cards_and_banks::user_card_references_resolve),
+        )
+        .route(
+            "/user_cards/{id}/references/{ref_id}",
+            patch(references::update),
+        )
+        .route(
+            "/user_cards/{id}/references/merge",
+            post(references::merge),
         )
         .route(
             "/cash_transactions",

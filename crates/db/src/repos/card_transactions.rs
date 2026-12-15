@@ -1161,7 +1161,7 @@ async fn find_or_create_unpaid_projection_cash_tx(
     create_projection_cash_tx(tx, card, context_id, month, year, due_date, today).await
 }
 
-async fn create_projection_cash_tx(
+pub(crate) async fn create_projection_cash_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     card: &UserCardRecord,
     context_id: i64,

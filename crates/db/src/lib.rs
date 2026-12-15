@@ -51,6 +51,10 @@ pub use repos::profile::{
     PreferencePatch, ProfilePatch, ProfileValidationError, compute_display_name, is_valid_landing_page,
     is_valid_locale, is_valid_timezone, update_profile_and_preference,
 };
+pub use repos::reference_merges::{
+    ReferenceMergeError, ReferenceMergeInput, ReferenceMergeMode, ReferenceMergeOutcome,
+    UpdateReferenceInput, merge_user_card_references, update_reference_dates,
+};
 pub use schema::{
     ColumnExpectation, ObservedColumn, REQUIRED_SCHEMA_CONTRACT, SchemaViolation,
     diff_schema_contract, verify_schema_contract,
