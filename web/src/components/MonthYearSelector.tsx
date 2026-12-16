@@ -144,7 +144,7 @@ export function MonthYearSelector({
           const count = countsByMonth[m] ?? 0;
           const my = year * 100 + m;
           const active =
-            isAllActive ||
+            (isAllActive && count > 0) ||
             (selectedMonthYears ? selectedMonthYears.includes(my) : month === m);
           const refDate = new Date(year, m - 1, 1);
           const shortName = monthFmtShort.format(refDate);

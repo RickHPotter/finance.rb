@@ -116,7 +116,7 @@ describe("OROCHIMARU-10 Slice 1 financial inputs & chrome", () => {
     fireEvent.keyDown(window, { key: "s" });
     expect(onAll).toHaveBeenCalledTimes(2);
 
-    // When Select All is active (selectedMonthYears=[]), all 12 month buttons show aria-pressed="true"
+    // When Select All is active (selectedMonthYears=[]), only months with count > 0 show aria-pressed="true"
     cleanup();
     render(
       wrap(
@@ -132,8 +132,8 @@ describe("OROCHIMARU-10 Slice 1 financial inputs & chrome", () => {
         />,
       ),
     );
-    expect(screen.getByTitle("January: 0")).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByTitle("December: 0")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTitle("January: 0")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTitle("April: 5")).toHaveAttribute("aria-pressed", "true");
 
     const onOnly = vi.fn();
     render(
