@@ -15,7 +15,8 @@ use crate::error::ApiError;
 use crate::routes::{
     allocation_mutations, attachments, audits, auth, balances, budgets, card_transactions,
     cards_and_banks, cash_transactions, categories, contexts, contract, conversations, entities,
-    exchanges, fiscal_drafts, fiscal_imports, friendships, health, line_items, monthly_analysis,
+    exchanges, fiscal_drafts, fiscal_imports, friendships, health, investments, line_items,
+    monthly_analysis,
     piggy_banks, profile, references, reminders, subscriptions,
 };
 use crate::spa::serve_embedded_spa;
@@ -248,6 +249,14 @@ fn audit_exchange_and_piggy_routes() -> Router<AppState> {
         .route(
             "/line_items",
             get(line_items::index).put(line_items::replace),
+        )
+        .route("/investment_types", get(investments::list_types))
+        .route("/investments", get(investments::index).post(investments::create))
+        .route(
+            "/investments/{id}",
+            get(investments::show)
+                .patch(investments::update)
+                .delete(investments::destroy),
         )
         .route(
             "/piggy_banks",

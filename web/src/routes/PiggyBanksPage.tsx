@@ -1,35 +1,83 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { CalendarDays, Copy, Eye, Pencil, Plus, Scale, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  buildAvailableYears,
+  buildCountsByMonthForYear,
+  FloatingTotalBookmark,
+} from "@/components/CardTransactionWidgets";
 import { CurrencyInput } from "@/components/CurrencyInput";
+import { ConfirmDeleteDialog } from "@/components/DataResourceTable";
 import { DatetimePickerInput } from "@/components/DatetimePickerInput";
+import { MobileFloatingNav } from "@/components/MobileFloatingNav";
 import { ModalDialog } from "@/components/ModalDialog";
-import { FormScreenShell, IndexActionLink, useSafeNavigate } from "@/components/ScreenChrome";
+import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelector";
+import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MultiSelect, Select, type SelectOption } from "@/components/ui/select";
 import {
   ApiClientError,
   applyReconciliationApi,
+  createInvestmentApi,
   createPiggyBankApi,
+  deleteInvestmentApi,
   deletePiggyBankApi,
+  fetchInvestment,
   listCashTransactions,
+  listInvestments,
+  listInvestmentTypes,
   listPiggyBanks,
+  listUserBankAccounts,
   previewReconciliationApi,
+  updateInvestmentApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
-import { formatCents, todayIsoDate } from "@/lib/money";
+import { formatCents, formatShorterDate, todayIsoDate } from "@/lib/money";
+import { useNotifications } from "@/lib/notifications";
+import type { InvestmentDto } from "@/types/generated/InvestmentDto";
 import type { ReconciliationPlanDto } from "@/types/generated/ReconciliationPlanDto";
 
-export function PiggyBanksPage({ view = "index" }: { view?: "index" | "new" } = {}) {
+function readDuplicateInvestmentId(): number | undefined {
+  if (typeof window === "undefined") return undefined;
+  const raw = new URLSearchParams(window.location.search).get("duplicate_from");
+  return raw && Number.isFinite(Number(raw)) ? Number(raw) : undefined;
+}
+
+const ACTION_ICON_BTN =
+  "inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background/90 text-foreground shadow-2xs transition-colors hover:bg-accent hover:text-accent-foreground";
+
+export function PiggyBanksPage({
+  view = "index",
+  investmentId,
+}: {
+  view?: "index" | "new" | "show" | "edit";
+  investmentId?: number;
+} = {}) {
   const { locale } = useAuth();
+  const isPt = locale === "pt-BR";
   const t = getTranslations(locale);
-  const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
+  const intlLocale = isPt ? "pt-BR" : "en-US";
   const queryClient = useQueryClient();
   const navigate = useSafeNavigate();
+  const { notifyError, notifySuccess } = useNotifications();
+  const duplicateFrom = view === "new" ? readDuplicateInvestmentId() : undefined;
 
+  // #index filters & period grid
+  const [search, setSearch] = useState("");
+  const [filterBankIds, setFilterBankIds] = useState<string[]>([]);
+  const [filterTypeIds, setFilterTypeIds] = useState<string[]>([]);
+  const [filterYear, setFilterYear] = useState(() => new Date().getFullYear());
+  const [periodMode, setPeriodMode] = useState<"default" | "custom" | "all">("default");
+  const [selectedMonthYears, setSelectedMonthYears] = useState<number[]>([]);
+  const [showMonthGrid, setShowMonthGrid] = useState(true);
+  const [deleteTarget, setDeleteTarget] = useState<InvestmentDto | null>(null);
+
+  // Piggy Banks & Reconciliation modal state (moved out of inline #index)
+  const [pbModalOpen, setPbModalOpen] = useState(false);
   const [sourceCashId, setSourceCashId] = useState("");
   const [returnDate, setReturnDate] = useState(() => todayIsoDate());
   const [returnPrice, setReturnPrice] = useState(10000);
@@ -39,18 +87,78 @@ export function PiggyBanksPage({ view = "index" }: { view?: "index" | "new" } = 
   const [observedOn, setObservedOn] = useState(() => todayIsoDate());
   const [installmentDate, setInstallmentDate] = useState("");
   const [plan, setPlan] = useState<ReconciliationPlanDto | null>(null);
-  const [reconcileModalOpen, setReconcileModalOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Investment #new / #edit form state
+  const [description, setDescription] = useState("");
+  const [date, setDate] = useState(() => todayIsoDate());
+  const [priceCents, setPriceCents] = useState(10000);
+  const [formBankId, setFormBankId] = useState("");
+  const [formTypeId, setFormTypeId] = useState("");
+  const [errorText, setErrorText] = useState<string | null>(null);
+
+  const accountsQuery = useQuery({
+    queryKey: ["user_bank_accounts"],
+    queryFn: listUserBankAccounts,
+  });
+  const typesQuery = useQuery({
+    queryKey: ["investment_types"],
+    queryFn: listInvestmentTypes,
+  });
+
+  const detailTargetId = view === "show" || view === "edit" ? investmentId : duplicateFrom;
+  const detailQuery = useQuery({
+    queryKey: ["investment", detailTargetId],
+    queryFn: () => fetchInvestment(detailTargetId!),
+    enabled: detailTargetId !== undefined,
+  });
+
+  useEffect(() => {
+    const inv = detailQuery.data;
+    if (!inv) return;
+    if (view === "edit" || (view === "new" && duplicateFrom !== undefined)) {
+      setDescription(inv.description ?? "");
+      setDate(view === "edit" ? inv.date : todayIsoDate());
+      setPriceCents(inv.price);
+      setFormBankId(String(inv.user_bank_account_id));
+      setFormTypeId(String(inv.investment_type_id));
+    }
+  }, [detailQuery.data, view, duplicateFrom]);
+
+  const investmentsQuery = useQuery({
+    queryKey: [
+      "investments",
+      search,
+      filterBankIds,
+      filterTypeIds,
+      periodMode,
+      selectedMonthYears,
+    ],
+    enabled: view === "index",
+    queryFn: () =>
+      listInvestments({
+        use_default_period: periodMode === "default",
+        all_month_years: periodMode === "all",
+        month_years: periodMode === "custom" ? selectedMonthYears : undefined,
+        search: search.trim() || undefined,
+        user_bank_account_ids: filterBankIds.map(Number).filter((n) => Number.isFinite(n)),
+        investment_type_ids: filterTypeIds.map(Number).filter((n) => Number.isFinite(n)),
+      }),
+  });
 
   const pbQuery = useQuery({
     queryKey: ["piggy-banks"],
     queryFn: () => listPiggyBanks(),
+    enabled: view === "index" && pbModalOpen,
   });
   const cashQuery = useQuery({
     queryKey: ["cash-transactions"],
     queryFn: () => listCashTransactions(),
+    enabled: view === "index" && pbModalOpen,
   });
 
+  const accounts = Array.isArray(accountsQuery.data) ? accountsQuery.data : [];
+  const investmentTypes = Array.isArray(typesQuery.data) ? typesQuery.data : [];
   const piggyBanks = Array.isArray(pbQuery.data?.piggy_banks)
     ? pbQuery.data.piggy_banks
     : [];
@@ -58,19 +166,141 @@ export function PiggyBanksPage({ view = "index" }: { view?: "index" | "new" } = 
     ? cashQuery.data.transactions
     : [];
 
+  const bankOptions = useMemo<SelectOption[]>(
+    () =>
+      accounts.map((acc) => ({
+        value: String(acc.id),
+        label: acc.name ?? `#${acc.id}`,
+      })),
+    [accounts],
+  );
+  const typeOptions = useMemo<SelectOption[]>(
+    () =>
+      investmentTypes.map((it) => ({
+        value: String(it.id),
+        label: it.name,
+      })),
+    [investmentTypes],
+  );
+
+  const activeFormBankId = Number(formBankId) || accounts[0]?.id || 0;
+  const activeFormTypeId = Number(formTypeId) || investmentTypes[0]?.id || 0;
   const activeSourceId = Number(sourceCashId) || cashTransactions[0]?.id || 0;
   const activeReturnId =
     reconcileReturnId || piggyBanks[0]?.return_cash_transaction_id || 0;
 
-  const onErr = (err: unknown) => {
-    setNotice(
+  const indexData = investmentsQuery.data;
+  const investments = Array.isArray(indexData?.investments) ? indexData.investments : [];
+  const totalFilteredCents = indexData?.total_filtered_cents ?? 0;
+  const invColour = indexData?.investment_colour ?? "#0ea5e9";
+
+  const effectiveActiveMonthYears = useMemo(() => {
+    if (periodMode === "custom") return selectedMonthYears;
+    if (periodMode === "all") return [];
+    return indexData?.active_month_years ?? [];
+  }, [periodMode, selectedMonthYears, indexData?.active_month_years]);
+
+  useEffect(() => {
+    if (periodMode !== "default") return;
+    const anchor = indexData?.active_month_years?.[0] ?? indexData?.default_month_year;
+    if (anchor && anchor > 190000) {
+      setFilterYear(Math.floor(anchor / 100));
+    }
+  }, [periodMode, indexData?.active_month_years, indexData?.default_month_year]);
+
+  const countsByMonthForYear = useMemo(
+    () => buildCountsByMonthForYear(indexData?.month_year_counts, filterYear),
+    [indexData?.month_year_counts, filterYear],
+  );
+
+  const availableYears = useMemo(
+    () => buildAvailableYears(indexData?.available_years, filterYear),
+    [indexData?.available_years, filterYear],
+  );
+
+  const groupedByPeriod = useMemo(() => {
+    const groups: Array<{
+      monthYear: number;
+      year: number;
+      month: number;
+      rows: InvestmentDto[];
+      totalCents: number;
+    }> = [];
+    const idxByPeriod = new Map<number, number>();
+    for (const inv of investments) {
+      const my = inv.year * 100 + inv.month;
+      let idx = idxByPeriod.get(my);
+      if (idx === undefined) {
+        idx = groups.length;
+        idxByPeriod.set(my, idx);
+        groups.push({ monthYear: my, year: inv.year, month: inv.month, rows: [], totalCents: 0 });
+      }
+      groups[idx].rows.push(inv);
+      groups[idx].totalCents += inv.price;
+    }
+    return groups;
+  }, [investments]);
+
+  const handleApiError = (err: unknown) => {
+    const msg =
       err instanceof ApiClientError
         ? translateErrorKey(locale, err.body.error_key)
-        : t.errors.generic,
-    );
+        : t.errors.generic;
+    setErrorText(msg);
+    setNotice(msg);
+    notifyError(msg);
   };
 
-  const createMutation = useMutation({
+  const invalidateInvestmentQueries = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["investments"] });
+    await queryClient.invalidateQueries({ queryKey: ["piggy-banks"] });
+    if (investmentId !== undefined) {
+      await queryClient.invalidateQueries({ queryKey: ["investment", investmentId] });
+    }
+  };
+
+  const saveInvestmentMutation = useMutation({
+    mutationFn: async () => {
+      if (view === "edit" && investmentId !== undefined) {
+        return updateInvestmentApi(investmentId, {
+          description: description.trim(),
+          date,
+          price: priceCents,
+          user_bank_account_id: activeFormBankId,
+          investment_type_id: activeFormTypeId,
+        });
+      }
+      return createInvestmentApi({
+        description: description.trim(),
+        date,
+        price: priceCents,
+        user_bank_account_id: activeFormBankId,
+        investment_type_id: activeFormTypeId,
+      });
+    },
+    onSuccess: async () => {
+      setErrorText(null);
+      notifySuccess(t.savedNotice);
+      await invalidateInvestmentQueries();
+      navigate("/piggy-banks");
+    },
+    onError: handleApiError,
+  });
+
+  const deleteInvestmentMutation = useMutation({
+    mutationFn: (id: number) => deleteInvestmentApi(id),
+    onSuccess: async () => {
+      setErrorText(null);
+      setDeleteTarget(null);
+      await invalidateInvestmentQueries();
+      if (view === "show" || view === "edit") {
+        navigate("/piggy-banks");
+      }
+    },
+    onError: handleApiError,
+  });
+
+  const createPbMutation = useMutation({
     mutationFn: () =>
       createPiggyBankApi({
         source_cash_transaction_id: activeSourceId,
@@ -80,20 +310,18 @@ export function PiggyBanksPage({ view = "index" }: { view?: "index" | "new" } = 
       }),
     onSuccess: () => {
       setNotice(null);
-      void queryClient.invalidateQueries({ queryKey: ["piggy-banks"] });
-      if (view === "new") navigate("/piggy-banks");
+      void invalidateInvestmentQueries();
     },
-    onError: onErr,
+    onError: handleApiError,
   });
 
-  const deleteMutation = useMutation({
+  const deletePbMutation = useMutation({
     mutationFn: (id: number) => deletePiggyBankApi(id),
     onSuccess: () => {
       setNotice(null);
-      void queryClient.invalidateQueries({ queryKey: ["piggy-banks"] });
-      if (view === "new") navigate("/piggy-banks");
+      void invalidateInvestmentQueries();
     },
-    onError: onErr,
+    onError: handleApiError,
   });
 
   const previewMutation = useMutation({
@@ -106,10 +334,9 @@ export function PiggyBanksPage({ view = "index" }: { view?: "index" | "new" } = 
       }),
     onSuccess: (data) => {
       setPlan(data);
-      setReconcileModalOpen(true);
       setNotice(data.reason_code ? `Preview: ${data.reason_code}` : null);
     },
-    onError: onErr,
+    onError: handleApiError,
   });
 
   const applyMutation = useMutation({
@@ -119,212 +346,704 @@ export function PiggyBanksPage({ view = "index" }: { view?: "index" | "new" } = 
         return_cash_transaction_id: plan.return_cash_transaction_id,
         observed_net_cents: plan.observed_net_cents,
         observed_on: plan.observed_on,
-        installment_date: installmentDate || plan.installment_date || undefined,
+        installment_date: plan.installment_date ?? undefined,
         digest: plan.digest,
       });
     },
     onSuccess: (res) => {
-      setPlan(res.plan);
-      setReconcileModalOpen(false);
-      setNotice(`Reconciliation ${res.status}`);
-      void queryClient.invalidateQueries({ queryKey: ["piggy-banks"] });
+      setPlan(null);
+      setNotice(`Applied: ${res.status}`);
+      notifySuccess(t.savedNotice);
+      void invalidateInvestmentQueries();
     },
-    onError: onErr,
+    onError: handleApiError,
   });
 
-  if (view === "new") {
+  // --- Dedicated #new / #edit view ---
+  if (view === "new" || view === "edit") {
+    const isEdit = view === "edit";
     return (
-      <FormScreenShell title={t.newPiggyBank} backTo="/piggy-banks" errorText={notice}>
-        <div className="space-y-4">
-          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-1">
-              <Label htmlFor="pb-source">Source Cash Tx</Label>
-              <select
-                id="pb-source"
-                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
-                value={activeSourceId || ""}
-                onChange={(e) => setSourceCashId(e.target.value)}
-              >
-                {cashTransactions.map((tx) => (
-                  <option key={tx.id} value={tx.id}>
-                    {tx.description} ({formatCents(tx.price, intlLocale)})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <DatetimePickerInput
-              id="pb-return-date"
-              label="Return Date"
-              value={returnDate}
-              onChange={setReturnDate}
+      <FormScreenShell
+        title={
+          isEdit
+            ? `${t.editLabel}: ${detailQuery.data?.description ?? `#${investmentId}`}`
+            : duplicateFrom
+              ? isPt
+                ? "Duplicar Investimento"
+                : "Duplicate Investment"
+              : isPt
+                ? "Novo Investimento"
+                : "New Investment"
+        }
+        backTo="/piggy-banks"
+        errorText={errorText}
+      >
+        <form
+          className="grid gap-4 sm:grid-cols-2"
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            if (!activeFormBankId || !activeFormTypeId) return;
+            saveInvestmentMutation.mutate();
+          }}
+        >
+          <div className="space-y-1 sm:col-span-2">
+            <Label htmlFor="inv-desc">{t.descriptionLabel}</Label>
+            <Input
+              id="inv-desc"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              required
             />
-            <CurrencyInput
-              id="pb-return-price"
-              label="Return Price"
-              valueCents={returnPrice}
-              onChangeCents={setReturnPrice}
-            />
-            <div className="space-y-1">
-              <Label htmlFor="pb-iof-date">IOF Exempt On (optional)</Label>
-              <Input
-                id="pb-iof-date"
-                type="date"
-                value={iofExemptOn}
-                onChange={(e) => setIofExemptOn(e.target.value)}
-              />
-            </div>
           </div>
-          <Button
-            disabled={activeSourceId === 0 || createMutation.isPending}
-            onClick={() => createMutation.mutate()}
-          >
-            Link Piggy Bank
-          </Button>
-        </div>
+
+          <DatetimePickerInput
+            id="inv-date"
+            label={t.dateLabel}
+            value={date}
+            onChange={setDate}
+            required
+          />
+
+          <CurrencyInput
+            id="inv-price"
+            label={t.amountLabel}
+            valueCents={priceCents}
+            onChangeCents={setPriceCents}
+          />
+
+          <div className="space-y-1">
+            <Label htmlFor="inv-bank">{t.bankAccountLabel}</Label>
+            <Select
+              id="inv-bank"
+              ariaLabel={t.bankAccountLabel}
+              value={String(activeFormBankId || "")}
+              onValueChange={setFormBankId}
+              options={bankOptions}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="inv-type">{isPt ? "Tipo de Investimento" : "Investment Type"}</Label>
+            <Select
+              id="inv-type"
+              ariaLabel={isPt ? "Tipo de Investimento" : "Investment Type"}
+              value={String(activeFormTypeId || "")}
+              onValueChange={setFormTypeId}
+              options={typeOptions}
+            />
+          </div>
+
+          <div className="flex justify-end sm:col-span-2">
+            <Button
+              type="submit"
+              disabled={!activeFormBankId || !activeFormTypeId || saveInvestmentMutation.isPending}
+            >
+              {isEdit ? t.saveChanges : isPt ? "Salvar" : "Save"}
+            </Button>
+          </div>
+        </form>
       </FormScreenShell>
     );
   }
 
+  // --- Dedicated #show view ---
+  if (view === "show" && investmentId !== undefined) {
+    const inv = detailQuery.data;
+    return (
+      <FormScreenShell
+        title={inv?.description || `#${investmentId}`}
+        backTo="/piggy-banks"
+        errorText={errorText}
+      >
+        {inv ? (
+          <div className="space-y-5 text-sm">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <div className="text-xs text-muted-foreground">{t.amountLabel}</div>
+                <div className="font-mono text-base font-bold">
+                  {formatCents(inv.price, intlLocale)}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">{t.dateLabel}</div>
+                <div>{formatShorterDate(inv.date, locale)}</div>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">{t.bankAccountLabel}</div>
+                <SafeLink
+                  to={`/cash?user_bank_account_id=${inv.user_bank_account_id}`}
+                  className="font-medium text-emerald-700 underline dark:text-emerald-400"
+                >
+                  {inv.user_bank_account_name}
+                </SafeLink>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">
+                  {isPt ? "Tipo de Investimento" : "Investment Type"}
+                </div>
+                <Badge variant="secondary">{inv.investment_type_name}</Badge>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+              <SafeLink
+                to={`/piggy-banks/${inv.id}/edit`}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                {t.editLabel}
+              </SafeLink>
+              <SafeLink
+                to={`/piggy-banks/new?duplicate_from=${inv.id}`}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {isPt ? "Duplicar" : "Duplicate"}
+              </SafeLink>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                onClick={() => deleteInvestmentMutation.mutate(inv.id)}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {t.deleteItem}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">Loading...</p>
+        )}
+      </FormScreenShell>
+    );
+  }
+
+  // --- #index view (C3 parity) ---
+  const hasActiveFilters =
+    Boolean(search.trim()) ||
+    filterBankIds.length > 0 ||
+    filterTypeIds.length > 0 ||
+    periodMode !== "default";
+
+  const clearAllFilters = () => {
+    setSearch("");
+    setFilterBankIds([]);
+    setFilterTypeIds([]);
+    setPeriodMode("default");
+    setSelectedMonthYears([]);
+  };
+
+  const periodGridRightButtons = (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-8"
+        onClick={() => setShowMonthGrid((v) => !v)}
+      >
+        <CalendarDays className="h-3.5 w-3.5" />
+        {showMonthGrid
+          ? isPt
+            ? "Ocultar grade de períodos"
+            : "Hide period grid"
+          : isPt
+            ? "Exibir grade de períodos"
+            : "Show period grid"}
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-8"
+        onClick={() => setPbModalOpen(true)}
+      >
+        <Scale className="h-3.5 w-3.5" />
+        <span>{isPt ? "Cofrinhos & Conciliar" : "Piggy Banks & Reconcile"}</span>
+      </Button>
+      <SafeLink
+        to="/piggy-banks/new"
+        className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-xs hover:bg-primary/90"
+      >
+        <Plus className="h-3.5 w-3.5" />
+        <span>{isPt ? "Novo Investimento" : "New Investment"}</span>
+      </SafeLink>
+    </>
+  );
+
+  const monthFmtHeader = new Intl.DateTimeFormat(intlLocale, {
+    month: "long",
+    year: "numeric",
+  });
+
   return (
     <div className="w-full space-y-6">
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-          <CardTitle>
-            {t.piggyBanksTitle}{" "}
-            <span className="text-xs font-normal text-muted-foreground">({piggyBanks.length})</span>
-          </CardTitle>
-          <IndexActionLink to="/piggy-banks/new" label={t.newPiggyBank} />
-        </CardHeader>
-        <CardContent className="space-y-3">
+      <FloatingTotalBookmark
+        totalCents={totalFilteredCents}
+        intlLocale={intlLocale}
+        label={isPt ? "Total filtrado" : "Filtered total"}
+      />
+
+      {errorText && (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+        >
+          {errorText}
+        </div>
+      )}
+
+      <div className="space-y-3 rounded-lg border border-border bg-card p-3 shadow-xs">
+        {showMonthGrid ? (
+          <MonthYearSelector
+            year={filterYear}
+            month={null}
+            selectedMonthYears={effectiveActiveMonthYears}
+            years={availableYears}
+            countsByMonth={countsByMonthForYear}
+            rightSlot={periodGridRightButtons}
+            onChangeYear={(y) => setFilterYear(y)}
+            onSelectMonth={() => {}}
+            onToggleMonthYear={(my) => {
+              const base = effectiveActiveMonthYears;
+              const next = base.includes(my) ? base.filter((x) => x !== my) : [...base, my];
+              if (next.length === 0) {
+                setPeriodMode("all");
+                setSelectedMonthYears([]);
+              } else {
+                setPeriodMode("custom");
+                setSelectedMonthYears(next);
+              }
+            }}
+            onSelectOnlyMonthYear={(my) => {
+              setPeriodMode("custom");
+              setSelectedMonthYears([my]);
+            }}
+            onToggleMonthYearRange={(fromMy, toMy) => {
+              const startM = Math.max(1, fromMy % 100);
+              const endM = Math.min(12, toMy % 100);
+              const yr = Math.floor(fromMy / 100);
+              const range = Array.from(
+                { length: endM - startM + 1 },
+                (_, idx) => yr * 100 + startM + idx,
+              );
+              const next = new Set(effectiveActiveMonthYears);
+              for (const item of range) {
+                if (next.has(item)) next.delete(item);
+                else next.add(item);
+              }
+              const arr = Array.from(next);
+              if (arr.length === 0) {
+                setPeriodMode("all");
+                setSelectedMonthYears([]);
+              } else {
+                setPeriodMode("custom");
+                setSelectedMonthYears(arr);
+              }
+            }}
+            onSelectAll={() => {
+              setPeriodMode("all");
+              setSelectedMonthYears([]);
+            }}
+          />
+        ) : (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {periodGridRightButtons}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 p-2.5">
+          <Input
+            id="search_term"
+            aria-label={t.searchPlaceholder}
+            className="min-w-48 flex-1 bg-background sm:max-w-xs"
+            placeholder={isPt ? "Buscar investimentos..." : "Search investments..."}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+
+          <MultiSelect
+            ariaLabel={t.bankAccountLabel}
+            className="w-full sm:w-52"
+            placeholder={isPt ? "Contas Bancárias" : "Bank Accounts"}
+            values={filterBankIds}
+            onValuesChange={setFilterBankIds}
+            options={bankOptions}
+            selectAllLabel={t.allMonths}
+            searchPlaceholder={t.searchPlaceholder}
+            emptyText={isPt ? "Sem opções" : "No options"}
+            selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
+          />
+
+          <MultiSelect
+            ariaLabel={isPt ? "Tipos de Investimento" : "Investment Types"}
+            className="w-full sm:w-52"
+            placeholder={isPt ? "Tipos" : "Investment Types"}
+            values={filterTypeIds}
+            onValuesChange={setFilterTypeIds}
+            options={typeOptions}
+            selectAllLabel={t.allMonths}
+            searchPlaceholder={t.searchPlaceholder}
+            emptyText={isPt ? "Sem opções" : "No options"}
+            selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
+          />
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-9"
+            disabled={!hasActiveFilters}
+            onClick={clearAllFilters}
+          >
+            <X className="h-3.5 w-3.5" />
+            {isPt ? "Limpar" : "Clear"}
+          </Button>
+        </div>
+      </div>
+
+      {groupedByPeriod.length === 0 ? (
+        <div className="rounded-lg border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+          {t.noTransactions}
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {groupedByPeriod.map((group) => {
+            const rawLabel = monthFmtHeader.format(new Date(group.year, group.month - 1, 1));
+            const periodLabel = rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
+            return (
+              <fieldset
+                key={group.monthYear}
+                className="rounded-lg border border-border bg-card/40 p-3"
+              >
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <MonthYearHeader periodLabel={periodLabel} totalCents={group.totalCents} />
+                </div>
+
+                <ul className="space-y-3">
+                  {group.rows.map((inv) => {
+                    const desc = inv.description || inv.investment_type_name;
+                    const returnPct =
+                      inv.piggy_bank_return_price && inv.piggy_bank_return_price > 0
+                        ? Math.min(
+                            100,
+                            Math.round((Math.abs(inv.price) / inv.piggy_bank_return_price) * 100),
+                          )
+                        : null;
+
+                    return (
+                      <li
+                        key={inv.id}
+                        data-tx-row
+                        className="space-y-3 rounded-xl border border-border bg-card p-4 text-sm shadow-2xs transition-colors hover:bg-muted/20"
+                        style={{ borderLeftWidth: "4px", borderLeftColor: invColour }}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <span className="font-mono text-xs text-muted-foreground">
+                              {formatShorterDate(inv.date, locale)}
+                            </span>
+                            <SafeLink
+                              to={`/piggy-banks/${inv.id}/edit`}
+                              className="font-semibold underline underline-offset-3 hover:opacity-80"
+                            >
+                              {desc}
+                            </SafeLink>
+                            <SafeLink
+                              to={`/cash?user_bank_account_id=${inv.user_bank_account_id}`}
+                              className="rounded border border-emerald-700/40 bg-emerald-700 px-2 py-0.5 text-xs font-semibold text-white hover:bg-emerald-800"
+                            >
+                              {inv.user_bank_account_name}
+                            </SafeLink>
+                            <Badge variant="secondary">{inv.investment_type_name}</Badge>
+                          </div>
+
+                          <div className="flex items-center gap-1">
+                            <SafeLink
+                              to={`/piggy-banks/${inv.id}`}
+                              className={ACTION_ICON_BTN}
+                              aria-label={`Show ${desc}`}
+                              title={`Show ${desc}`}
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </SafeLink>
+                            <SafeLink
+                              to={`/piggy-banks/new?duplicate_from=${inv.id}`}
+                              className={ACTION_ICON_BTN}
+                              aria-label={`Duplicate ${desc}`}
+                              title={`Duplicate ${desc}`}
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                            </SafeLink>
+                            {inv.piggy_bank_return_cash_transaction_id && (
+                              <button
+                                type="button"
+                                className={ACTION_ICON_BTN}
+                                aria-label={`Reconcile ${desc}`}
+                                title={`Reconcile ${desc}`}
+                                onClick={() => {
+                                  const retId = inv.piggy_bank_return_cash_transaction_id!;
+                                  setReconcileReturnId(retId);
+                                  setObservedNet(inv.piggy_bank_return_price ?? Math.abs(inv.price));
+                                  setPbModalOpen(true);
+                                  previewMutation.mutate(retId);
+                                }}
+                              >
+                                <Scale className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(inv)}
+                              aria-label={`Delete ${desc}`}
+                              title={`Delete ${desc}`}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-red-200 bg-background/90 text-red-700 shadow-2xs transition-colors hover:border-red-600 hover:bg-red-600 hover:text-white dark:border-red-900/60 dark:text-red-400"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
+                          <div className="rounded-lg border border-border/70 bg-muted/20 px-2.5 py-1.5">
+                            <div className="text-[10px] font-semibold uppercase text-muted-foreground">
+                              {t.amountLabel}
+                            </div>
+                            <div className="font-mono font-semibold">
+                              {formatCents(inv.price, intlLocale)}
+                            </div>
+                          </div>
+                          {inv.piggy_bank_return_price !== null && (
+                            <div className="rounded-lg border border-border/70 bg-muted/20 px-2.5 py-1.5">
+                              <div className="text-[10px] font-semibold uppercase text-muted-foreground">
+                                {isPt ? "Retorno Cofrinho" : "Piggy Return"}
+                              </div>
+                              <div className="font-mono font-semibold">
+                                {formatCents(inv.piggy_bank_return_price, intlLocale)}
+                              </div>
+                            </div>
+                          )}
+                          {inv.piggy_bank_iof_exempt_on && (
+                            <div className="rounded-lg border border-border/70 bg-muted/20 px-2.5 py-1.5">
+                              <div className="text-[10px] font-semibold uppercase text-muted-foreground">
+                                {isPt ? "Isenção IOF" : "IOF Exempt On"}
+                              </div>
+                              <div className="font-mono font-semibold">
+                                {inv.piggy_bank_iof_exempt_on}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {returnPct !== null && (
+                          <div
+                            role="progressbar"
+                            aria-label={`${desc} return progress`}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={returnPct}
+                            className="h-2 w-full overflow-hidden rounded-full bg-muted"
+                          >
+                            <div
+                              className="h-full rounded-full bg-sky-600 transition-all"
+                              style={{ width: `${returnPct}%` }}
+                            />
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </fieldset>
+            );
+          })}
+        </div>
+      )}
+
+      <MobileFloatingNav onCreate={() => navigate("/piggy-banks/new")} />
+
+      <ModalDialog
+        open={pbModalOpen}
+        title={isPt ? "Cofrinhos & Conciliação" : "Piggy Banks & Reconciliation"}
+        onClose={() => {
+          setPbModalOpen(false);
+          setPlan(null);
+        }}
+      >
+        <div className="max-h-[75vh] space-y-5 overflow-y-auto pr-1 text-sm">
           {notice && (
-            <p className="text-sm text-muted-foreground" role="status">
+            <p className="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs" role="status">
               {notice}
             </p>
           )}
-          {piggyBanks.map((pb) => (
-            <div
-              key={pb.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
-            >
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 font-medium">
-                  <span>{pb.source_description}</span>
-                  <Badge variant={pb.iof_status === "available" ? "default" : "secondary"}>
-                    IOF: {pb.iof_status}
-                    {pb.days_until_iof_exempt !== null && pb.iof_status === "waiting"
-                      ? ` (${pb.days_until_iof_exempt}d)`
-                      : ""}
-                  </Badge>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Return {formatCents(pb.return_price, intlLocale)} on {pb.return_date} — Remaining{" "}
-                  {formatCents(pb.return_remaining_cents, intlLocale)}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                {pb.return_cash_transaction_id && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      const retId = pb.return_cash_transaction_id ?? 0;
-                      setReconcileReturnId(retId);
-                      setObservedNet(pb.return_price);
-                      previewMutation.mutate(retId);
-                    }}
-                  >
-                    Reconcile
-                  </Button>
-                )}
-                <Button variant="outline" size="sm" onClick={() => deleteMutation.mutate(pb.id)}>
-                  {t.deleteItem}
-                </Button>
-              </div>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t.reconcileTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid gap-3 md:grid-cols-3">
-            <CurrencyInput
-              id="rec-observed-net"
-              label="Observed Net"
-              valueCents={observedNet}
-              onChangeCents={setObservedNet}
-            />
-            <DatetimePickerInput
-              id="rec-observed-on"
-              label="Observed On"
-              value={observedOn}
-              onChange={setObservedOn}
-            />
-            <div className="space-y-1">
-              <Label htmlFor="rec-inst-date">Installment Date (optional)</Label>
-              <Input
-                id="rec-inst-date"
-                type="date"
-                value={installmentDate}
-                onChange={(e) => setInstallmentDate(e.target.value)}
+          <div className="space-y-2">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              {t.piggyBanksTitle} ({piggyBanks.length})
+            </h4>
+            {piggyBanks.length === 0 ? (
+              <p className="text-xs text-muted-foreground">{t.noTransactions}</p>
+            ) : (
+              <div className="space-y-2">
+                {piggyBanks.map((pb) => (
+                  <div
+                    key={pb.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-2.5"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2 font-medium">
+                        <span>{pb.source_description}</span>
+                        <Badge variant={pb.iof_status === "available" ? "default" : "secondary"}>
+                          IOF: {pb.iof_status}
+                          {pb.days_until_iof_exempt !== null && pb.iof_status === "waiting"
+                            ? ` (${pb.days_until_iof_exempt}d)`
+                            : ""}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Return {formatCents(pb.return_price, intlLocale)} on {pb.return_date} —{" "}
+                        Remaining {formatCents(pb.return_remaining_cents, intlLocale)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {pb.return_cash_transaction_id && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => {
+                            const retId = pb.return_cash_transaction_id ?? 0;
+                            setReconcileReturnId(retId);
+                            setObservedNet(pb.return_price);
+                            previewMutation.mutate(retId);
+                          }}
+                        >
+                          Reconcile
+                        </Button>
+                      )}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => deletePbMutation.mutate(pb.id)}
+                      >
+                        {t.deleteItem}
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-3 border-t border-border pt-4">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              {t.newPiggyBank}
+            </h4>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor="pb-source">Source Cash Transaction</Label>
+                <Select
+                  id="pb-source"
+                  ariaLabel="Source Cash Transaction"
+                  value={String(activeSourceId || "")}
+                  onValueChange={setSourceCashId}
+                  options={cashTransactions.map((tx) => ({
+                    value: String(tx.id),
+                    label: `${tx.description} (${formatCents(tx.price, intlLocale)})`,
+                  }))}
+                />
+              </div>
+              <DatetimePickerInput
+                id="pb-ret-date"
+                label="Return Date"
+                value={returnDate}
+                onChange={setReturnDate}
+                required
+              />
+              <CurrencyInput
+                id="pb-ret-price"
+                label="Return Price"
+                valueCents={returnPrice}
+                onChangeCents={setReturnPrice}
+              />
+              <DatetimePickerInput
+                id="pb-iof"
+                label="IOF Exempt On"
+                value={iofExemptOn}
+                onChange={setIofExemptOn}
               />
             </div>
-          </div>
-          <div className="flex gap-2">
             <Button
-              variant="secondary"
-              disabled={activeReturnId === 0 || previewMutation.isPending}
-              onClick={() => previewMutation.mutate(undefined)}
+              type="button"
+              size="sm"
+              disabled={!activeSourceId || createPbMutation.isPending}
+              onClick={() => createPbMutation.mutate()}
             >
-              {t.previewReconciliation}
+              Link Piggy Bank
             </Button>
           </div>
-        </CardContent>
-      </Card>
 
-      <ModalDialog
-        open={reconcileModalOpen && plan !== null}
-        title={t.reconcileTitle}
-        onClose={() => setReconcileModalOpen(false)}
-      >
-        {plan && (
-          <div className="space-y-4 text-sm">
-            <div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-muted/30 p-3 text-xs sm:grid-cols-3">
-              <div>
-                <div className="text-muted-foreground">Status</div>
-                <div className="font-semibold">{plan.status}</div>
-              </div>
-              <div>
-                <div className="text-muted-foreground">Delta</div>
-                <div className="font-mono font-semibold">
-                  {formatCents(plan.delta_cents, intlLocale)}
-                </div>
-              </div>
-              <div>
-                <div className="text-muted-foreground">Safe Date</div>
-                <div className="font-semibold">{plan.installment_date ?? "N/A"}</div>
-              </div>
+          <div className="space-y-3 border-t border-border pt-4">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              {t.reconcileTitle}
+            </h4>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <CurrencyInput
+                id="rec-observed-net"
+                label="Observed Net"
+                valueCents={observedNet}
+                onChangeCents={setObservedNet}
+              />
+              <DatetimePickerInput
+                id="rec-observed-on"
+                label="Observed On"
+                value={observedOn}
+                onChange={setObservedOn}
+              />
+              <DatetimePickerInput
+                id="rec-inst-date"
+                label="Installment Date"
+                value={installmentDate}
+                onChange={setInstallmentDate}
+              />
             </div>
-            {plan.reason_code && <Badge variant="destructive">{plan.reason_code}</Badge>}
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setReconcileModalOpen(false)}>
-                {t.closeLabel}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!activeReturnId || previewMutation.isPending}
+                onClick={() => previewMutation.mutate(undefined)}
+              >
+                Preview Reconciliation
               </Button>
-              {plan.status === "ready" && plan.digest && (
+              {plan && (
                 <Button
-                  disabled={applyMutation.isPending}
+                  type="button"
+                  size="sm"
+                  disabled={!plan.digest || applyMutation.isPending}
                   onClick={() => applyMutation.mutate()}
                 >
-                  {t.applyReconciliation}
+                  Apply Reconciliation
                 </Button>
               )}
             </div>
+            {plan && (
+              <div className="rounded-md border border-border bg-muted/30 p-2.5 text-xs">
+                <p className="font-medium">Status: {plan.status}</p>
+                <p>Delta: {formatCents(plan.delta_cents, intlLocale)}</p>
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </ModalDialog>
+
+      <ConfirmDeleteDialog
+        open={deleteTarget !== null}
+        targetName={deleteTarget?.description ?? deleteTarget?.investment_type_name ?? null}
+        pending={deleteInvestmentMutation.isPending}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => deleteTarget && deleteInvestmentMutation.mutate(deleteTarget.id)}
+      />
     </div>
   );
 }

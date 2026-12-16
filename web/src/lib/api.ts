@@ -43,6 +43,7 @@ import type { ConversationSummaryDto } from "@/types/generated/ConversationSumma
 import type { CreateBudgetRequest } from "@/types/generated/CreateBudgetRequest";
 import type { CreateCardTransactionRequest } from "@/types/generated/CreateCardTransactionRequest";
 import type { CreateCashTransactionRequest } from "@/types/generated/CreateCashTransactionRequest";
+import type { CreateInvestmentRequest } from "@/types/generated/CreateInvestmentRequest";
 import type { CreateCategoryRequest } from "@/types/generated/CreateCategoryRequest";
 import type { CreateContextRequest } from "@/types/generated/CreateContextRequest";
 import type { CreateEntityRequest } from "@/types/generated/CreateEntityRequest";
@@ -69,6 +70,9 @@ import type { FiscalReceiptDraftListResponse } from "@/types/generated/FiscalRec
 import type { FriendshipDto } from "@/types/generated/FriendshipDto";
 import type { FriendshipListResponse } from "@/types/generated/FriendshipListResponse";
 import type { HealthResponse } from "@/types/generated/HealthResponse";
+import type { InvestmentDto } from "@/types/generated/InvestmentDto";
+import type { InvestmentListResponse } from "@/types/generated/InvestmentListResponse";
+import type { InvestmentTypeDto } from "@/types/generated/InvestmentTypeDto";
 import type { LineItemListResponse } from "@/types/generated/LineItemListResponse";
 import type { LoginRequest } from "@/types/generated/LoginRequest";
 import type { MeResponse } from "@/types/generated/MeResponse";
@@ -107,6 +111,7 @@ import type { UpdateCashTransactionRequest } from "@/types/generated/UpdateCashT
 import type { UpdateCategoryRequest } from "@/types/generated/UpdateCategoryRequest";
 import type { UpdateEntityRequest } from "@/types/generated/UpdateEntityRequest";
 import type { UpdateFriendshipRequest } from "@/types/generated/UpdateFriendshipRequest";
+import type { UpdateInvestmentRequest } from "@/types/generated/UpdateInvestmentRequest";
 import type { UpdatePiggyBankRequest } from "@/types/generated/UpdatePiggyBankRequest";
 import type { UpdateProfileRequest } from "@/types/generated/UpdateProfileRequest";
 import type { UpdateSubscriptionRequest } from "@/types/generated/UpdateSubscriptionRequest";
@@ -919,6 +924,57 @@ export function executeMessageActionApi(
       body: JSON.stringify(payload),
     },
   );
+}
+
+export function listInvestmentTypes(): Promise<InvestmentTypeDto[]> {
+  return apiFetch<InvestmentTypeDto[]>("/api/v1/investment_types");
+}
+
+export function listInvestments(filters: {
+  search?: string;
+  user_bank_account_ids?: number[];
+  investment_type_ids?: number[];
+  month_years?: number[];
+  all_month_years?: boolean;
+  use_default_period?: boolean;
+} = {}): Promise<InvestmentListResponse> {
+  return apiFetch<InvestmentListResponse>(
+    `/api/v1/investments${buildQuery({
+      search: filters.search,
+      user_bank_account_ids: csvParam(filters.user_bank_account_ids),
+      investment_type_ids: csvParam(filters.investment_type_ids),
+      month_years: csvParam(filters.month_years),
+      all_month_years: filters.all_month_years ? true : undefined,
+      use_default_period: filters.use_default_period ? true : undefined,
+    })}`,
+  );
+}
+
+export function fetchInvestment(id: number): Promise<InvestmentDto> {
+  return apiFetch<InvestmentDto>(`/api/v1/investments/${id}`);
+}
+
+export function createInvestmentApi(payload: CreateInvestmentRequest): Promise<InvestmentDto> {
+  return apiFetch<InvestmentDto>("/api/v1/investments", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateInvestmentApi(
+  id: number,
+  payload: UpdateInvestmentRequest,
+): Promise<InvestmentDto> {
+  return apiFetch<InvestmentDto>(`/api/v1/investments/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteInvestmentApi(id: number): Promise<void> {
+  return apiFetch<void>(`/api/v1/investments/${id}`, {
+    method: "DELETE",
+  });
 }
 
 export function listPiggyBanks(): Promise<PiggyBankListResponse> {

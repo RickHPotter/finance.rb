@@ -417,3 +417,92 @@ async fn piggy_bank_reconciliation_preview_stale_guard_and_apply() {
 
     cleanup_user(&pool, seeded.user_id).await;
 }
+
+#[tokio::test]
+async fn investments_crud_period_default_and_filters() {
+    let config = test_config();
+    let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
+    let seeded = seed_user(&pool, &config.jwt_secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+
+    let inv_type_id: i64 = sqlx::query_scalar(
+        "INSERT INTO investment_types (investment_type_name_fallback, investment_type_code, built_in, created_at, updated_at) \
+         VALUES ('CDB Test', 'cdb_test', false, NOW(), NOW()) RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let (types_st, types_json) =
+        send_json(&app, "GET", "/api/v1/investment_types", &seeded.token, None).await;
+    assert_eq!(types_st, StatusCode::OK);
+    assert!(
+        types_json
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["id"].as_i64() == Some(inv_type_id))
+    );
+
+    let (cr_st, created) = send_json(
+        &app,
+        "POST",
+        "/api/v1/investments",
+        &seeded.token,
+        Some(serde_json::json!({
+            "description": "CDB Liquidez",
+            "date": "2026-03-10",
+            "price": 100_000,
+            "user_bank_account_id": seeded.bank_account_id,
+            "investment_type_id": inv_type_id
+        })),
+    )
+    .await;
+    assert_eq!(cr_st, StatusCode::CREATED);
+    let inv_id = created["id"].as_i64().unwrap();
+    assert_eq!(created["month"], 3);
+    assert_eq!(created["year"], 2026);
+
+    let (idx_st, idx_json) = send_json(
+        &app,
+        "GET",
+        &format!(
+            "/api/v1/investments?use_default_period=true&search=Liquidez&user_bank_account_ids={}&investment_type_ids={}",
+            seeded.bank_account_id, inv_type_id
+        ),
+        &seeded.token,
+        None,
+    )
+    .await;
+    assert_eq!(idx_st, StatusCode::OK);
+    assert_eq!(idx_json["default_month_year"], 202_603);
+    assert_eq!(idx_json["investments"].as_array().unwrap().len(), 1);
+    assert_eq!(idx_json["total_filtered_cents"], 100_000);
+
+    let (up_st, updated) = send_json(
+        &app,
+        "PATCH",
+        &format!("/api/v1/investments/{inv_id}"),
+        &seeded.token,
+        Some(serde_json::json!({ "price": 125_000 })),
+    )
+    .await;
+    assert_eq!(up_st, StatusCode::OK);
+    assert_eq!(updated["price"], 125_000);
+
+    let (del_st, _) = send_json(
+        &app,
+        "DELETE",
+        &format!("/api/v1/investments/{inv_id}"),
+        &seeded.token,
+        None,
+    )
+    .await;
+    assert_eq!(del_st, StatusCode::NO_CONTENT);
+
+    cleanup_user(&pool, seeded.user_id).await;
+    let _ = sqlx::query("DELETE FROM investment_types WHERE id = $1")
+        .bind(inv_type_id)
+        .execute(&pool)
+        .await;
+}

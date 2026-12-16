@@ -523,6 +523,32 @@ const piggyBanksNewRoute = createRoute({
   ),
 });
 
+const piggyBanksShowRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/piggy-banks/$investmentId",
+  component: () => {
+    const { investmentId } = piggyBanksShowRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <PiggyBanksPage view="show" investmentId={Number(investmentId)} />
+      </ProtectedRoute>
+    );
+  },
+});
+
+const piggyBanksEditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/piggy-banks/$investmentId/edit",
+  component: () => {
+    const { investmentId } = piggyBanksEditRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <PiggyBanksPage view="edit" investmentId={Number(investmentId)} />
+      </ProtectedRoute>
+    );
+  },
+});
+
 const auditsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/audits",
@@ -683,6 +709,8 @@ const routeTree = rootRoute.addChildren([
   exchangesNewRoute,
   piggyBanksRoute,
   piggyBanksNewRoute,
+  piggyBanksShowRoute,
+  piggyBanksEditRoute,
   auditsRoute,
   categoriesRoute,
   categoriesNewRoute,
