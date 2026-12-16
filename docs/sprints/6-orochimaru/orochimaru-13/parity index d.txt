@@ -32,7 +32,7 @@ D1
 D2
 `Hub - Contexts` (`/contexts`):
 - Keep the current Rust/React UI (preferred over the original Rails UI).
-- **Functionality audit**: `create_context` in `crates/db/src/repos/contexts.rs` currently only inserts a `contexts` row (`cloned_at = NOW()` when `source_context_id` is passed) and does **not** yet deep-clone the source context's ledger records (`cash_transactions`, `card_transactions`, `installments`, `line_items`, `budgets`, `investments`, `subscriptions`, `piggy_banks`, `category_transactions`, `entity_transactions`) like Rails `Logic::ContextCloneService` does. Pending decision: implement real Rust context cloning now in D2 or defer.
+- Implemented fast set-based PostgreSQL deep-cloning in `create_context` (`crates/db/src/repos/contexts.rs`) when `source_context_id` is passed (`clone_core_entities_tx` + `clone_children_and_associations_tx`), cloning references, budgets, subscriptions, cash/card transactions, piggy banks, investments, installments, line items, category/entity allocations, fiscal document links, receipt attachments, and exchanges in a single transaction.
 
 D3 & D4
 `Hub - HealthCheck` (`/status`) & `Hub - Audit` (`/audits`):

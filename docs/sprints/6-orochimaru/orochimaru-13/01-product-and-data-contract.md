@@ -75,7 +75,7 @@ Shared structure across all four screens:
   - **History Content & Menu Icon**: Widen `BalanceTrendSvgChart` and `BalanceExtremesSvgChart` SVG `viewBox` (`width: 1200`) to fill full card width; make the **Low / Current / High** summary tiles more compact; change the `Balance` submenu icon in `AppTabs.tsx` from `TrendingUp` to `PieChart`.
 - **D2 — Hub: Contexts (`/contexts`)**
   - Keep current Rust/React UI.
-  - **Audit Note**: `create_context` in `crates/db/src/repos/contexts.rs` currently inserts only the `contexts` row (`cloned_at = NOW()`) and does not yet deep-clone the source context's ledger data (`Logic::ContextCloneService` parity). Pending user decision whether to implement Rust deep-cloning in `D2` or defer.
+  - **Deep Cloning**: `create_context` (`crates/db/src/repos/contexts.rs`) performs fast set-based PostgreSQL deep-cloning (`clone_core_entities_tx` + `clone_children_and_associations_tx`) inside a single transaction when `source_context_id` is provided, matching `Logic::ContextCloneService`.
 - **D3 & D4 — Hub: HealthCheck & Audit**
   - Deferred to [`orochimaru-16`](file:///home/lovelace/personal/finance.rb/docs/sprints/6-orochimaru/orochimaru-16/01-product-and-data-contract.md) alongside specs parity, following [`orochimaru-14`](file:///home/lovelace/personal/finance.rb/docs/sprints/6-orochimaru/orochimaru-14/01-product-and-data-contract.md) (`#forms`) and [`orochimaru-15`](file:///home/lovelace/personal/finance.rb/docs/sprints/6-orochimaru/orochimaru-15/01-product-and-data-contract.md) (`#show`).
 

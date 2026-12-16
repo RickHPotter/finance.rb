@@ -111,6 +111,21 @@ async fn seed_account(pool: &PgPool, secret: &str) -> TestAccount {
 }
 
 async fn cleanup_account(pool: &PgPool, user_id: i64) {
+    let _ = sqlx::query(
+        "DELETE FROM installments WHERE installment_type = 'CashInstallment' \
+         AND cash_transaction_id IN (SELECT id FROM cash_transactions WHERE user_id = $1)",
+    )
+    .bind(user_id)
+    .execute(pool)
+    .await;
+    let _ = sqlx::query("DELETE FROM cash_transactions WHERE user_id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM budgets WHERE user_id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await;
     let _ = sqlx::query("DELETE FROM user_preferences WHERE user_id = $1")
         .bind(user_id)
         .execute(pool)
@@ -365,4 +380,99 @@ async fn context_isolation_blocks_cross_user_access_and_headers() {
 
     cleanup_account(&pool, alice.user_id).await;
     cleanup_account(&pool, bob.user_id).await;
+}
+
+#[tokio::test]
+async fn cloning_a_context_deep_copies_ledger_transactions_installments_and_budgets() {
+    let config = test_config();
+    let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
+    let seeded = seed_account(&pool, &config.jwt_secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+
+    let cash_tx_id: i64 = sqlx::query_scalar(
+        "INSERT INTO cash_transactions \
+            (description, date, month, year, starting_price, price, paid, cash_installments_count, user_id, context_id, created_at, updated_at) \
+         VALUES ('Main Rent', '2027-02-01', 2, 2027, -10000, -10000, false, 1, $1, $2, NOW(), NOW()) RETURNING id",
+    )
+    .bind(seeded.user_id)
+    .bind(seeded.main_context_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO installments \
+            (installment_type, cash_transaction_id, number, date, month, year, starting_price, price, paid, cash_installments_count, created_at, updated_at) \
+         VALUES ('CashInstallment', $1, 1, '2027-02-01', 2, 2027, -10000, -10000, false, 1, NOW(), NOW())",
+    )
+    .bind(cash_tx_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO budgets \
+            (description, month, year, value, starting_value, remaining_value, balance, inclusive, active, user_id, context_id, created_at, updated_at) \
+         VALUES ('[ Food ]', 2, 2027, -50000, -50000, -50000, 0, true, true, $1, $2, NOW(), NOW())",
+    )
+    .bind(seeded.user_id)
+    .bind(seeded.main_context_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let clone_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/contexts")
+                .header(AUTHORIZATION, format!("Bearer {}", seeded.token))
+                .header(CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "name": "Scenario Clone",
+                        "source_context_id": seeded.main_context_id
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(clone_res.status(), StatusCode::CREATED);
+    let cloned_ctx_id = json_body(clone_res).await["id"].as_i64().unwrap();
+
+    let cloned_tx_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM cash_transactions WHERE user_id = $1 AND context_id = $2",
+    )
+    .bind(seeded.user_id)
+    .bind(cloned_ctx_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(cloned_tx_count, 1);
+
+    let cloned_inst_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM installments i JOIN cash_transactions ct ON ct.id = i.cash_transaction_id \
+         WHERE ct.user_id = $1 AND ct.context_id = $2",
+    )
+    .bind(seeded.user_id)
+    .bind(cloned_ctx_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(cloned_inst_count, 1);
+
+    let cloned_budget_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM budgets WHERE user_id = $1 AND context_id = $2",
+    )
+    .bind(seeded.user_id)
+    .bind(cloned_ctx_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(cloned_budget_count, 1);
+
+    cleanup_account(&pool, seeded.user_id).await;
 }

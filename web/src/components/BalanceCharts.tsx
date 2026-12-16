@@ -124,8 +124,8 @@ export function BalanceTrendSvgChart({
     );
   }
 
-  const width = 640;
-  const height = 210;
+  const width = 1200;
+  const height = 220;
   const padX = 24;
   const padY = 20;
   const vals = points.map((p) => p.balance_cents);
@@ -216,8 +216,8 @@ export function BalanceExtremesSvgChart({
     return null;
   }
 
-  const width = 640;
-  const height = 160;
+  const width = 1200;
+  const height = 180;
   const padX = 24;
   const padY = 18;
   const allVals = extremes.flatMap((e) => [e.highCents, e.lowCents]);
@@ -243,7 +243,7 @@ export function BalanceExtremesSvgChart({
         role="img"
         aria-label="Monthly balance extremes chart"
         viewBox={`0 0 ${width} ${height}`}
-        className="h-40 w-full overflow-visible"
+        className="h-44 w-full overflow-visible"
       >
         {coords.map((c) => (
           <line

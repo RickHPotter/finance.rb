@@ -8,6 +8,7 @@ import {
   HeartPulse,
   Lightbulb,
   MessageSquare,
+  PieChart,
   PiggyBank,
   RefreshCw,
   Search,
@@ -255,7 +256,7 @@ export function AppTabs() {
       key: "balance",
       label: t.subBalance,
       to: "/analysis",
-      icon: TrendingUp,
+      icon: PieChart,
       active: pathname.startsWith("/analysis"),
     },
     {

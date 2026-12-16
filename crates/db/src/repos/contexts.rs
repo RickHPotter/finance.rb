@@ -120,6 +120,8 @@ pub async fn create_derived_context(
     let scenario_key = Uuid::new_v4().to_string();
     let cloned_at_now = source_context_id.is_some();
 
+    let mut tx = pool.begin().await?;
+
     let created = sqlx::query_as::<_, ContextRecord>(
         "INSERT INTO contexts \
             (user_id, source_context_id, name, description, main, cloned_at, scenario_key, created_at, updated_at) \
@@ -133,16 +135,308 @@ pub async fn create_derived_context(
     .bind(description)
     .bind(cloned_at_now)
     .bind(scenario_key)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await;
 
-    match created {
-        Ok(record) => Ok(Ok(record)),
+    let record = match created {
+        Ok(record) => record,
         Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => {
-            Ok(Err(ContextMutationError::DuplicateName))
+            return Ok(Err(ContextMutationError::DuplicateName));
         }
-        Err(err) => Err(DbError::Sqlx(err)),
+        Err(err) => return Err(DbError::Sqlx(err)),
+    };
+
+    if let Some(src_id) = source_context_id {
+        clone_core_tables_tx(&mut tx, src_id, record.id).await?;
+        clone_tx_and_investments_tx(&mut tx, src_id, record.id).await?;
+        clone_installments_and_items_tx(&mut tx, src_id).await?;
+        clone_allocations_and_exchanges_tx(&mut tx, src_id, record.id).await?;
     }
+
+    tx.commit().await?;
+    Ok(Ok(record))
+}
+
+async fn clone_core_tables_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    source_context_id: i64,
+    target_context_id: i64,
+) -> Result<(), DbError> {
+    let stmts = [
+        "CREATE TEMP TABLE _clone_ref_map (old_id bigint PRIMARY KEY, new_id bigint NOT NULL) ON COMMIT DROP",
+        "CREATE TEMP TABLE _clone_budget_map (old_id bigint PRIMARY KEY, new_id bigint NOT NULL) ON COMMIT DROP",
+        "CREATE TEMP TABLE _clone_sub_map (old_id bigint PRIMARY KEY, new_id bigint NOT NULL) ON COMMIT DROP",
+        "CREATE TEMP TABLE _clone_cash_tx_map (old_id bigint PRIMARY KEY, new_id bigint NOT NULL) ON COMMIT DROP",
+        "CREATE TEMP TABLE _clone_card_tx_map (old_id bigint PRIMARY KEY, new_id bigint NOT NULL) ON COMMIT DROP",
+        "CREATE TEMP TABLE _clone_inv_map (old_id bigint PRIMARY KEY, new_id bigint NOT NULL) ON COMMIT DROP",
+    ];
+    for stmt in stmts {
+        sqlx::query(stmt).execute(&mut **tx).await?;
+    }
+
+    sqlx::query(
+        "INSERT INTO _clone_ref_map (old_id, new_id) \
+         SELECT id, nextval(pg_get_serial_sequence('public.references', 'id')) FROM \"references\" WHERE context_id = $1",
+    )
+    .bind(source_context_id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO \"references\" (id, user_card_id, month, year, reference_closing_date, reference_date, created_at, updated_at, context_id) \
+         SELECT m.new_id, r.user_card_id, r.month, r.year, r.reference_closing_date, r.reference_date, r.created_at, r.updated_at, $1 \
+         FROM \"references\" r JOIN _clone_ref_map m ON m.old_id = r.id",
+    )
+    .bind(target_context_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO _clone_budget_map (old_id, new_id) \
+         SELECT id, nextval(pg_get_serial_sequence('public.budgets', 'id')) FROM budgets WHERE context_id = $1",
+    )
+    .bind(source_context_id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO budgets (id, order_id, description, month, year, value, starting_value, remaining_value, balance, inclusive, active, user_id, created_at, updated_at, first_installment_only, context_id) \
+         SELECT m.new_id, b.order_id, b.description, b.month, b.year, b.value, b.starting_value, b.remaining_value, b.balance, b.inclusive, b.active, b.user_id, b.created_at, b.updated_at, b.first_installment_only, $1 \
+         FROM budgets b JOIN _clone_budget_map m ON m.old_id = b.id",
+    )
+    .bind(target_context_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO _clone_sub_map (old_id, new_id) \
+         SELECT id, nextval(pg_get_serial_sequence('public.finance_subscriptions', 'id')) FROM finance_subscriptions WHERE context_id = $1",
+    )
+    .bind(source_context_id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO finance_subscriptions (id, user_id, description, price, comment, status, created_at, updated_at, cash_transactions_count, card_transactions_count, context_id, subscription_kind, main_category_id) \
+         SELECT m.new_id, s.user_id, s.description, s.price, s.comment, s.status, s.created_at, s.updated_at, s.cash_transactions_count, s.card_transactions_count, $1, s.subscription_kind, s.main_category_id \
+         FROM finance_subscriptions s JOIN _clone_sub_map m ON m.old_id = s.id",
+    )
+    .bind(target_context_id)
+    .execute(&mut **tx)
+    .await?;
+
+    Ok(())
+}
+
+async fn clone_tx_and_investments_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    source_context_id: i64,
+    target_context_id: i64,
+) -> Result<(), DbError> {
+
+    sqlx::query(
+        "INSERT INTO _clone_cash_tx_map (old_id, new_id) \
+         SELECT id, nextval(pg_get_serial_sequence('public.cash_transactions', 'id')) FROM cash_transactions WHERE context_id = $1",
+    )
+    .bind(source_context_id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO cash_transactions (id, description, comment, date, month, year, starting_price, price, paid, imported, cash_transaction_type, cash_installments_count, user_id, user_card_id, user_bank_account_id, created_at, updated_at, reference_transactable_type, reference_transactable_id, investment_type_id, subscription_id, context_id, friend_notification_intent) \
+         SELECT m.new_id, ct.description, ct.comment, ct.date, ct.month, ct.year, ct.starting_price, ct.price, ct.paid, ct.imported, ct.cash_transaction_type, ct.cash_installments_count, ct.user_id, ct.user_card_id, ct.user_bank_account_id, ct.created_at, ct.updated_at, NULL, NULL, ct.investment_type_id, sm.new_id, $1, ct.friend_notification_intent \
+         FROM cash_transactions ct JOIN _clone_cash_tx_map m ON m.old_id = ct.id LEFT JOIN _clone_sub_map sm ON sm.old_id = ct.subscription_id",
+    )
+    .bind(target_context_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO _clone_card_tx_map (old_id, new_id) \
+         SELECT id, nextval(pg_get_serial_sequence('public.card_transactions', 'id')) FROM card_transactions WHERE context_id = $1",
+    )
+    .bind(source_context_id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO card_transactions (id, description, comment, date, month, year, starting_price, price, paid, imported, card_installments_count, user_id, user_card_id, advance_cash_transaction_id, created_at, updated_at, reference_transactable_type, reference_transactable_id, subscription_id, context_id) \
+         SELECT m.new_id, ct.description, ct.comment, ct.date, ct.month, ct.year, ct.starting_price, ct.price, ct.paid, ct.imported, ct.card_installments_count, ct.user_id, ct.user_card_id, adv.new_id, ct.created_at, ct.updated_at, NULL, NULL, sm.new_id, $1 \
+         FROM card_transactions ct JOIN _clone_card_tx_map m ON m.old_id = ct.id LEFT JOIN _clone_sub_map sm ON sm.old_id = ct.subscription_id LEFT JOIN _clone_cash_tx_map adv ON adv.old_id = ct.advance_cash_transaction_id",
+    )
+    .bind(target_context_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO piggy_banks (source_cash_transaction_id, return_cash_transaction_id, return_date, return_price, created_at, updated_at, iof_exempt_on) \
+         SELECT src.new_id, ret.new_id, pb.return_date, pb.return_price, pb.created_at, pb.updated_at, pb.iof_exempt_on \
+         FROM piggy_banks pb JOIN _clone_cash_tx_map src ON src.old_id = pb.source_cash_transaction_id LEFT JOIN _clone_cash_tx_map ret ON ret.old_id = pb.return_cash_transaction_id",
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO _clone_inv_map (old_id, new_id) \
+         SELECT id, nextval(pg_get_serial_sequence('public.investments', 'id')) FROM investments WHERE context_id = $1",
+    )
+    .bind(source_context_id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO investments (id, description, date, month, year, price, user_id, user_bank_account_id, cash_transaction_id, created_at, updated_at, investment_type_id, context_id, piggy_bank_return_cash_transaction_id) \
+         SELECT m.new_id, i.description, i.date, i.month, i.year, i.price, i.user_id, i.user_bank_account_id, ctm.new_id, i.created_at, i.updated_at, i.investment_type_id, $1, ret.new_id \
+         FROM investments i JOIN _clone_inv_map m ON m.old_id = i.id LEFT JOIN _clone_cash_tx_map ctm ON ctm.old_id = i.cash_transaction_id LEFT JOIN _clone_cash_tx_map ret ON ret.old_id = i.piggy_bank_return_cash_transaction_id",
+    )
+    .bind(target_context_id)
+    .execute(&mut **tx)
+    .await?;
+
+    Ok(())
+}
+
+async fn clone_installments_and_items_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    _source_context_id: i64,
+) -> Result<(), DbError> {
+    sqlx::query("CREATE TEMP TABLE _clone_li_map (old_id bigint PRIMARY KEY, new_id bigint NOT NULL) ON COMMIT DROP")
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("CREATE TEMP TABLE _clone_et_map (old_id bigint PRIMARY KEY, new_id bigint NOT NULL) ON COMMIT DROP")
+        .execute(&mut **tx)
+        .await?;
+
+    sqlx::query(
+        "INSERT INTO budget_categories (budget_id, category_id, created_at, updated_at) \
+         SELECT m.new_id, bc.category_id, bc.created_at, bc.updated_at FROM budget_categories bc JOIN _clone_budget_map m ON m.old_id = bc.budget_id",
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO budget_entities (budget_id, entity_id, created_at, updated_at) \
+         SELECT m.new_id, be.entity_id, be.created_at, be.updated_at FROM budget_entities be JOIN _clone_budget_map m ON m.old_id = be.budget_id",
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO installments (order_id, number, date, month, year, starting_price, price, balance, paid, installment_type, card_installments_count, cash_installments_count, card_transaction_id, cash_transaction_id, created_at, updated_at) \
+         SELECT i.order_id, i.number, i.date, i.month, i.year, i.starting_price, i.price, i.balance, i.paid, i.installment_type, i.card_installments_count, i.cash_installments_count, card_m.new_id, cash_m.new_id, i.created_at, i.updated_at \
+         FROM installments i LEFT JOIN _clone_cash_tx_map cash_m ON cash_m.old_id = i.cash_transaction_id LEFT JOIN _clone_card_tx_map card_m ON card_m.old_id = i.card_transaction_id \
+         WHERE (i.installment_type = 'CashInstallment' AND cash_m.new_id IS NOT NULL) OR (i.installment_type = 'CardInstallment' AND card_m.new_id IS NOT NULL)",
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO _clone_li_map (old_id, new_id) \
+         SELECT li.id, nextval(pg_get_serial_sequence('public.line_items', 'id')) \
+         FROM line_items li \
+         LEFT JOIN _clone_cash_tx_map cash_m ON li.transactable_type = 'CashTransaction' AND cash_m.old_id = li.transactable_id \
+         LEFT JOIN _clone_card_tx_map card_m ON li.transactable_type = 'CardTransaction' AND card_m.old_id = li.transactable_id \
+         WHERE cash_m.new_id IS NOT NULL OR card_m.new_id IS NOT NULL",
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO line_items (id, transactable_type, transactable_id, description, price, comment, created_at, updated_at, friend_notification_intent, item_kind) \
+         SELECT m.new_id, li.transactable_type, COALESCE(cash_m.new_id, card_m.new_id), li.description, li.price, li.comment, li.created_at, li.updated_at, li.friend_notification_intent, li.item_kind \
+         FROM line_items li JOIN _clone_li_map m ON m.old_id = li.id \
+         LEFT JOIN _clone_cash_tx_map cash_m ON li.transactable_type = 'CashTransaction' AND cash_m.old_id = li.transactable_id \
+         LEFT JOIN _clone_card_tx_map card_m ON li.transactable_type = 'CardTransaction' AND card_m.old_id = li.transactable_id",
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    Ok(())
+}
+
+async fn clone_allocations_and_exchanges_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    source_context_id: i64,
+    target_context_id: i64,
+) -> Result<(), DbError> {
+
+    sqlx::query(
+        "INSERT INTO category_transactions (category_id, transactable_type, transactable_id, created_at, updated_at) \
+         SELECT ct.category_id, ct.transactable_type, \
+           CASE ct.transactable_type \
+             WHEN 'Subscription' THEN (SELECT new_id FROM _clone_sub_map WHERE old_id = ct.transactable_id) \
+             WHEN 'CashTransaction' THEN (SELECT new_id FROM _clone_cash_tx_map WHERE old_id = ct.transactable_id) \
+             WHEN 'CardTransaction' THEN (SELECT new_id FROM _clone_card_tx_map WHERE old_id = ct.transactable_id) \
+             WHEN 'Investment' THEN (SELECT new_id FROM _clone_inv_map WHERE old_id = ct.transactable_id) \
+             WHEN 'LineItem' THEN (SELECT new_id FROM _clone_li_map WHERE old_id = ct.transactable_id) \
+           END, ct.created_at, ct.updated_at \
+         FROM category_transactions ct \
+         WHERE (ct.transactable_type = 'Subscription' AND EXISTS (SELECT 1 FROM _clone_sub_map WHERE old_id = ct.transactable_id)) \
+            OR (ct.transactable_type = 'CashTransaction' AND EXISTS (SELECT 1 FROM _clone_cash_tx_map WHERE old_id = ct.transactable_id)) \
+            OR (ct.transactable_type = 'CardTransaction' AND EXISTS (SELECT 1 FROM _clone_card_tx_map WHERE old_id = ct.transactable_id)) \
+            OR (ct.transactable_type = 'Investment' AND EXISTS (SELECT 1 FROM _clone_inv_map WHERE old_id = ct.transactable_id)) \
+            OR (ct.transactable_type = 'LineItem' AND EXISTS (SELECT 1 FROM _clone_li_map WHERE old_id = ct.transactable_id))",
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO _clone_et_map (old_id, new_id) \
+         SELECT et.id, nextval(pg_get_serial_sequence('public.entity_transactions', 'id')) \
+         FROM entity_transactions et \
+         WHERE (et.transactable_type = 'Subscription' AND EXISTS (SELECT 1 FROM _clone_sub_map WHERE old_id = et.transactable_id)) \
+            OR (et.transactable_type = 'CashTransaction' AND EXISTS (SELECT 1 FROM _clone_cash_tx_map WHERE old_id = et.transactable_id)) \
+            OR (et.transactable_type = 'CardTransaction' AND EXISTS (SELECT 1 FROM _clone_card_tx_map WHERE old_id = et.transactable_id)) \
+            OR (et.transactable_type = 'LineItem' AND EXISTS (SELECT 1 FROM _clone_li_map WHERE old_id = et.transactable_id))",
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO entity_transactions (id, is_payer, status, price, price_to_be_returned, exchanges_count, entity_id, transactable_type, transactable_id, created_at, updated_at, loan_return_percentage) \
+         SELECT m.new_id, et.is_payer, et.status, et.price, et.price_to_be_returned, et.exchanges_count, et.entity_id, et.transactable_type, \
+           CASE et.transactable_type \
+             WHEN 'Subscription' THEN (SELECT new_id FROM _clone_sub_map WHERE old_id = et.transactable_id) \
+             WHEN 'CashTransaction' THEN (SELECT new_id FROM _clone_cash_tx_map WHERE old_id = et.transactable_id) \
+             WHEN 'CardTransaction' THEN (SELECT new_id FROM _clone_card_tx_map WHERE old_id = et.transactable_id) \
+             WHEN 'LineItem' THEN (SELECT new_id FROM _clone_li_map WHERE old_id = et.transactable_id) \
+           END, et.created_at, et.updated_at, et.loan_return_percentage \
+         FROM entity_transactions et JOIN _clone_et_map m ON m.old_id = et.id",
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO fiscal_document_links (user_id, context_id, access_key, transactable_type, transactable_id, created_at, updated_at) \
+         SELECT l.user_id, $2, l.access_key, l.transactable_type, COALESCE(cash_m.new_id, card_m.new_id), l.created_at, l.updated_at \
+         FROM fiscal_document_links l \
+         LEFT JOIN _clone_cash_tx_map cash_m ON l.transactable_type = 'CashTransaction' AND cash_m.old_id = l.transactable_id \
+         LEFT JOIN _clone_card_tx_map card_m ON l.transactable_type = 'CardTransaction' AND card_m.old_id = l.transactable_id \
+         WHERE l.context_id = $1 AND (cash_m.new_id IS NOT NULL OR card_m.new_id IS NOT NULL)",
+    )
+    .bind(source_context_id)
+    .bind(target_context_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO active_storage_attachments (name, record_type, record_id, blob_id, created_at) \
+         SELECT a.name, a.record_type, \
+           CASE a.record_type \
+             WHEN 'CashTransaction' THEN (SELECT new_id FROM _clone_cash_tx_map WHERE old_id = a.record_id) \
+             WHEN 'CardTransaction' THEN (SELECT new_id FROM _clone_card_tx_map WHERE old_id = a.record_id) \
+             WHEN 'LineItem' THEN (SELECT new_id FROM _clone_li_map WHERE old_id = a.record_id) \
+           END, a.blob_id, a.created_at \
+         FROM active_storage_attachments a \
+         WHERE a.name = 'receipts' AND ( \
+           (a.record_type = 'CashTransaction' AND EXISTS (SELECT 1 FROM _clone_cash_tx_map WHERE old_id = a.record_id)) \
+           OR (a.record_type = 'CardTransaction' AND EXISTS (SELECT 1 FROM _clone_card_tx_map WHERE old_id = a.record_id)) \
+           OR (a.record_type = 'LineItem' AND EXISTS (SELECT 1 FROM _clone_li_map WHERE old_id = a.record_id)) \
+         )",
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO exchanges (bound_type, exchange_type, number, starting_price, price, exchanges_count, entity_transaction_id, cash_transaction_id, created_at, updated_at, date, month, year) \
+         SELECT e.bound_type, e.exchange_type, e.number, e.starting_price, e.price, e.exchanges_count, etm.new_id, ctm.new_id, e.created_at, e.updated_at, e.date, e.month, e.year \
+         FROM exchanges e JOIN _clone_et_map etm ON etm.old_id = e.entity_transaction_id LEFT JOIN _clone_cash_tx_map ctm ON ctm.old_id = e.cash_transaction_id",
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    Ok(())
 }
 
 pub async fn archive_context(

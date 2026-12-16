@@ -115,37 +115,31 @@ export function MonthlyAnalysisPage() {
 
       {tab === "overview" && (
         <section className="space-y-5" role="tabpanel" aria-label={t.balanceOverviewTab}>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                  {t.lowLabel}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className={`font-mono text-xl font-bold ${valueToneClass(lowCents)}`}>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <div className="flex items-baseline justify-between gap-2 rounded-xl border border-border bg-card px-4 py-2.5 shadow-2xs">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                {t.lowLabel}
+              </span>
+              <span className={`font-mono text-base font-bold ${valueToneClass(lowCents)}`}>
                 {formatCents(lowCents, intlLocale)}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                  {t.currentLabel}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className={`font-mono text-xl font-bold ${valueToneClass(currentCents)}`}>
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between gap-2 rounded-xl border border-border bg-card px-4 py-2.5 shadow-2xs">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                {t.currentLabel}
+              </span>
+              <span className={`font-mono text-base font-bold ${valueToneClass(currentCents)}`}>
                 {formatCents(currentCents, intlLocale)}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                  {t.highLabel}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className={`font-mono text-xl font-bold ${valueToneClass(highCents)}`}>
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between gap-2 rounded-xl border border-border bg-card px-4 py-2.5 shadow-2xs">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                {t.highLabel}
+              </span>
+              <span className={`font-mono text-base font-bold ${valueToneClass(highCents)}`}>
                 {formatCents(highCents, intlLocale)}
-              </CardContent>
-            </Card>
+              </span>
+            </div>
           </div>
 
           <Card>
