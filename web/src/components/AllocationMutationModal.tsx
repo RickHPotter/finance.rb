@@ -324,6 +324,7 @@ export function AllocationMutationModal({
                     }
                     value={sourceId}
                     onValueChange={setSourceId}
+                    portal
                     options={targetOptions}
                   />
                 </div>
@@ -345,6 +346,7 @@ export function AllocationMutationModal({
                     }
                     value={destinationId}
                     onValueChange={setDestinationId}
+                    portal
                     options={targetOptions}
                   />
                 </div>

@@ -1,5 +1,6 @@
 import { Check, ChevronDown } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -44,14 +45,24 @@ const MENU_PANEL_CLASS =
 const OPTION_ROW_CLASS =
   "flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50";
 
-function useDismissableMenu(open: boolean, onClose: () => void) {
+function useDismissableMenu(
+  open: boolean,
+  onClose: () => void,
+  menuRef?: { current: HTMLDivElement | null },
+  portal = false,
+) {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
 
     const handlePointerDown = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        (!menuRef?.current || !menuRef.current.contains(target))
+      ) {
         onClose();
       }
     };
@@ -62,15 +73,81 @@ function useDismissableMenu(open: boolean, onClose: () => void) {
       }
     };
 
+    const handleScrollOrResize = (event: Event) => {
+      if (menuRef?.current && event.target instanceof Node && menuRef.current.contains(event.target)) {
+        return;
+      }
+      onClose();
+    };
+
     document.addEventListener("mousedown", handlePointerDown);
     document.addEventListener("keydown", handleKeyDown);
+    if (portal) {
+      window.addEventListener("scroll", handleScrollOrResize, true);
+      window.addEventListener("resize", handleScrollOrResize);
+    }
     return () => {
       document.removeEventListener("mousedown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
+      if (portal) {
+        window.removeEventListener("scroll", handleScrollOrResize, true);
+        window.removeEventListener("resize", handleScrollOrResize);
+      }
     };
-  }, [open, onClose]);
+  }, [open, onClose, menuRef, portal]);
 
   return containerRef;
+}
+
+function usePortalMenuStyle(
+  open: boolean,
+  portal: boolean,
+  placement: "bottom" | "top",
+  containerRef: { current: HTMLDivElement | null },
+): CSSProperties | undefined {
+  const [style, setStyle] = useState<CSSProperties | undefined>(undefined);
+
+  useEffect(() => {
+    if (!open || !portal || !containerRef.current || typeof window === "undefined") {
+      setStyle(undefined);
+      return;
+    }
+    const rect = containerRef.current.getBoundingClientRect();
+    if (placement === "top") {
+      setStyle({
+        position: "fixed",
+        left: rect.left,
+        bottom: Math.max(8, window.innerHeight - rect.top + 4),
+        minWidth: rect.width,
+        zIndex: 110,
+      });
+    } else {
+      setStyle({
+        position: "fixed",
+        left: rect.left,
+        top: Math.max(8, rect.bottom + 4),
+        minWidth: rect.width,
+        zIndex: 110,
+      });
+    }
+  }, [open, portal, placement, containerRef]);
+
+  return style;
+}
+
+function renderMenuNode(
+  content: ReactNode,
+  portal: boolean,
+  menuRef: { current: HTMLDivElement | null },
+  className: string,
+  style?: CSSProperties,
+) {
+  const panel = (
+    <div ref={menuRef} className={className} style={style}>
+      {content}
+    </div>
+  );
+  return portal && typeof document !== "undefined" ? createPortal(panel, document.body) : panel;
 }
 
 function useFilteredOptions(options: SelectOption[], query: string): SelectOption[] {
@@ -95,6 +172,7 @@ export interface SelectProps {
   searchPlaceholder?: string;
   emptyText?: string;
   placement?: "bottom" | "top";
+  portal?: boolean;
 }
 
 export function Select({
@@ -111,13 +189,21 @@ export function Select({
   searchPlaceholder = "Search...",
   emptyText = "No options",
   placement = "bottom",
+  portal = false,
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const containerRef = useDismissableMenu(open, () => {
-    setOpen(false);
-    setQuery("");
-  });
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const containerRef = useDismissableMenu(
+    open,
+    () => {
+      setOpen(false);
+      setQuery("");
+    },
+    menuRef,
+    portal,
+  );
+  const portalStyle = usePortalMenuStyle(open, portal, placement, containerRef);
 
   const showSearch = searchable ?? options.length > 6;
   const filteredOptions = useFilteredOptions(options, query);
@@ -155,63 +241,65 @@ export function Select({
         />
       </button>
 
-      {open && (
-        <div
-          className={cn(
-            MENU_PANEL_CLASS,
-            placement === "top" ? "bottom-full mb-1" : "top-full mt-1",
-          )}
-        >
-          {showSearch && (
-            <div className="p-1">
-              <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={searchPlaceholder}
-                className="h-8 text-xs"
-                autoFocus
-              />
-            </div>
-          )}
-          <div role="listbox" aria-label={ariaLabel} className="max-h-60 overflow-y-auto py-0.5">
-            {filteredOptions.length === 0 ? (
-              <div className="px-2.5 py-2 text-xs text-muted-foreground">{emptyText}</div>
-            ) : (
-              filteredOptions.map((opt) => {
-                const selected = opt.value === value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="option"
-                    aria-selected={selected}
-                    disabled={opt.disabled}
-                    onClick={() => {
-                      onValueChange(opt.value);
-                      setOpen(false);
-                      setQuery("");
-                    }}
-                    className={cn(
-                      OPTION_ROW_CLASS,
-                      opt.indent && "pl-5",
-                      selected && "bg-accent/80 font-medium text-accent-foreground",
-                    )}
-                  >
-                    <Check
-                      className={cn(
-                        "h-3.5 w-3.5 shrink-0 text-primary",
-                        selected ? "opacity-100" : "opacity-0",
-                      )}
-                    />
-                    <OptionVisualAdornment opt={opt} />
-                    <span className="truncate">{opt.label}</span>
-                  </button>
-                );
-              })
+      {open &&
+        renderMenuNode(
+          <>
+            {showSearch && (
+              <div className="p-1">
+                <Input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  className="h-8 text-xs"
+                  autoFocus
+                />
+              </div>
             )}
-          </div>
-        </div>
-      )}
+            <div role="listbox" aria-label={ariaLabel} className="max-h-60 overflow-y-auto py-0.5">
+              {filteredOptions.length === 0 ? (
+                <div className="px-2.5 py-2 text-xs text-muted-foreground">{emptyText}</div>
+              ) : (
+                filteredOptions.map((opt) => {
+                  const selected = opt.value === value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      disabled={opt.disabled}
+                      onClick={() => {
+                        onValueChange(opt.value);
+                        setOpen(false);
+                        setQuery("");
+                      }}
+                      className={cn(
+                        OPTION_ROW_CLASS,
+                        opt.indent && "pl-5",
+                        selected && "bg-accent/80 font-medium text-accent-foreground",
+                      )}
+                    >
+                      <Check
+                        className={cn(
+                          "h-3.5 w-3.5 shrink-0 text-primary",
+                          selected ? "opacity-100" : "opacity-0",
+                        )}
+                      />
+                      <OptionVisualAdornment opt={opt} />
+                      <span className="truncate">{opt.label}</span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </>,
+          portal,
+          menuRef,
+          portal
+            ? "fixed z-[110] w-max max-w-xs overflow-hidden rounded-md border border-border bg-card p-1 text-card-foreground shadow-lg"
+            : cn(MENU_PANEL_CLASS, placement === "top" ? "bottom-full mb-1" : "top-full mt-1"),
+          portalStyle,
+        )}
     </div>
   );
 }

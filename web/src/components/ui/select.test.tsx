@@ -55,4 +55,30 @@ describe("Select & MultiSelect UI parity", () => {
     fireEvent.click(screen.getByRole("button", { name: "Select all" }));
     expect(onValuesChange).toHaveBeenCalledWith(["food", "home", "travel"]);
   });
+
+  it("portals Select dropdown into document.body when portal prop is enabled", () => {
+    const onValueChange = vi.fn();
+    render(
+      <div data-testid="clipped" className="overflow-hidden">
+        <Select
+          ariaLabel="Destination"
+          portal
+          value=""
+          onValueChange={onValueChange}
+          options={[
+            { value: "1", label: "Groceries" },
+            { value: "2", label: "Health" },
+          ]}
+        />
+      </div>,
+    );
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Destination" }));
+    const listbox = screen.getByRole("listbox", { name: "Destination" });
+    expect(screen.getByTestId("clipped").contains(listbox)).toBe(false);
+    expect(document.body.contains(listbox)).toBe(true);
+
+    fireEvent.click(screen.getByRole("option", { name: "Groceries" }));
+    expect(onValueChange).toHaveBeenCalledWith("1");
+  });
 });
