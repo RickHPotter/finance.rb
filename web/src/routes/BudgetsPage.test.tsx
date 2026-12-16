@@ -129,7 +129,7 @@ describe("BudgetsPage", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("[ Groceries ] && ( Market )")).toBeInTheDocument();
+      expect(screen.getByText("BUDGET: -R$500.00")).toBeInTheDocument();
     });
 
     // Period grid open without Fiscal Import; New budget link present; Filtered Total bookmark present
@@ -137,20 +137,25 @@ describe("BudgetsPage", () => {
     expect(screen.getByRole("link", { name: "New budget" })).toHaveAttribute("href", "/budgets/new");
     expect(screen.getByLabelText("Filtered total")).toHaveTextContent("-R$500.00");
 
-    // Progress bar + utilization % + status + crisp INC/N/N rule chips + no redundant 02/2027 badge inside card
+    // Cash-dress-code DataTable + full-width progress bar row below + INC/N/N rule chips + vertical action menu
+    const budgetRow = document.querySelector('tr[data-row-kind="budget"]');
+    expect(budgetRow).toBeInTheDocument();
+    expect(budgetRow).toHaveTextContent("-R$300.00");
     expect(screen.getByText("40%")).toBeInTheDocument();
-    expect(screen.getByText("Available")).toBeInTheDocument();
     expect(screen.getByText("INC")).toBeInTheDocument();
     expect(screen.getByText("N/N")).toBeInTheDocument();
     expect(screen.queryByText("02/2027")).toBeNull();
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40");
-    expect(screen.getByRole("link", { name: "Show [ Groceries ] && ( Market )" })).toHaveAttribute(
+    fireEvent.click(screen.getByRole("button", { name: "Actions for [ Groceries ] && ( Market )" }));
+    expect(screen.getByRole("menuitem", { name: "Show" })).toHaveAttribute("href", "/budgets/3");
+    expect(screen.getByRole("menuitem", { name: "Edit" })).toHaveAttribute(
       "href",
-      "/budgets/3",
+      "/budgets/3/edit",
     );
-    expect(
-      screen.getByRole("link", { name: "Duplicate [ Groceries ] && ( Market )" }),
-    ).toHaveAttribute("href", "/budgets/new?duplicate_from=3");
+    expect(screen.getByRole("menuitem", { name: "Duplicate" })).toHaveAttribute(
+      "href",
+      "/budgets/new?duplicate_from=3",
+    );
 
     // Search + Categories + Entities + Clear button
     expect(document.getElementById("search_term")).toBeInTheDocument();

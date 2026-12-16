@@ -152,8 +152,9 @@ describe("PiggyBanksPage", () => {
       expect(screen.getByText("Reserva CDB")).toBeInTheDocument();
     });
 
-    // Period grid open without Fiscal Import; Filtered total bookmark present; Reconciliation is NOT inline
+    // Cash-style table row (no progressbar), period grid open without Fiscal Import, Filtered total bookmark present, Reconciliation NOT inline
     expect(screen.queryByRole("button", { name: /Fiscal Import/i })).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
     expect(screen.getByLabelText("Filtered total")).toHaveTextContent("R$500.00");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("link", { name: "New Investment" })).toHaveAttribute(

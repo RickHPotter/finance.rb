@@ -5,6 +5,7 @@ import {
   buildAvailableYears,
   buildCountsByMonthForYear,
   FloatingTotalBookmark,
+  resolveRowColorMode,
 } from "@/components/CardTransactionWidgets";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { ConfirmDeleteDialog } from "@/components/DataResourceTable";
@@ -57,10 +58,11 @@ export function PiggyBanksPage({
   view?: "index" | "new" | "show" | "edit";
   investmentId?: number;
 } = {}) {
-  const { locale } = useAuth();
+  const { locale, me } = useAuth();
   const isPt = locale === "pt-BR";
   const t = getTranslations(locale);
   const intlLocale = isPt ? "pt-BR" : "en-US";
+  const rowColorMode = resolveRowColorMode(me?.preference?.row_color_mode);
   const queryClient = useQueryClient();
   const navigate = useSafeNavigate();
   const { notifyError, notifySuccess } = useNotifications();
@@ -193,6 +195,12 @@ export function PiggyBanksPage({
   const investments = Array.isArray(indexData?.investments) ? indexData.investments : [];
   const totalFilteredCents = indexData?.total_filtered_cents ?? 0;
   const invColour = indexData?.investment_colour ?? "#0ea5e9";
+  const invTextColour = indexData?.investment_text_colour ?? "#ffffff";
+  const invRowStyle =
+    rowColorMode === "row_coloured"
+      ? { backgroundColor: invColour, color: invTextColour }
+      : undefined;
+  const isInvColoured = Boolean(invRowStyle);
 
   const effectiveActiveMonthYears = useMemo(() => {
     if (periodMode === "custom") return selectedMonthYears;
@@ -720,140 +728,125 @@ export function PiggyBanksPage({
                   <MonthYearHeader periodLabel={periodLabel} totalCents={group.totalCents} />
                 </div>
 
-                <ul className="space-y-3">
-                  {group.rows.map((inv) => {
-                    const desc = inv.description || inv.investment_type_name;
-                    const returnPct =
-                      inv.piggy_bank_return_price && inv.piggy_bank_return_price > 0
-                        ? Math.min(
-                            100,
-                            Math.round((Math.abs(inv.price) / inv.piggy_bank_return_price) * 100),
-                          )
-                        : null;
+                <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-xs">
+                  <table className="w-full border-collapse text-sm">
+                    <thead>
+                      <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <th className="w-24 px-3 py-2 text-left">{t.dateLabel}</th>
+                        <th className="px-3 py-2 text-center">{t.descriptionLabel}</th>
+                        <th className="px-3 py-2 text-center">{t.bankAccountLabel}</th>
+                        <th className="px-3 py-2 text-center">
+                          {isPt ? "Tipo de Investimento" : "Investment Type"}
+                        </th>
+                        <th className="px-3 py-2 text-right">{t.amountLabel}</th>
+                        <th className="w-28 px-3 py-2 text-right" aria-label="Actions" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/70">
+                      {group.rows.map((inv) => {
+                        const desc = inv.description || inv.investment_type_name;
 
-                    return (
-                      <li
-                        key={inv.id}
-                        data-tx-row
-                        className="space-y-3 rounded-xl border border-border bg-card p-4 text-sm shadow-2xs transition-colors hover:bg-muted/20"
-                        style={{ borderLeftWidth: "4px", borderLeftColor: invColour }}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex min-w-0 flex-wrap items-center gap-2">
-                            <span className="font-mono text-xs text-muted-foreground">
-                              {formatShorterDate(inv.date, locale)}
-                            </span>
-                            <SafeLink
-                              to={`/piggy-banks/${inv.id}/edit`}
-                              className="font-semibold underline underline-offset-3 hover:opacity-80"
-                            >
-                              {desc}
-                            </SafeLink>
-                            <SafeLink
-                              to={`/cash?user_bank_account_id=${inv.user_bank_account_id}`}
-                              className="rounded border border-emerald-700/40 bg-emerald-700 px-2 py-0.5 text-xs font-semibold text-white hover:bg-emerald-800"
-                            >
-                              {inv.user_bank_account_name}
-                            </SafeLink>
-                            <Badge variant="secondary">{inv.investment_type_name}</Badge>
-                          </div>
-
-                          <div className="flex items-center gap-1">
-                            <SafeLink
-                              to={`/piggy-banks/${inv.id}`}
-                              className={ACTION_ICON_BTN}
-                              aria-label={`Show ${desc}`}
-                              title={`Show ${desc}`}
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                            </SafeLink>
-                            <SafeLink
-                              to={`/piggy-banks/new?duplicate_from=${inv.id}`}
-                              className={ACTION_ICON_BTN}
-                              aria-label={`Duplicate ${desc}`}
-                              title={`Duplicate ${desc}`}
-                            >
-                              <Copy className="h-3.5 w-3.5" />
-                            </SafeLink>
-                            {inv.piggy_bank_return_cash_transaction_id && (
-                              <button
-                                type="button"
-                                className={ACTION_ICON_BTN}
-                                aria-label={`Reconcile ${desc}`}
-                                title={`Reconcile ${desc}`}
-                                onClick={() => {
-                                  const retId = inv.piggy_bank_return_cash_transaction_id!;
-                                  setReconcileReturnId(retId);
-                                  setObservedNet(inv.piggy_bank_return_price ?? Math.abs(inv.price));
-                                  setPbModalOpen(true);
-                                  previewMutation.mutate(retId);
-                                }}
-                              >
-                                <Scale className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(inv)}
-                              aria-label={`Delete ${desc}`}
-                              title={`Delete ${desc}`}
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-red-200 bg-background/90 text-red-700 shadow-2xs transition-colors hover:border-red-600 hover:bg-red-600 hover:text-white dark:border-red-900/60 dark:text-red-400"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
-                          <div className="rounded-lg border border-border/70 bg-muted/20 px-2.5 py-1.5">
-                            <div className="text-[10px] font-semibold uppercase text-muted-foreground">
-                              {t.amountLabel}
-                            </div>
-                            <div className="font-mono font-semibold">
-                              {formatCents(inv.price, intlLocale)}
-                            </div>
-                          </div>
-                          {inv.piggy_bank_return_price !== null && (
-                            <div className="rounded-lg border border-border/70 bg-muted/20 px-2.5 py-1.5">
-                              <div className="text-[10px] font-semibold uppercase text-muted-foreground">
-                                {isPt ? "Retorno Cofrinho" : "Piggy Return"}
-                              </div>
-                              <div className="font-mono font-semibold">
-                                {formatCents(inv.piggy_bank_return_price, intlLocale)}
-                              </div>
-                            </div>
-                          )}
-                          {inv.piggy_bank_iof_exempt_on && (
-                            <div className="rounded-lg border border-border/70 bg-muted/20 px-2.5 py-1.5">
-                              <div className="text-[10px] font-semibold uppercase text-muted-foreground">
-                                {isPt ? "Isenção IOF" : "IOF Exempt On"}
-                              </div>
-                              <div className="font-mono font-semibold">
-                                {inv.piggy_bank_iof_exempt_on}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-
-                        {returnPct !== null && (
-                          <div
-                            role="progressbar"
-                            aria-label={`${desc} return progress`}
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                            aria-valuenow={returnPct}
-                            className="h-2 w-full overflow-hidden rounded-full bg-muted"
+                        return (
+                          <tr
+                            key={inv.id}
+                            data-tx-row
+                            style={invRowStyle}
+                            className={
+                              isInvColoured
+                                ? "transition-all hover:brightness-95"
+                                : "hover:bg-muted/30"
+                            }
                           >
-                            <div
-                              className="h-full rounded-full bg-sky-600 transition-all"
-                              style={{ width: `${returnPct}%` }}
-                            />
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
+                            <td className="px-3 py-2.5 font-mono text-xs whitespace-nowrap">
+                              {formatShorterDate(inv.date, locale)}
+                            </td>
+
+                            <td className="px-3 py-2.5 text-center">
+                              <SafeLink
+                                to={`/piggy-banks/${inv.id}/edit`}
+                                className="font-medium underline underline-offset-3 hover:opacity-80"
+                              >
+                                {desc}
+                              </SafeLink>
+                            </td>
+
+                            <td className="px-3 py-2.5 text-center">
+                              <SafeLink
+                                to={`/cash?user_bank_account_id=${inv.user_bank_account_id}`}
+                                className={`inline-flex items-center rounded border px-2 py-0.5 text-xs font-semibold ${
+                                  isInvColoured
+                                    ? "border-black/25 bg-white/85 text-black hover:bg-white"
+                                    : "border-emerald-700/40 bg-emerald-700 text-white hover:bg-emerald-800"
+                                }`}
+                              >
+                                {inv.user_bank_account_name}
+                              </SafeLink>
+                            </td>
+
+                            <td className="px-3 py-2.5 text-center">
+                              <span className="inline-flex items-center rounded-sm bg-zinc-800 px-2.5 py-1 text-xs font-semibold uppercase text-white">
+                                {inv.investment_type_name}
+                              </span>
+                            </td>
+
+                            <td className="px-3 py-2.5 text-right font-mono font-bold whitespace-nowrap">
+                              {formatCents(inv.price, intlLocale)}
+                            </td>
+
+                            <td className="px-3 py-2.5 text-right">
+                              <div className="flex items-center justify-end gap-1">
+                                <SafeLink
+                                  to={`/piggy-banks/${inv.id}`}
+                                  className={ACTION_ICON_BTN}
+                                  aria-label={`Show ${desc}`}
+                                  title={`Show ${desc}`}
+                                >
+                                  <Eye className="h-3.5 w-3.5" />
+                                </SafeLink>
+                                <SafeLink
+                                  to={`/piggy-banks/new?duplicate_from=${inv.id}`}
+                                  className={ACTION_ICON_BTN}
+                                  aria-label={`Duplicate ${desc}`}
+                                  title={`Duplicate ${desc}`}
+                                >
+                                  <Copy className="h-3.5 w-3.5" />
+                                </SafeLink>
+                                {inv.piggy_bank_return_cash_transaction_id && (
+                                  <button
+                                    type="button"
+                                    className={ACTION_ICON_BTN}
+                                    aria-label={`Reconcile ${desc}`}
+                                    title={`Reconcile ${desc}`}
+                                    onClick={() => {
+                                      const retId = inv.piggy_bank_return_cash_transaction_id!;
+                                      setReconcileReturnId(retId);
+                                      setObservedNet(
+                                        inv.piggy_bank_return_price ?? Math.abs(inv.price),
+                                      );
+                                      setPbModalOpen(true);
+                                      previewMutation.mutate(retId);
+                                    }}
+                                  >
+                                    <Scale className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteTarget(inv)}
+                                  aria-label={`Delete ${desc}`}
+                                  title={`Delete ${desc}`}
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-red-200 bg-background/90 text-red-700 shadow-2xs transition-colors hover:border-red-600 hover:bg-red-600 hover:text-white dark:border-red-900/60 dark:text-red-400"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </fieldset>
             );
           })}

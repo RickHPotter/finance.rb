@@ -59,12 +59,11 @@ C2
 2. Filters, Shortcuts & Selection Ergonomics:
    - Toolbar row: `#search_term` (`f` shortcut), localized parent->child `Categories` `MultiSelect` (i18n built-in `category_name`), `Entities` `MultiSelect` with real `/avatars/<avatar_name>` icons, and always-visible **Clear** button (disabled until filters are active).
    - `p` scrolls to `#tabs`; `n` scrolls to bottom; Shift-click on row/card checkboxes performs contiguous range selection.
-3. Reworked Budget Records (keep `BudgetPerformanceCard` progress bar):
+3. Budget DataTable (Cash dress code + full-width progress bar row below):
    - Grouped per-`ref_month_year` containers with `MonthYearHeader` (left period + sum badges cleanly).
-   - Keep `BudgetPerformanceCard` metrics (`Definition`, `Actual`, `Remaining`), utilization %, status badge (`Available` / `Exact` / `Exceeded`), and colour-coded progress bar, reworked cleanly (compact inline metrics strip right above the progress bar instead of tall 4-box metric cards, and omitting the redundant `MM/YYYY` badge when inside a `ref_month_year` container) with:
-     - Selection `<input type="checkbox">` for bulk actions.
-     - Localized coloured category chips (`CategoryPopoverCell` + `row_color_mode` support: `row_coloured` default vs `badges_only`) and entity chips with real avatars (`EntityPopoverCell`).
-     - Crisp `INC` / `EXC` and `1/N` / `N/N` rule chips (matching Rails with full hover tooltips, well-spaced so they don't crumble), clickable description -> `#edit` (`/budgets/:id/edit`), and compact icon action buttons (`Show`, `Duplicate`, `Delete`).
+   - Structured 7-column `<table>` matching `C1` (`Date`, centered `Description`, centered `Categories`, centered `Entities`, right `Amount`, right `Balance`, blank `Actions`) where each budget renders as a paired row (`BudgetTableRowPair`):
+     - **Row 1**: `<input type="checkbox">` + compact `%b %y` date (`Dec 26`), centered `BUDGET: <value>` link to `#edit` (`/budgets/:id/edit`) + crisp `INC`/`EXC` and `1/N`/`N/N` rule chips, localized coloured `CategoryPopoverCell` + `row_color_mode` (`row_coloured` default vs `badges_only`), `EntityPopoverCell` with real avatars, `remaining_value` (pulsing when tight), bordered `balance` pill, and trailing `MoreVertical` dropdown menu (`Show`, `Edit`, `Duplicate`, `Delete`).
+     - **Row 2**: full-width (`colSpan={7}`) slim colour-coded progress bar (`role="progressbar"`) with `{utilizationPct}%` on the right and `Limit · Actual · Remaining` hover tooltip.
 4. Bulk Selection Action Bar:
    - Single centered floating bottom `BulkActionBar` (hidden when `0` rows selected, no duplicate `Selected sum` bar): **Select all**, **Clear**, bulk **Exclusivity** (`Make inclusive` / `Make exclusive`), bulk **Installments** (`First installment only` / `All installments`), **Allocations** modal (`Budget` with portaled `Select`s), and bulk **Destroy**.
 
@@ -78,9 +77,9 @@ C3
 2. Filters & Shortcuts:
    - Toolbar row: `#search_term` (`f` shortcut), **User Bank Accounts** `MultiSelect`, **Investment Types** `MultiSelect`, and always-visible **Clear** button (disabled until filters are active).
    - `p` scrolls to `#tabs`; `n` scrolls to bottom.
-3. Reworked Investment Records (`C2` Budgets-inspired layout):
+3. Investment DataTable (Cash-style table, no progress bar):
    - Grouped per-`ref_month_year` containers with `MonthYearHeader` (left period label + total invested sum).
-   - Modernized card/record layout inspired by `C2` Budgets (not the raw Rails table): `INVESTMENT` category colour accent, compact date, clickable description -> `#edit`, clickable bank account badge, investment type badge, invested amount, piggy-bank return / IOF status & progress bar when linked, and compact icon action buttons (`Show`, `Duplicate`, `Reconcile`, `Delete`).
+   - Clean 6-column Cash-style `<table>` (`Date`, centered `Description`, centered `Bank Account`, centered `Investment Type`, right `Amount`, blank `Actions`) honouring `row_color_mode` (`INVESTMENT` category colour in `row_coloured` mode): compact date, `#edit` description link, clickable bank account badge, uppercase investment type badge, amount, and compact icon action buttons (`Show`, `Duplicate`, `Reconcile` when linked, `Delete`). **No progress bar** on Investment rows.
 4. Piggy Bank & Reconciliation Modal (not inline on `#index`):
    - Remove the standalone inline reconciliation card from `#index`.
    - Trigger a dedicated **Piggy Banks & Reconciliation** modal from the header `[Piggy Banks / Reconcile]` button (or row `Reconcile` icon) to link piggy banks and preview/apply return reconciliation.

@@ -1,5 +1,7 @@
 import { Copy, Eye, Trash2 } from "lucide-react";
+import { Fragment } from "react";
 import {
+  BudgetRowActionsMenu,
   CategoryPopoverCell,
   EntityPopoverCell,
   rowColourStyle,
@@ -259,5 +261,159 @@ export function BudgetPerformanceCard({
         />
       </div>
     </li>
+  );
+}
+
+export function BudgetTableRowPair({
+  budget,
+  intlLocale,
+  rowColorMode = "row_coloured",
+  checked = false,
+  onToggleCheck,
+  onDelete,
+}: {
+  budget: BudgetDto;
+  intlLocale: "en-US" | "pt-BR";
+  rowColorMode?: RowColorMode;
+  checked?: boolean;
+  onToggleCheck: (checked: boolean, shiftHeld: boolean) => void;
+  onDelete: () => void;
+}) {
+  const { locale } = useAuth();
+  const isPt = locale === "pt-BR";
+  const t = getTranslations(locale);
+  const metrics = computeBudgetMetrics(budget);
+  const inlineStyle = rowColourStyle(budget.categories ?? [], rowColorMode);
+  const isColoured = Boolean(inlineStyle);
+  const tightBudget = budget.value < 0 && budget.remaining_value >= budget.value / 5;
+
+  const monthFmtShort = new Intl.DateTimeFormat(intlLocale, { month: "short" });
+  const shortMonth = monthFmtShort
+    .format(new Date(budget.year, budget.month - 1, 1))
+    .replace(/\.$/, "");
+  const compactPeriod = `${shortMonth.charAt(0).toUpperCase() + shortMonth.slice(1)} ${String(budget.year).slice(-2)}`;
+  const budgetTitle = `${isPt ? "ORÇAMENTO" : "BUDGET"}: ${formatCents(budget.value, intlLocale)}`;
+
+  const barClass =
+    metrics.status === "exceeded"
+      ? "bg-red-600"
+      : metrics.utilizationPct >= 80
+        ? "bg-amber-500"
+        : "bg-sky-600";
+
+  const metricsTooltip = `${t.budgetDefinitionLabel}: ${formatCents(budget.value, intlLocale)} · ${t.budgetActualLabel}: ${formatCents(-metrics.actualCents, intlLocale)} · ${t.remainingLabel}: ${formatCents(metrics.remainingCents, intlLocale)}`;
+
+  return (
+    <Fragment>
+      <tr
+        data-tx-row
+        data-row-kind="budget"
+        style={inlineStyle}
+        className={isColoured ? "transition-all hover:brightness-95" : "hover:bg-muted/30"}
+      >
+        <td className="px-3 pt-2.5 pb-1 whitespace-nowrap">
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              aria-label={`Select ${budget.description}`}
+              checked={checked}
+              onChange={(e) =>
+                onToggleCheck(e.target.checked, (e.nativeEvent as MouseEvent).shiftKey ?? false)
+              }
+              className="h-4 w-4 rounded border-border"
+            />
+            <span className={`text-xs font-medium ${isColoured ? "" : "text-foreground"}`}>
+              {compactPeriod}
+            </span>
+          </div>
+        </td>
+
+        <td className="px-3 pt-2.5 pb-1">
+          <div className="flex items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
+              <SafeLink
+                to={`/budgets/${budget.id}/edit`}
+                title={budget.description}
+                className="truncate font-medium underline underline-offset-3 hover:opacity-80"
+              >
+                {budgetTitle}
+              </SafeLink>
+            </div>
+            <BudgetRuleChips
+              inclusive={budget.inclusive}
+              firstInstallmentOnly={budget.first_installment_only}
+              isPt={isPt}
+              isColoured={isColoured}
+            />
+          </div>
+        </td>
+
+        <td className="px-3 pt-2.5 pb-1 text-center">
+          <CategoryPopoverCell categories={budget.categories ?? []} />
+        </td>
+
+        <td className="px-3 pt-2.5 pb-1 text-center">
+          <EntityPopoverCell entities={budget.entities ?? []} newTxBasePath="/budgets/new" />
+        </td>
+
+        <td
+          className={`px-3 pt-2.5 pb-1 text-right font-mono font-bold whitespace-nowrap ${
+            tightBudget ? "animate-pulse" : ""
+          }`}
+          title={metricsTooltip}
+        >
+          {formatCents(budget.remaining_value, intlLocale)}
+        </td>
+
+        <td className="px-3 pt-2.5 pb-1 text-right whitespace-nowrap">
+          <span
+            className={`inline-flex items-center rounded-sm border px-2 py-1 font-mono text-xs font-semibold leading-none ${
+              (budget.balance ?? 0) < 0
+                ? isColoured
+                  ? "border-red-900/50 bg-red-100 text-red-900"
+                  : "border-red-400/60 bg-red-500/10 text-red-700 dark:text-red-300"
+                : isColoured
+                  ? "border-black/30 bg-white/90 text-black"
+                  : "border-border bg-background text-foreground"
+            }`}
+          >
+            {formatCents(budget.balance ?? 0, intlLocale)}
+          </span>
+        </td>
+
+        <td className="px-3 pt-2.5 pb-1 text-right">
+          <BudgetRowActionsMenu
+            budgetId={budget.id}
+            description={budget.description}
+            isPt={isPt}
+            onDelete={onDelete}
+          />
+        </td>
+      </tr>
+      <tr style={inlineStyle} className="border-b border-border/70">
+        <td colSpan={7} className="px-3 pt-0 pb-2">
+          <div className="flex items-center gap-2.5" title={metricsTooltip}>
+            <div
+              role="progressbar"
+              aria-label={`${budget.description} ${t.budgetUtilizationLabel}`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.min(metrics.utilizationPct, 100)}
+              className={`h-2 flex-1 overflow-hidden rounded-full ${
+                isColoured ? "bg-black/20" : "bg-muted"
+              }`}
+            >
+              <div
+                className={`h-full rounded-full transition-all ${barClass}`}
+                style={{ width: `${Math.min(Math.max(metrics.utilizationPct, 0), 100)}%` }}
+              />
+            </div>
+            <span className="shrink-0 font-mono text-[11px] font-bold">
+              {metrics.utilizationPct}%
+            </span>
+          </div>
+        </td>
+      </tr>
+    </Fragment>
   );
 }
