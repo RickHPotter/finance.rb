@@ -155,6 +155,14 @@ fn ledger_routes() -> Router<AppState> {
             get(card_transactions::index).post(card_transactions::create),
         )
         .route(
+            "/card_installments",
+            get(card_transactions::installments_index),
+        )
+        .route(
+            "/card_transactions/pay_in_advance",
+            post(card_transactions::pay_in_advance),
+        )
+        .route(
             "/card_transactions/{id}",
             get(card_transactions::show)
                 .patch(card_transactions::update)

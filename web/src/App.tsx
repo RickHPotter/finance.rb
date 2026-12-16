@@ -201,6 +201,42 @@ const cardTransactionsRoute = createRoute({
   ),
 });
 
+const cardTransactionsNewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/card-transactions/new",
+  component: () => (
+    <ProtectedRoute>
+      <CardTransactionsPage view="new" />
+    </ProtectedRoute>
+  ),
+});
+
+const cardTransactionsShowRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/card-transactions/$transactionId",
+  component: () => {
+    const { transactionId } = cardTransactionsShowRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <CardTransactionsPage view="show" transactionId={Number(transactionId)} />
+      </ProtectedRoute>
+    );
+  },
+});
+
+const cardTransactionsEditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/card-transactions/$transactionId/edit",
+  component: () => {
+    const { transactionId } = cardTransactionsEditRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <CardTransactionsPage view="edit" transactionId={Number(transactionId)} />
+      </ProtectedRoute>
+    );
+  },
+});
+
 const accountsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/accounts",
@@ -542,6 +578,9 @@ const routeTree = rootRoute.addChildren([
   conversationsRoute,
   cashRoute,
   cardTransactionsRoute,
+  cardTransactionsNewRoute,
+  cardTransactionsShowRoute,
+  cardTransactionsEditRoute,
   accountsRoute,
   accountsNewRoute,
   accountsShowRoute,

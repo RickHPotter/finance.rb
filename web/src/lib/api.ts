@@ -15,6 +15,7 @@ import type { BudgetListResponse } from "@/types/generated/BudgetListResponse";
 import type { BulkUpdateSubscriptionsRequest } from "@/types/generated/BulkUpdateSubscriptionsRequest";
 import type { BulkUpdateSubscriptionsResponse } from "@/types/generated/BulkUpdateSubscriptionsResponse";
 import type { CardDto } from "@/types/generated/CardDto";
+import type { CardInstallmentIndexResponse } from "@/types/generated/CardInstallmentIndexResponse";
 import type { CardTransactionDetailResponse } from "@/types/generated/CardTransactionDetailResponse";
 import type { CardTransactionListResponse } from "@/types/generated/CardTransactionListResponse";
 import type { CashTransactionDetailResponse } from "@/types/generated/CashTransactionDetailResponse";
@@ -71,6 +72,7 @@ import type { MessageDto } from "@/types/generated/MessageDto";
 import type { MonthlyAnalysisResponse } from "@/types/generated/MonthlyAnalysisResponse";
 import type { OcrQueuedResponse } from "@/types/generated/OcrQueuedResponse";
 import type { ParseFiscalImportRequest } from "@/types/generated/ParseFiscalImportRequest";
+import type { PayCardInAdvanceRequest } from "@/types/generated/PayCardInAdvanceRequest";
 import type { PiggyBankDto } from "@/types/generated/PiggyBankDto";
 import type { PiggyBankListResponse } from "@/types/generated/PiggyBankListResponse";
 import type { PreviewReconciliationRequest } from "@/types/generated/PreviewReconciliationRequest";
@@ -535,6 +537,53 @@ export function listCardTransactions(filters: {
   entity_id?: number;
 } = {}): Promise<CardTransactionListResponse> {
   return apiFetch<CardTransactionListResponse>(`/api/v1/card_transactions${buildQuery(filters)}`);
+}
+
+export function listCardInstallmentIndex(filters: {
+  user_card_id?: number;
+  year?: number;
+  month?: number;
+  month_years?: number[];
+  paid?: boolean;
+  search?: string;
+  category_ids?: number[];
+  entity_ids?: number[];
+  from_ct_price?: number;
+  to_ct_price?: number;
+  from_price?: number;
+  to_price?: number;
+  from_installments_count?: number;
+  to_installments_count?: number;
+  exchange_bound_type?: string;
+  sort?: string;
+  direction?: string;
+} = {}): Promise<CardInstallmentIndexResponse> {
+  return apiFetch<CardInstallmentIndexResponse>(
+    `/api/v1/card_installments${buildQuery({
+      ...filters,
+      month_years:
+        filters.month_years && filters.month_years.length > 0
+          ? filters.month_years.join(",")
+          : undefined,
+      category_ids:
+        filters.category_ids && filters.category_ids.length > 0
+          ? filters.category_ids.join(",")
+          : undefined,
+      entity_ids:
+        filters.entity_ids && filters.entity_ids.length > 0
+          ? filters.entity_ids.join(",")
+          : undefined,
+    })}`,
+  );
+}
+
+export function payCardInAdvanceApi(
+  payload: PayCardInAdvanceRequest,
+): Promise<CardTransactionDetailResponse> {
+  return apiFetch<CardTransactionDetailResponse>("/api/v1/card_transactions/pay_in_advance", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
 
 export function fetchCardTransaction(id: number): Promise<CardTransactionDetailResponse> {

@@ -1,85 +1,235 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setAccessToken } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth-context";
 import { CardTransactionsPage } from "@/routes/CardTransactionsPage";
 
-function jsonResp(payload: unknown) {
+function jsonResp(payload: unknown, status = 200) {
   return Promise.resolve(
     new Response(JSON.stringify(payload), {
-      status: 200,
+      status,
       headers: { "Content-Type": "application/json" },
     }),
   );
 }
 
-describe("CardTransactionsPage", () => {
+function buildMockFetch() {
+  return vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+    const url = typeof input === "string" ? input : input.toString();
+    if (url.endsWith("/api/v1/auth/me")) {
+      return jsonResp({
+        user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
+        profile: {
+          display_name: "Alice",
+          first_name: "Alice",
+          last_name: null,
+          locale: "en",
+          timezone: "UTC",
+          sex: "not_specified",
+        },
+        preference: null,
+        active_context: null,
+      });
+    }
+    if (url.includes("/api/v1/user_cards")) {
+      return jsonResp([
+        {
+          id: 5,
+          card_id: 1,
+          name: "Nubank Platinum",
+          card_kind: "credit",
+          due_date_day: 10,
+          days_until_due_date: 7,
+          min_spend: 0,
+          credit_limit: 500000,
+          user_bank_account_id: null,
+          active: true,
+          card_transactions_count: 1,
+          card_transactions_total: -12000,
+        },
+      ]);
+    }
+    if (url.includes("/api/v1/card_installments")) {
+      const isBx = url.includes("user_card_id=5");
+      return jsonResp({
+        rows: [
+          {
+            installment_id: 101,
+            card_transaction_id: 20,
+            user_card_id: 5,
+            user_card_name: "Nubank Platinum",
+            description: "Bookstore",
+            comment: "Gift purchase",
+            installment_date: "2027-01-05",
+            installment_time: "14:30",
+            transaction_date: "2027-01-05",
+            month: 1,
+            year: 2027,
+            number: 1,
+            card_installments_count: 2,
+            price: -6000,
+            transaction_price: -12000,
+            paid: false,
+            transaction_paid: false,
+            categories: [
+              {
+                id: 3,
+                category_name: "Books",
+                colour: "#1d4ed8",
+                resolved_text_colour: "#ffffff",
+                parent_category_id: null,
+                parent_category_name: null,
+              },
+            ],
+            entities: [
+              {
+                id: 7,
+                entity_name: "Bookshop",
+                avatar_name: "people/0.png",
+              },
+            ],
+          },
+          {
+            installment_id: 102,
+            card_transaction_id: 20,
+            user_card_id: 5,
+            user_card_name: "Nubank Platinum",
+            description: "Bookstore",
+            comment: "Gift purchase",
+            installment_date: "2027-02-05",
+            installment_time: "14:30",
+            transaction_date: "2027-01-05",
+            month: 2,
+            year: 2027,
+            number: 2,
+            card_installments_count: 2,
+            price: -6000,
+            transaction_price: -12000,
+            paid: false,
+            transaction_paid: false,
+            categories: [
+              {
+                id: 3,
+                category_name: "Books",
+                colour: "#1d4ed8",
+                resolved_text_colour: "#ffffff",
+                parent_category_id: null,
+                parent_category_name: null,
+              },
+            ],
+            entities: [
+              {
+                id: 7,
+                entity_name: "Bookshop",
+                avatar_name: "people/0.png",
+              },
+            ],
+          },
+        ],
+        month_year_counts: [
+          { year: 2027, month: 1, month_year: 202701, count: 1, total_cents: -6000 },
+          { year: 2027, month: 2, month_year: 202702, count: 1, total_cents: -6000 },
+        ],
+        available_years: [2026, 2027, 2028],
+        pay_in_advance_windows: isBx
+          ? [
+              {
+                year: 2027,
+                month: 1,
+                month_year: 202701,
+                available: true,
+                min_date: "2026-12-03",
+                max_date: "2027-01-10",
+                default_date: "2027-01-05",
+              },
+            ]
+          : [],
+        total_filtered_cents: -12000,
+      });
+    }
+    if (url.endsWith("/api/v1/card_transactions/pay_in_advance") && init?.method === "POST") {
+      return jsonResp(
+        {
+          transaction: {
+            id: 99,
+            context_id: 1,
+            user_card_id: 5,
+            description: "CARD ADVANCE [ Nubank Platinum - 01/2027 ]",
+            comment: "",
+            date: "2027-01-05",
+            month: 1,
+            year: 2027,
+            starting_price: 2000,
+            price: 2000,
+            paid: false,
+            card_installments_count: 1,
+          },
+          installments: [],
+          categories: [],
+          entities: [],
+        },
+        201,
+      );
+    }
+    if (url.includes("/api/v1/categories")) {
+      return jsonResp({
+        categories: [
+          {
+            id: 3,
+            category_name: "Books",
+            built_in: false,
+            active: true,
+            colour: "#1d4ed8",
+            text_colour_mode: "automatic",
+            text_colour: null,
+            resolved_text_colour: "#ffffff",
+            colour_contrast_ratio: 7.1,
+            parent_category_id: null,
+            subtree_ids: [3],
+            subcategories_count: 0,
+            rollup_card_transactions_count: 1,
+            rollup_card_transactions_total: -12000,
+            rollup_cash_transactions_count: 0,
+            rollup_cash_transactions_total: 0,
+          },
+        ],
+      });
+    }
+    if (url.includes("/api/v1/entities")) {
+      return jsonResp({
+        entities: [
+          {
+            id: 7,
+            entity_name: "Bookshop",
+            built_in: false,
+            active: true,
+            friendship_id: null,
+            avatar_name: "people/0.png",
+            card_transactions_count: 1,
+            card_transactions_total: -12000,
+            cash_transactions_count: 0,
+            cash_transactions_total: 0,
+          },
+        ],
+      });
+    }
+    return jsonResp({ subscriptions: [] });
+  });
+}
+
+describe("CardTransactionsPage (BX & BY parity)", () => {
   afterEach(() => {
+    cleanup();
+    window.history.pushState({}, "", "/");
     window.localStorage.clear();
     vi.restoreAllMocks();
   });
 
-  it("renders card transactions and card selector", async () => {
+  it("renders BY Search mode with open Period Grid, floating total bookmark, multi-period tables, hover totals, avatars, and no Pay In Advance", async () => {
     setAccessToken("test-token");
-    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
-      const url = typeof input === "string" ? input : input.toString();
-      if (url.endsWith("/api/v1/auth/me")) {
-        return jsonResp({
-          user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
-          profile: {
-            display_name: "Alice",
-            first_name: "Alice",
-            last_name: null,
-            locale: "en",
-            timezone: "UTC",
-            sex: "not_specified",
-          },
-          preference: null,
-          active_context: null,
-        });
-      }
-      if (url.includes("/api/v1/user_cards")) {
-        return jsonResp([
-          {
-            id: 5,
-            card_id: 1,
-            name: "Nubank",
-            card_kind: "credit",
-            due_date_day: 10,
-            days_until_due_date: 7,
-            min_spend: 0,
-            credit_limit: 500000,
-            user_bank_account_id: null,
-            active: true,
-            card_transactions_count: 1,
-            card_transactions_total: -5000,
-          },
-        ]);
-      }
-      if (url.includes("/api/v1/card_transactions")) {
-        return jsonResp({
-          transactions: [
-            {
-              id: 20,
-              context_id: 1,
-              user_card_id: 5,
-              description: "Bookstore",
-              comment: null,
-              date: "2027-02-01",
-              month: 2,
-              year: 2027,
-              starting_price: -5000,
-              price: -5000,
-              paid: false,
-              card_installments_count: 2,
-            },
-          ],
-        });
-      }
-      if (url.includes("/api/v1/categories")) return jsonResp({ categories: [] });
-      return jsonResp({ entities: [] });
-    });
+    window.history.pushState({}, "", "/card-transactions");
+    buildMockFetch();
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -91,8 +241,71 @@ describe("CardTransactionsPage", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Bookstore")).toBeInTheDocument();
-      expect(screen.getByText("02/2027")).toBeInTheDocument();
+      // 0: No top "Card Transactions" title heading
+      expect(screen.queryByRole("heading", { name: "Card Transactions" })).not.toBeInTheDocument();
+      // 1: Floating filtered total bookmark
+      expect(screen.getByLabelText("Filtered total")).toHaveTextContent("-R$120.00");
+      // 2 & 3: Period grid open by default hosting Fiscal Import & New Transaction buttons
+      expect(screen.getByRole("button", { name: /Fiscal Import/i })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: /New transaction/i })).toBeInTheDocument();
+      // 6i: Both ref_month_year headers shown, NO Pay Card In Advance button in BY
+      expect(screen.getByText("January 2027")).toBeInTheDocument();
+      expect(screen.getByText("February 2027")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Pay Card In Advance" })).not.toBeInTheDocument();
+    });
+
+    // 6ii1: BY shows user_card badge, description link to #edit with comment tooltip, and installment badges
+    expect(screen.getAllByRole("link", { name: "Nubank Platinum" }).length).toBeGreaterThan(0);
+    const descLinks = screen.getAllByRole("link", { name: "Bookstore" });
+    expect(descLinks[0]).toHaveAttribute("href", "/card-transactions/20/edit");
+    expect(descLinks[0]).toHaveAttribute("title", "Gift purchase");
+    expect(screen.getByText("1/2")).toBeInTheDocument();
+    expect(screen.getByText("2/2")).toBeInTheDocument();
+
+    // 6ii3 & 6ii4 & 6ii5: real entity avatars, installment price with hover total price, and Show/Duplicate/Delete without Edit icon
+    expect(screen.getAllByAltText("Bookshop")[0]).toHaveAttribute("src", "/avatars/people/0.png");
+    expect(screen.getAllByRole("cell", { name: "-R$60.00" })[0]).toHaveAttribute(
+      "title",
+      "-R$120.00",
+    );
+    expect(screen.getAllByRole("link", { name: "Show Bookstore" }).length).toBe(2);
+    expect(screen.getAllByRole("link", { name: "Duplicate Bookstore" }).length).toBe(2);
+    expect(screen.getAllByRole("button", { name: "Delete Bookstore" }).length).toBe(2);
+    expect(screen.queryByRole("link", { name: "Edit Bookstore" })).not.toBeInTheDocument();
+
+    // Advanced Filter modal opens
+    fireEvent.click(screen.getByRole("button", { name: "Advanced filters" }));
+    expect(screen.getByRole("dialog", { name: "Advanced Filters" })).toBeInTheDocument();
+  });
+
+  it("renders BX User-Card mode with Pay Card In Advance button and hides redundant user_card row badges", async () => {
+    setAccessToken("test-token");
+    window.history.pushState({}, "", "/card-transactions?user_card_id=5");
+    const fetchSpy = buildMockFetch();
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <CardTransactionsPage />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /Nubank Platinum/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Pay Card In Advance" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Pay Card In Advance" }));
+    expect(screen.getByRole("dialog", { name: "Pay Card In Advance" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm advance payment" }));
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining("/api/v1/card_transactions/pay_in_advance"),
+        expect.objectContaining({ method: "POST" }),
+      );
     });
   });
 });

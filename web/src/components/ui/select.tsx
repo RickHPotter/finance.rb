@@ -7,6 +7,32 @@ export interface SelectOption {
   value: string;
   label: string;
   disabled?: boolean;
+  avatarName?: string;
+  swatchColour?: string;
+  swatchTextColour?: string;
+  indent?: boolean;
+}
+
+function OptionVisualAdornment({ opt }: { opt: SelectOption }) {
+  if (opt.avatarName) {
+    return (
+      <img
+        src={`/avatars/${opt.avatarName}`}
+        alt=""
+        className="size-4 shrink-0 rounded-full border border-border bg-white object-cover"
+      />
+    );
+  }
+  if (opt.swatchColour) {
+    return (
+      <span
+        className="size-3 shrink-0 rounded-xs border border-black/15"
+        style={{ backgroundColor: opt.swatchColour }}
+        aria-hidden="true"
+      />
+    );
+  }
+  return null;
 }
 
 const TRIGGER_BASE_CLASS =
@@ -160,6 +186,7 @@ export function Select({
                     }}
                     className={cn(
                       OPTION_ROW_CLASS,
+                      opt.indent && "pl-5",
                       selected && "bg-accent/80 font-medium text-accent-foreground",
                     )}
                   >
@@ -169,6 +196,7 @@ export function Select({
                         selected ? "opacity-100" : "opacity-0",
                       )}
                     />
+                    <OptionVisualAdornment opt={opt} />
                     <span className="truncate">{opt.label}</span>
                   </button>
                 );
@@ -349,6 +377,7 @@ export function MultiSelect({
                     onClick={() => toggleValue(opt.value)}
                     className={cn(
                       OPTION_ROW_CLASS,
+                      opt.indent && "pl-5",
                       selected && "bg-accent/50 font-medium text-accent-foreground",
                     )}
                   >
@@ -360,6 +389,7 @@ export function MultiSelect({
                     >
                       {selected && <Check className="h-3 w-3" />}
                     </span>
+                    <OptionVisualAdornment opt={opt} />
                     <span className="truncate">{opt.label}</span>
                   </button>
                 );

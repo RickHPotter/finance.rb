@@ -476,3 +476,75 @@ async fn noncredit_guards_and_jiraiya_04_card_safety_rules_hold() {
 
     cleanup(&pool, seeded.user_id).await;
 }
+
+#[tokio::test]
+async fn card_installment_index_filters_sorts_and_pay_in_advance() {
+    let cfg = test_config();
+    let pool = connect_pool(&cfg, PoolSettings::default()).await.unwrap();
+    let seeded = seed_user_with_cards(&pool, &cfg.jwt_secret).await;
+    let app = build_router(AppState::new(cfg, pool.clone()));
+
+    let (_, created) = post_json(
+        &app,
+        "/api/v1/card_transactions",
+        &seeded.token,
+        serde_json::json!({
+            "user_card_id": seeded.credit_card_id,
+            "description": "Winter Flight",
+            "comment": "Airport transfer note",
+            "date": "2027-01-05",
+            "price": -12000,
+            "installments_count": 2
+        }),
+    )
+    .await;
+    assert!(created["transaction"]["id"].is_number());
+
+    // Comment search matches + multi-period installment index returns both installments with totals
+    let (idx_status, idx_body) = get_json(
+        &app,
+        &format!(
+            "/api/v1/card_installments?user_card_id={}&search=transfer&sort=description&direction=asc",
+            seeded.credit_card_id
+        ),
+        &seeded.token,
+    )
+    .await;
+    assert_eq!(idx_status, StatusCode::OK);
+    assert_eq!(idx_body["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(idx_body["total_filtered_cents"], -12000);
+    assert_eq!(idx_body["rows"][0]["transaction_price"], -12000);
+    assert_eq!(idx_body["rows"][0]["price"], -6000);
+    let windows = idx_body["pay_in_advance_windows"].as_array().unwrap();
+    assert_ne!(windows.len(), 0);
+
+    let win = &idx_body["pay_in_advance_windows"][0];
+    let target_month = win["month"].as_i64().unwrap();
+    let target_year = win["year"].as_i64().unwrap();
+    let pay_date = win["default_date"].as_str().unwrap();
+
+    // Pay card in advance creates compensating +2000 card tx and -2000 cash tx
+    let (adv_status, adv_body) = post_json(
+        &app,
+        "/api/v1/card_transactions/pay_in_advance",
+        &seeded.token,
+        serde_json::json!({
+            "user_card_id": seeded.credit_card_id,
+            "month": target_month,
+            "year": target_year,
+            "date": pay_date,
+            "price": 2000
+        }),
+    )
+    .await;
+    assert_eq!(adv_status, StatusCode::CREATED);
+    assert_eq!(adv_body["transaction"]["price"], 2000);
+    assert!(
+        adv_body["transaction"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("CARD ADVANCE")
+    );
+
+    cleanup(&pool, seeded.user_id).await;
+}

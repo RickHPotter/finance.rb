@@ -1,0 +1,566 @@
+import { Bookmark, ChevronDown, Copy, Eye, ReceiptText, Trash2, User } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CurrencyInput } from "@/components/CurrencyInput";
+import { DatetimePickerInput } from "@/components/DatetimePickerInput";
+import { ModalDialog } from "@/components/ModalDialog";
+import { SafeLink } from "@/components/ScreenChrome";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { formatCents } from "@/lib/money";
+import type { PayInAdvanceWindowDto } from "@/types/generated/PayInAdvanceWindowDto";
+import type { TxCategoryChipDto } from "@/types/generated/TxCategoryChipDto";
+import type { TxEntityChipDto } from "@/types/generated/TxEntityChipDto";
+
+export interface CardAdvancedFilterState {
+  paidFilter: "all" | "paid" | "unpaid";
+  fromCtPrice: string;
+  toCtPrice: string;
+  fromPrice: string;
+  toPrice: string;
+  fromInstallmentsCount: string;
+  toInstallmentsCount: string;
+  exchangeBoundType: "all" | "bound" | "unbound";
+}
+
+export function FloatingTotalBookmark({
+  totalCents,
+  intlLocale,
+  label,
+}: {
+  totalCents: number;
+  intlLocale: "en-US" | "pt-BR";
+  label: string;
+}) {
+  const isPositive = totalCents > 0;
+  return (
+    <div className="pointer-events-none flex justify-end px-2 -mb-2 relative z-20">
+      <div
+        aria-label={label}
+        title={label}
+        className={`pointer-events-auto inline-flex items-center gap-2 rounded-t-md rounded-b-lg border px-3.5 py-1.5 font-mono text-sm font-bold shadow-md ${
+          isPositive
+            ? "border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-700"
+            : "border-rose-700 bg-rose-700 text-white dark:border-rose-600 dark:bg-rose-800"
+        }`}
+      >
+        <Bookmark className="h-3.5 w-3.5 fill-current opacity-90" />
+        <span>{formatCents(totalCents, intlLocale)}</span>
+      </div>
+    </div>
+  );
+}
+
+export function FiscalImportPeriodMenu({ isPt }: { isPt: boolean }) {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={menuRef} className="relative">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <ReceiptText className="h-3.5 w-3.5" />
+        <span>{isPt ? "Importar Nota" : "Fiscal Import"}</span>
+        <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+      </Button>
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 top-full z-50 mt-1 min-w-44 rounded-md border border-border bg-card p-1 text-card-foreground shadow-lg"
+        >
+          <SafeLink
+            to="/fiscal-imports/new"
+            className="flex w-full items-center rounded-sm px-2.5 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
+            onClick={() => setOpen(false)}
+          >
+            {isPt ? "Importar agora" : "Import now"}
+          </SafeLink>
+          <SafeLink
+            to="/fiscal-imports"
+            className="flex w-full items-center rounded-sm px-2.5 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
+            onClick={() => setOpen(false)}
+          >
+            {isPt ? "Usar rascunho salvo" : "Use saved"}
+          </SafeLink>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CategoryChip({ cat }: { cat: TxCategoryChipDto }) {
+  return (
+    <span
+      className="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium whitespace-nowrap"
+      style={{ backgroundColor: cat.colour, color: cat.resolved_text_colour }}
+    >
+      {cat.parent_category_name ? (
+        <>
+          <span className="font-semibold opacity-80">{cat.parent_category_name}</span>
+          <span className="mx-1 opacity-75">→</span>
+          <span className="font-bold">{cat.category_name}</span>
+        </>
+      ) : (
+        cat.category_name
+      )}
+    </span>
+  );
+}
+
+export function CategoryPopoverCell({ categories }: { categories: TxCategoryChipDto[] }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  if (categories.length === 0) {
+    return <span className="text-xs text-muted-foreground">-</span>;
+  }
+
+  if (categories.length <= 2) {
+    return (
+      <div className="flex flex-wrap items-center justify-center gap-1">
+        {categories.map((cat) => (
+          <CategoryChip key={cat.id} cat={cat} />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div ref={ref} className="relative flex items-center justify-center">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex items-center gap-1 rounded hover:opacity-90"
+      >
+        <CategoryChip cat={categories[0]} />
+        <Badge variant="outline">+{categories.length - 1}</Badge>
+      </button>
+      {open && (
+        <div className="absolute left-1/2 top-full z-50 mt-1 flex -translate-x-1/2 flex-col gap-1.5 rounded-md border border-border bg-card p-2 shadow-lg">
+          {categories.slice(1).map((cat) => (
+            <CategoryChip key={cat.id} cat={cat} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function EntityAvatar({ entity, sizeClass = "size-5" }: { entity: TxEntityChipDto; sizeClass?: string }) {
+  const [failed, setFailed] = useState(false);
+  if (entity.avatar_name && !failed) {
+    return (
+      <img
+        src={`/avatars/${entity.avatar_name}`}
+        alt={entity.entity_name}
+        title={entity.entity_name}
+        onError={() => setFailed(true)}
+        className={`${sizeClass} shrink-0 rounded-full border border-border bg-white object-cover`}
+      />
+    );
+  }
+  return (
+    <span
+      title={entity.entity_name}
+      className={`${sizeClass} inline-flex shrink-0 items-center justify-center rounded-full border border-border bg-muted text-muted-foreground`}
+    >
+      <User className="h-3 w-3" />
+    </span>
+  );
+}
+
+export function EntityPopoverCell({
+  entities,
+  userCardId,
+}: {
+  entities: TxEntityChipDto[];
+  userCardId?: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  if (entities.length === 0) {
+    return <span className="text-xs text-muted-foreground">-</span>;
+  }
+
+  if (entities.length === 1) {
+    const ent = entities[0];
+    return (
+      <div className="flex items-center justify-center">
+        <SafeLink
+          to={
+            userCardId
+              ? `/card-transactions?user_card_id=${userCardId}&entity_id=${ent.id}`
+              : `/card-transactions?entity_id=${ent.id}`
+          }
+          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2 py-0.5 text-xs font-medium hover:bg-accent"
+        >
+          <EntityAvatar entity={ent} />
+          <span className="truncate max-w-28">{ent.entity_name}</span>
+        </SafeLink>
+      </div>
+    );
+  }
+
+  return (
+    <div ref={ref} className="relative flex items-center justify-center">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-xs font-medium hover:bg-accent"
+      >
+        <div className="flex -space-x-1.5">
+          {entities.slice(0, 2).map((ent) => (
+            <EntityAvatar key={ent.id} entity={ent} />
+          ))}
+        </div>
+        <span>+{entities.length - 1}</span>
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full z-50 mt-1 flex min-w-44 flex-col gap-1 rounded-md border border-border bg-card p-2 shadow-lg">
+          {entities.map((ent) => (
+            <SafeLink
+              key={ent.id}
+              to={
+                userCardId
+                  ? `/card-transactions?user_card_id=${userCardId}&entity_id=${ent.id}`
+                  : `/card-transactions?entity_id=${ent.id}`
+              }
+              className="flex items-center gap-2 rounded-sm px-1.5 py-1 text-xs font-medium hover:bg-accent"
+              onClick={() => setOpen(false)}
+            >
+              <EntityAvatar entity={ent} />
+              <span className="truncate">{ent.entity_name}</span>
+            </SafeLink>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const ACTION_ICON_BTN =
+  "inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background text-foreground shadow-2xs transition-colors hover:bg-accent hover:text-accent-foreground";
+
+export function CardInstallmentRowActions({
+  txId,
+  description,
+  userCardId,
+  onDelete,
+}: {
+  txId: number;
+  description: string;
+  userCardId?: string;
+  onDelete: () => void;
+}) {
+  const duplicateQuery = userCardId
+    ? `duplicate_from=${txId}&user_card_id=${userCardId}`
+    : `duplicate_from=${txId}`;
+  return (
+    <div className="flex items-center justify-end gap-1">
+      <SafeLink
+        to={`/card-transactions/${txId}`}
+        className={ACTION_ICON_BTN}
+        aria-label={`Show ${description}`}
+        title={`Show ${description}`}
+      >
+        <Eye className="h-3.5 w-3.5" />
+      </SafeLink>
+      <SafeLink
+        to={`/card-transactions/new?${duplicateQuery}`}
+        className={ACTION_ICON_BTN}
+        aria-label={`Duplicate ${description}`}
+        title={`Duplicate ${description}`}
+      >
+        <Copy className="h-3.5 w-3.5" />
+      </SafeLink>
+      <button
+        type="button"
+        onClick={onDelete}
+        className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-red-200 bg-background text-red-700 shadow-2xs transition-colors hover:border-red-600 hover:bg-red-600 hover:text-white dark:border-red-900/60 dark:text-red-400"
+        aria-label={`Delete ${description}`}
+        title={`Delete ${description}`}
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}
+
+export function CardAdvancedFilterModal({
+  open,
+  isPt,
+  draft,
+  onDraftChange,
+  onApply,
+  onClear,
+  onClose,
+}: {
+  open: boolean;
+  isPt: boolean;
+  draft: CardAdvancedFilterState;
+  onDraftChange: (next: CardAdvancedFilterState) => void;
+  onApply: () => void;
+  onClear: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <ModalDialog
+      open={open}
+      title={isPt ? "Filtros Avançados" : "Advanced Filters"}
+      onClose={onClose}
+    >
+      <div className="space-y-4 text-sm">
+        <div className="space-y-1">
+          <Label htmlFor="adv-paid">{isPt ? "Status de Pagamento" : "Paid Status"}</Label>
+          <Select
+            id="adv-paid"
+            ariaLabel={isPt ? "Status de Pagamento" : "Paid Status"}
+            searchable={false}
+            value={draft.paidFilter}
+            onValueChange={(v) =>
+              onDraftChange({ ...draft, paidFilter: v as "all" | "paid" | "unpaid" })
+            }
+            options={[
+              { value: "all", label: isPt ? "Todos" : "All" },
+              { value: "paid", label: isPt ? "Pagos" : "Paid" },
+              { value: "unpaid", label: isPt ? "Em aberto" : "Unpaid" },
+            ]}
+          />
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Label htmlFor="adv-ct-from">
+              {isPt ? "Valor total da compra (de)" : "Transaction price (from)"}
+            </Label>
+            <Input
+              id="adv-ct-from"
+              placeholder="-500.00"
+              value={draft.fromCtPrice}
+              onChange={(e) => onDraftChange({ ...draft, fromCtPrice: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="adv-ct-to">
+              {isPt ? "Valor total da compra (até)" : "Transaction price (to)"}
+            </Label>
+            <Input
+              id="adv-ct-to"
+              placeholder="0.00"
+              value={draft.toCtPrice}
+              onChange={(e) => onDraftChange({ ...draft, toCtPrice: e.target.value })}
+            />
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Label htmlFor="adv-inst-from">
+              {isPt ? "Valor da parcela (de)" : "Installment price (from)"}
+            </Label>
+            <Input
+              id="adv-inst-from"
+              placeholder="-100.00"
+              value={draft.fromPrice}
+              onChange={(e) => onDraftChange({ ...draft, fromPrice: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="adv-inst-to">
+              {isPt ? "Valor da parcela (até)" : "Installment price (to)"}
+            </Label>
+            <Input
+              id="adv-inst-to"
+              placeholder="0.00"
+              value={draft.toPrice}
+              onChange={(e) => onDraftChange({ ...draft, toPrice: e.target.value })}
+            />
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Label htmlFor="adv-count-from">
+              {isPt ? "Parcelas (mín.)" : "Installments count (min)"}
+            </Label>
+            <Input
+              id="adv-count-from"
+              type="number"
+              min={1}
+              value={draft.fromInstallmentsCount}
+              onChange={(e) =>
+                onDraftChange({ ...draft, fromInstallmentsCount: e.target.value })
+              }
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="adv-count-to">
+              {isPt ? "Parcelas (máx.)" : "Installments count (max)"}
+            </Label>
+            <Input
+              id="adv-count-to"
+              type="number"
+              min={1}
+              value={draft.toInstallmentsCount}
+              onChange={(e) =>
+                onDraftChange({ ...draft, toInstallmentsCount: e.target.value })
+              }
+            />
+          </div>
+        </div>
+
+        <div className="space-y-1">
+          <Label htmlFor="adv-exchange">
+            {isPt ? "Vínculo de Rateio" : "Exchange Bound Filter"}
+          </Label>
+          <Select
+            id="adv-exchange"
+            ariaLabel={isPt ? "Vínculo de Rateio" : "Exchange Bound Filter"}
+            searchable={false}
+            value={draft.exchangeBoundType}
+            onValueChange={(v) =>
+              onDraftChange({ ...draft, exchangeBoundType: v as "all" | "bound" | "unbound" })
+            }
+            options={[
+              { value: "all", label: isPt ? "Todos" : "All" },
+              { value: "bound", label: isPt ? "Com rateio" : "Bound to exchange" },
+              { value: "unbound", label: isPt ? "Sem rateio" : "Unbound" },
+            ]}
+          />
+        </div>
+
+        <div className="flex flex-wrap justify-between gap-2 pt-2">
+          <Button type="button" variant="outline" onClick={onClear}>
+            {isPt ? "Limpar" : "Clear"}
+          </Button>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" onClick={onClose}>
+              {isPt ? "Cancelar" : "Cancel"}
+            </Button>
+            <Button type="button" onClick={onApply}>
+              {isPt ? "Aplicar" : "Apply"}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </ModalDialog>
+  );
+}
+
+export function PayInAdvanceModal({
+  windowInfo,
+  isPt,
+  pending,
+  onClose,
+  onSubmit,
+}: {
+  windowInfo: PayInAdvanceWindowDto | null;
+  isPt: boolean;
+  pending: boolean;
+  onClose: () => void;
+  onSubmit: (date: string, priceCents: number) => void;
+}) {
+  const [date, setDate] = useState(windowInfo?.default_date ?? "");
+  const [priceCents, setPriceCents] = useState(10000);
+
+  useEffect(() => {
+    if (windowInfo) {
+      setDate(windowInfo.default_date ?? windowInfo.max_date ?? windowInfo.min_date ?? "");
+      setPriceCents(10000);
+    }
+  }, [windowInfo]);
+
+  if (!windowInfo) return null;
+
+  return (
+    <ModalDialog
+      open={true}
+      title={isPt ? "Adiantar Pagamento do Cartão" : "Pay Card In Advance"}
+      onClose={onClose}
+    >
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSubmit(date, Math.abs(priceCents));
+        }}
+      >
+        <div className="rounded-md border border-border bg-muted/30 p-2.5 text-xs text-muted-foreground">
+          {isPt ? "Janela válida:" : "Valid payment window:"}{" "}
+          <span className="font-mono font-medium text-foreground">
+            {windowInfo.min_date ?? "..."} → {windowInfo.max_date ?? "..."}
+          </span>
+        </div>
+
+        <DatetimePickerInput
+          id="advance-pay-date"
+          label={isPt ? "Data do pagamento" : "Payment date"}
+          value={date}
+          onChange={setDate}
+          required
+        />
+
+        <CurrencyInput
+          id="advance-pay-price"
+          label={isPt ? "Valor do adiantamento" : "Advance amount"}
+          valueCents={priceCents}
+          onChangeCents={(v) => setPriceCents(Math.abs(v))}
+        />
+
+        <div className="flex justify-end gap-2 pt-2">
+          <Button type="button" variant="outline" onClick={onClose}>
+            {isPt ? "Cancelar" : "Cancel"}
+          </Button>
+          <Button type="submit" disabled={pending || !date || priceCents <= 0}>
+            {isPt ? "Confirmar pagamento" : "Confirm advance payment"}
+          </Button>
+        </div>
+      </form>
+    </ModalDialog>
+  );
+}

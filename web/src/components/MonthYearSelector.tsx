@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
@@ -43,18 +44,24 @@ function intensityColour(count: number): string {
 export function MonthYearSelector({
   year,
   month,
+  selectedMonthYears,
   years,
   countsByMonth = {},
+  rightSlot,
   onChangeYear,
   onSelectMonth,
+  onToggleMonthYear,
   onSelectAll,
 }: {
   year: number;
   month: number | null;
+  selectedMonthYears?: number[];
   years?: number[];
   countsByMonth?: Record<number, number>;
+  rightSlot?: ReactNode;
   onChangeYear: (nextYear: number) => void;
   onSelectMonth: (nextMonth: number | null) => void;
+  onToggleMonthYear?: (monthYear: number) => void;
   onSelectAll: () => void;
 }) {
   const { locale } = useAuth();
@@ -68,6 +75,7 @@ export function MonthYearSelector({
 
   const monthFmtShort = new Intl.DateTimeFormat(intlLocale, { month: "short" });
   const monthFmtLong = new Intl.DateTimeFormat(intlLocale, { month: "long" });
+  const isAllActive = selectedMonthYears ? selectedMonthYears.length === 0 : month === null;
 
   return (
     <div className="w-full space-y-3 rounded-lg border border-border bg-card p-3">
@@ -98,7 +106,7 @@ export function MonthYearSelector({
             type="button"
             onClick={onSelectAll}
             className={`rounded-sm px-2.5 py-1 text-sm font-medium ring-1 transition-colors ${
-              month === null
+              isAllActive
                 ? "bg-sky-500 text-white ring-sky-500"
                 : "text-slate-900 ring-purple-600 hover:bg-gray-100 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
             }`}
@@ -106,12 +114,15 @@ export function MonthYearSelector({
             {t.allMonths}
           </button>
         </div>
+
+        {rightSlot && <div className="flex flex-wrap items-center gap-2">{rightSlot}</div>}
       </div>
 
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 2xl:grid-cols-12">
         {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => {
           const count = countsByMonth[m] ?? 0;
-          const active = month === m;
+          const my = year * 100 + m;
+          const active = selectedMonthYears ? selectedMonthYears.includes(my) : month === m;
           const refDate = new Date(year, m - 1, 1);
           const shortName = monthFmtShort.format(refDate);
           const longName = monthFmtLong.format(refDate);
@@ -122,7 +133,13 @@ export function MonthYearSelector({
               type="button"
               title={`${longName}: ${count}`}
               aria-pressed={active}
-              onClick={() => onSelectMonth(active ? null : m)}
+              onClick={() => {
+                if (onToggleMonthYear) {
+                  onToggleMonthYear(my);
+                } else {
+                  onSelectMonth(active ? null : m);
+                }
+              }}
               className={`relative rounded-lg border px-2 py-1.5 text-center text-xs font-medium shadow-xs transition-colors ${
                 active
                   ? "border-sky-500 bg-sky-500/15 text-sky-900 dark:bg-sky-500/25 dark:text-sky-100"

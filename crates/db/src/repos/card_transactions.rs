@@ -1,10 +1,10 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use finance_domain::{
-    APP_TIMEZONE, CardKind, Cents, InstallmentSnapshot, add_months_clamped,
-    calculate_reference_dates, can_destroy_with_history, can_edit_unpaid_future_installments,
-    has_paid_history, split_installments,
+    APP_TIMEZONE, CardKind, Cents, InstallmentSnapshot, TextColourMode, add_months_clamped,
+    assess_contrast, calculate_reference_dates, can_destroy_with_history,
+    can_edit_unpaid_future_installments, has_paid_history, split_installments,
 };
 use sqlx::{FromRow, PgPool};
 
@@ -73,12 +73,113 @@ pub struct CreateCardTransactionInput {
 }
 
 #[derive(Debug, Clone, Default)]
+pub struct CardInstallmentIndexFilter {
+    pub user_card_id: Option<i64>,
+    pub year: Option<i32>,
+    pub month: Option<i32>,
+    pub month_years: Vec<i32>,
+    pub paid: Option<bool>,
+    pub search: Option<String>,
+    pub category_ids: Vec<i64>,
+    pub entity_ids: Vec<i64>,
+    pub from_ct_price: Option<Cents>,
+    pub to_ct_price: Option<Cents>,
+    pub from_price: Option<Cents>,
+    pub to_price: Option<Cents>,
+    pub from_installments_count: Option<i32>,
+    pub to_installments_count: Option<i32>,
+    pub exchange_bound_type: Option<String>,
+    pub sort: Option<String>,
+    pub direction: Option<String>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct CardInstallmentIndexRow {
+    pub installment_id: i64,
+    pub card_transaction_id: i64,
+    pub user_card_id: i64,
+    pub user_card_name: String,
+    pub description: String,
+    pub comment: Option<String>,
+    pub installment_date: NaiveDateTime,
+    pub transaction_date: NaiveDateTime,
+    pub month: i32,
+    pub year: i32,
+    pub number: i32,
+    pub card_installments_count: i32,
+    pub price: i32,
+    pub transaction_price: i32,
+    pub paid: bool,
+    pub transaction_paid: bool,
+    pub cash_transaction_id: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TxCategoryChip {
+    pub id: i64,
+    pub category_name: String,
+    pub colour: String,
+    pub resolved_text_colour: String,
+    pub parent_category_id: Option<i64>,
+    pub parent_category_name: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TxEntityChip {
+    pub id: i64,
+    pub entity_name: String,
+    pub avatar_name: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct MonthYearCount {
+    pub year: i32,
+    pub month: i32,
+    pub month_year: i32,
+    pub count: i64,
+    pub total_cents: Cents,
+}
+
+#[derive(Debug, Clone)]
+pub struct PayInAdvanceWindow {
+    pub year: i32,
+    pub month: i32,
+    pub month_year: i32,
+    pub available: bool,
+    pub min_date: Option<NaiveDate>,
+    pub max_date: Option<NaiveDate>,
+    pub default_date: Option<NaiveDate>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CardInstallmentIndexResult {
+    pub rows: Vec<CardInstallmentIndexRow>,
+    pub categories_by_tx: HashMap<i64, Vec<TxCategoryChip>>,
+    pub entities_by_tx: HashMap<i64, Vec<TxEntityChip>>,
+    pub month_year_counts: Vec<MonthYearCount>,
+    pub available_years: Vec<i32>,
+    pub pay_in_advance_windows: Vec<PayInAdvanceWindow>,
+    pub total_filtered_cents: Cents,
+}
+
+#[derive(Debug, Clone)]
+pub struct PayCardInAdvanceInput {
+    pub user_card_id: i64,
+    pub month: i32,
+    pub year: i32,
+    pub date: NaiveDate,
+    pub price: Cents,
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct UpdateCardTransactionInput {
     pub user_card_id: Option<i64>,
     pub description: Option<String>,
     pub comment: Option<Option<String>>,
     pub date: Option<NaiveDate>,
     pub price: Option<Cents>,
+    pub category_ids: Option<Vec<i64>>,
+    pub entity_ids: Option<Vec<i64>>,
     pub historical_correction_confirmation: bool,
 }
 
@@ -94,6 +195,7 @@ pub enum CardTxError {
     NoncreditSingleInstallment,
     CrossKindCardChange,
     NoncreditCardAdvance,
+    InvalidPaymentWindow,
     PaidHistoryLocked,
     PaidHistoryDateInvalid,
     PaidHistoryDestroyForbidden,
@@ -148,7 +250,7 @@ pub async fn list_card_transactions(
            AND ($4::integer IS NULL OR year = $4) \
            AND ($5::integer IS NULL OR month = $5) \
            AND ($6::boolean IS NULL OR paid = $6) \
-           AND ($7::text IS NULL OR description ILIKE $7) \
+           AND ($7::text IS NULL OR description ILIKE $7 OR COALESCE(comment, '') ILIKE $7) \
            AND ($8::bigint IS NULL OR EXISTS ( \
              SELECT 1 FROM category_transactions ct \
              LEFT JOIN categories c ON c.id = ct.category_id \
@@ -506,21 +608,20 @@ pub async fn update_card_transaction(
         Err(err) => return Ok(Some(Err(err))),
     };
 
+    let target_kind = CardKind::parse(&target_card.card_kind).unwrap_or(CardKind::Credit);
+    if let Err(err) =
+        validate_update_card_allocations(pool, user_id, &target_card, target_kind, &existing, &input).await?
+    {
+        return Ok(Some(Err(err)));
+    }
+
     let snapshots: Vec<InstallmentSnapshot> = installments
         .iter()
-        .map(|i| InstallmentSnapshot {
-            date: i.date.date(),
-            paid: i.paid.unwrap_or(false),
-        })
+        .map(|i| InstallmentSnapshot { date: i.date.date(), paid: i.paid.unwrap_or(false) })
         .collect();
 
     let (next_description, propagated) = match validate_card_update(
-        &existing,
-        &current_card,
-        &target_card,
-        &installments,
-        &snapshots,
-        &input,
+        &existing, &current_card, &target_card, &installments, &snapshots, &input,
     ) {
         Ok(v) => v,
         Err(err) => return Ok(Some(Err(err))),
@@ -533,7 +634,6 @@ pub async fn update_card_transaction(
         .unwrap_or(existing.date);
 
     let today = chrono::Utc::now().with_timezone(&APP_TIMEZONE).date_naive();
-    let target_kind = CardKind::parse(&target_card.card_kind).unwrap_or(CardKind::Credit);
 
     let mut tx = pool.begin().await?;
     let mut touched_cash_ids: BTreeSet<i64> = installments
@@ -541,21 +641,17 @@ pub async fn update_card_transaction(
         .filter_map(|i| i.cash_transaction_id)
         .collect();
 
-    if let Some(new_price) = input.price {
-        let Ok(new_price_i32) = cents_to_pg(new_price) else {
-            return Ok(Some(Err(CardTxError::InvalidPrice)));
-        };
-        if new_price_i32 != existing.price {
-            resplit_card_installments_tx(
-                &mut tx,
-                existing.id,
-                new_price,
-                new_price_i32,
-                next_date,
-                &installments,
-            )
-            .await?;
-        }
+    if let Err(err) = maybe_resplit_card_installments_tx(
+        &mut tx,
+        existing.id,
+        existing.price,
+        input.price,
+        next_date,
+        &installments,
+    )
+    .await?
+    {
+        return Ok(Some(Err(err)));
     }
 
     if let Err(err) = apply_card_date_and_projection_updates_tx(
@@ -574,6 +670,14 @@ pub async fn update_card_transaction(
     {
         return Ok(Some(Err(err)));
     }
+
+    replace_card_allocations_tx(
+        &mut tx,
+        existing.id,
+        input.category_ids.as_deref(),
+        input.entity_ids.as_deref(),
+    )
+    .await?;
 
     finalize_card_tx_update_tx(
         &mut tx,
@@ -1460,6 +1564,635 @@ async fn sync_user_card_counters_tx(
     .await?;
 
     Ok(())
+}
+
+async fn maybe_resplit_card_installments_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    card_transaction_id: i64,
+    existing_price: i32,
+    next_price: Option<Cents>,
+    next_date: NaiveDate,
+    installments: &[CardInstallmentRecord],
+) -> Result<Result<(), CardTxError>, DbError> {
+    let Some(new_price) = next_price else {
+        return Ok(Ok(()));
+    };
+    let Ok(new_price_i32) = cents_to_pg(new_price) else {
+        return Ok(Err(CardTxError::InvalidPrice));
+    };
+    if new_price_i32 != existing_price {
+        resplit_card_installments_tx(
+            tx,
+            card_transaction_id,
+            new_price,
+            new_price_i32,
+            next_date,
+            installments,
+        )
+        .await?;
+    }
+    Ok(Ok(()))
+}
+
+async fn validate_update_card_allocations(
+    pool: &PgPool,
+    user_id: i64,
+    target_card: &UserCardRecord,
+    target_kind: CardKind,
+    existing: &CardTransactionRecord,
+    input: &UpdateCardTransactionInput,
+) -> Result<Result<(), CardTxError>, DbError> {
+    if input.category_ids.is_none() && input.entity_ids.is_none() {
+        return Ok(Ok(()));
+    }
+    let validation_probe = CreateCardTransactionInput {
+        user_card_id: target_card.id,
+        description: existing.description.clone(),
+        comment: None,
+        date: existing.date.date(),
+        price: Cents::from(existing.price),
+        installments_count: 1,
+        paid: existing.paid,
+        category_ids: input.category_ids.clone().unwrap_or_default(),
+        entity_ids: input.entity_ids.clone().unwrap_or_default(),
+    };
+    validate_card_allocations(pool, user_id, target_kind, &validation_probe).await
+}
+
+async fn replace_card_allocations_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    card_transaction_id: i64,
+    category_ids: Option<&[i64]>,
+    entity_ids: Option<&[i64]>,
+) -> Result<(), DbError> {
+    if let Some(next_cats) = category_ids {
+        sqlx::query(
+            "DELETE FROM category_transactions WHERE transactable_type = 'CardTransaction' AND transactable_id = $1",
+        )
+        .bind(card_transaction_id)
+        .execute(&mut **tx)
+        .await?;
+        attach_card_allocations_tx(tx, card_transaction_id, next_cats, &[]).await?;
+    }
+    if let Some(next_ents) = entity_ids {
+        sqlx::query(
+            "DELETE FROM entity_transactions WHERE transactable_type = 'CardTransaction' AND transactable_id = $1",
+        )
+        .bind(card_transaction_id)
+        .execute(&mut **tx)
+        .await?;
+        attach_card_allocations_tx(tx, card_transaction_id, &[], next_ents).await?;
+    }
+    Ok(())
+}
+
+#[derive(FromRow)]
+struct CatChipDbRow {
+    transactable_id: i64,
+    id: i64,
+    category_name: String,
+    colour: String,
+    text_colour_mode: String,
+    text_colour: Option<String>,
+    parent_category_id: Option<i64>,
+    parent_category_name: Option<String>,
+}
+
+#[allow(clippy::too_many_lines)]
+pub async fn fetch_card_allocations_for_tx_ids(
+    pool: &PgPool,
+    card_transaction_ids: &[i64],
+) -> Result<
+    (
+        HashMap<i64, Vec<TxCategoryChip>>,
+        HashMap<i64, Vec<TxEntityChip>>,
+    ),
+    DbError,
+> {
+    let mut categories_by_tx: HashMap<i64, Vec<TxCategoryChip>> = HashMap::new();
+    let mut entities_by_tx: HashMap<i64, Vec<TxEntityChip>> = HashMap::new();
+
+    if card_transaction_ids.is_empty() {
+        return Ok((categories_by_tx, entities_by_tx));
+    }
+
+    let cat_rows = sqlx::query_as::<_, CatChipDbRow>(
+        "SELECT DISTINCT ct.transactable_id, c.id, c.category_name, c.colour, c.text_colour_mode, \
+                c.text_colour, c.parent_category_id, parent.category_name AS parent_category_name \
+         FROM category_transactions ct \
+         INNER JOIN categories c ON c.id = ct.category_id \
+         LEFT JOIN categories parent ON parent.id = c.parent_category_id \
+         WHERE ct.transactable_type = 'CardTransaction' AND ct.transactable_id = ANY($1) \
+         ORDER BY c.category_name ASC, c.id ASC",
+    )
+    .bind(card_transaction_ids)
+    .fetch_all(pool)
+    .await?;
+
+    for r in cat_rows {
+        let mode = TextColourMode::parse(&r.text_colour_mode).unwrap_or(TextColourMode::Automatic);
+        let resolved_text_colour = assess_contrast(&r.colour, mode, r.text_colour.as_deref())
+            .map_or_else(|_| "#ffffff".to_owned(), |a| a.foreground);
+        categories_by_tx
+            .entry(r.transactable_id)
+            .or_default()
+            .push(TxCategoryChip {
+                id: r.id,
+                category_name: r.category_name,
+                colour: r.colour,
+                resolved_text_colour,
+                parent_category_id: r.parent_category_id,
+                parent_category_name: r.parent_category_name,
+            });
+    }
+
+    let ent_rows: Vec<(i64, i64, String, String)> = sqlx::query_as(
+        "SELECT DISTINCT et.transactable_id, e.id, e.entity_name, e.avatar_name \
+         FROM entity_transactions et \
+         INNER JOIN entities e ON e.id = et.entity_id \
+         WHERE et.transactable_type = 'CardTransaction' AND et.transactable_id = ANY($1) \
+         ORDER BY e.entity_name ASC, e.id ASC",
+    )
+    .bind(card_transaction_ids)
+    .fetch_all(pool)
+    .await?;
+
+    for (tx_id, ent_id, name, avatar_name) in ent_rows {
+        entities_by_tx
+            .entry(tx_id)
+            .or_default()
+            .push(TxEntityChip {
+                id: ent_id,
+                entity_name: name,
+                avatar_name,
+            });
+    }
+
+    Ok((categories_by_tx, entities_by_tx))
+}
+
+fn installment_order_clause(sort: Option<&str>, direction: Option<&str>) -> &'static str {
+    let desc = matches!(direction, Some(d) if d.eq_ignore_ascii_case("desc"));
+    match (sort.unwrap_or("installment_date"), desc) {
+        ("transaction_date", true) => "ORDER BY ct.date DESC, i.id DESC",
+        ("transaction_date", false) => "ORDER BY ct.date ASC, i.id ASC",
+        ("description", true) => "ORDER BY LOWER(ct.description) DESC, i.date DESC, i.id DESC",
+        ("description", false) => "ORDER BY LOWER(ct.description) ASC, i.date ASC, i.id ASC",
+        ("price", true) => "ORDER BY i.price DESC, i.date DESC, i.id DESC",
+        ("price", false) => "ORDER BY i.price ASC, i.date ASC, i.id ASC",
+        (_, true) => "ORDER BY i.date DESC, i.id DESC",
+        (_, false) => "ORDER BY i.date ASC, i.id ASC",
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+pub async fn list_card_installment_index(
+    pool: &PgPool,
+    user_id: i64,
+    context_id: i64,
+    filter: &CardInstallmentIndexFilter,
+) -> Result<CardInstallmentIndexResult, DbError> {
+    let search_pattern = filter
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("%{s}%"));
+
+    let cat_filter: Option<&[i64]> = if filter.category_ids.is_empty() {
+        None
+    } else {
+        Some(&filter.category_ids)
+    };
+    let ent_filter: Option<&[i64]> = if filter.entity_ids.is_empty() {
+        None
+    } else {
+        Some(&filter.entity_ids)
+    };
+    let from_ct_price = filter.from_ct_price.and_then(|c| cents_to_pg(c).ok());
+    let to_ct_price = filter.to_ct_price.and_then(|c| cents_to_pg(c).ok());
+    let from_price = filter.from_price.and_then(|c| cents_to_pg(c).ok());
+    let to_price = filter.to_price.and_then(|c| cents_to_pg(c).ok());
+    let exchange_bound = filter
+        .exchange_bound_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("all"))
+        .map(str::to_ascii_lowercase);
+
+    let order_clause = installment_order_clause(filter.sort.as_deref(), filter.direction.as_deref());
+    let sql = format!(
+        "SELECT i.id AS installment_id, ct.id AS card_transaction_id, ct.user_card_id, \
+                uc.user_card_name, ct.description, ct.comment, \
+                i.date AS installment_date, ct.date AS transaction_date, \
+                i.month, i.year, i.number, ct.card_installments_count, \
+                i.price, ct.price AS transaction_price, \
+                COALESCE(i.paid, false) AS paid, COALESCE(ct.paid, false) AS transaction_paid, \
+                i.cash_transaction_id \
+         FROM installments i \
+         INNER JOIN card_transactions ct ON ct.id = i.card_transaction_id \
+         INNER JOIN user_cards uc ON uc.id = ct.user_card_id \
+         WHERE i.installment_type = 'CardInstallment' \
+           AND ct.user_id = $1 AND ct.context_id = $2 \
+           AND ($3::bigint IS NULL OR ct.user_card_id = $3) \
+           AND ($4::boolean IS NULL OR COALESCE(i.paid, false) = $4) \
+           AND ($5::text IS NULL OR ct.description ILIKE $5 OR COALESCE(ct.comment, '') ILIKE $5) \
+           AND ($6::bigint[] IS NULL OR EXISTS ( \
+             SELECT 1 FROM category_transactions ctx \
+             LEFT JOIN categories cat ON cat.id = ctx.category_id \
+             WHERE ctx.transactable_type = 'CardTransaction' \
+               AND ctx.transactable_id = ct.id \
+               AND (ctx.category_id = ANY($6) OR cat.parent_category_id = ANY($6)) \
+           )) \
+           AND ($7::bigint[] IS NULL OR EXISTS ( \
+             SELECT 1 FROM entity_transactions etx \
+             WHERE etx.transactable_type = 'CardTransaction' \
+               AND etx.transactable_id = ct.id \
+               AND etx.entity_id = ANY($7) \
+           )) \
+           AND ($8::integer IS NULL OR ct.price >= $8) \
+           AND ($9::integer IS NULL OR ct.price <= $9) \
+           AND ($10::integer IS NULL OR i.price >= $10) \
+           AND ($11::integer IS NULL OR i.price <= $11) \
+           AND ($12::integer IS NULL OR ct.card_installments_count >= $12) \
+           AND ($13::integer IS NULL OR ct.card_installments_count <= $13) \
+           AND ($14::text IS NULL OR ( \
+             ($14 = 'bound' AND EXISTS ( \
+               SELECT 1 FROM entity_transactions etb \
+               WHERE etb.transactable_type = 'CardTransaction' \
+                 AND etb.transactable_id = ct.id AND etb.exchanges_count > 0 \
+             )) \
+             OR ($14 = 'unbound' AND NOT EXISTS ( \
+               SELECT 1 FROM entity_transactions etb \
+               WHERE etb.transactable_type = 'CardTransaction' \
+                 AND etb.transactable_id = ct.id AND etb.exchanges_count > 0 \
+             )) \
+           )) \
+         {order_clause}"
+    );
+
+    let all_matching = sqlx::query_as::<_, CardInstallmentIndexRow>(&sql)
+        .bind(user_id)
+        .bind(context_id)
+        .bind(filter.user_card_id)
+        .bind(filter.paid)
+        .bind(search_pattern)
+        .bind(cat_filter)
+        .bind(ent_filter)
+        .bind(from_ct_price)
+        .bind(to_ct_price)
+        .bind(from_price)
+        .bind(to_price)
+        .bind(filter.from_installments_count)
+        .bind(filter.to_installments_count)
+        .bind(exchange_bound)
+        .fetch_all(pool)
+        .await?;
+
+    let mut counts_map: BTreeMap<i32, MonthYearCount> = BTreeMap::new();
+    let mut years_set: BTreeSet<i32> = BTreeSet::new();
+    for row in &all_matching {
+        let my = row.year * 100 + row.month;
+        years_set.insert(row.year);
+        let entry = counts_map.entry(my).or_insert(MonthYearCount {
+            year: row.year,
+            month: row.month,
+            month_year: my,
+            count: 0,
+            total_cents: Cents::ZERO,
+        });
+        entry.count += 1;
+        entry.total_cents = Cents::new(entry.total_cents.as_i64() + i64::from(row.price));
+    }
+
+    let month_year_set: BTreeSet<i32> = filter.month_years.iter().copied().collect();
+    let visible_rows: Vec<CardInstallmentIndexRow> = all_matching
+        .into_iter()
+        .filter(|row| {
+            let my = row.year * 100 + row.month;
+            if !month_year_set.is_empty() {
+                return month_year_set.contains(&my);
+            }
+            if let Some(m) = filter.month {
+                if row.month != m {
+                    return false;
+                }
+                if let Some(y) = filter.year {
+                    return row.year == y;
+                }
+            } else if let Some(y) = filter.year {
+                return row.year == y;
+            }
+            true
+        })
+        .collect();
+
+    let total_sum: i64 = visible_rows.iter().map(|r| i64::from(r.price)).sum();
+    let total_filtered_cents = Cents::new(total_sum);
+    let tx_ids: Vec<i64> = visible_rows
+        .iter()
+        .map(|r| r.card_transaction_id)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let (categories_by_tx, entities_by_tx) =
+        fetch_card_allocations_for_tx_ids(pool, &tx_ids).await?;
+
+    let mut pay_in_advance_windows = Vec::new();
+    if let Some(uc_id) = filter.user_card_id
+        && let Some(card) = fetch_owned_card(pool, user_id, uc_id).await?
+        && card.card_kind == "credit"
+    {
+        let visible_periods: BTreeSet<(i32, i32)> =
+            visible_rows.iter().map(|r| (r.year, r.month)).collect();
+        if !visible_periods.is_empty() {
+            let refs = sqlx::query_as::<_, ReferenceRecord>(
+                r#"SELECT id, user_card_id, context_id, month, year, reference_closing_date, reference_date
+                   FROM "references"
+                   WHERE context_id = $1 AND user_card_id = $2"#,
+            )
+            .bind(context_id)
+            .bind(uc_id)
+            .fetch_all(pool)
+            .await?;
+
+            let ref_by_period: HashMap<(i32, i32), ReferenceRecord> =
+                refs.into_iter().map(|r| ((r.year, r.month), r)).collect();
+            let cash_ids: Vec<i64> = visible_rows
+                .iter()
+                .filter_map(|r| r.cash_transaction_id)
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            let paid_cash_ids: BTreeSet<i64> = if cash_ids.is_empty() {
+                BTreeSet::new()
+            } else {
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT id FROM cash_transactions WHERE id = ANY($1) AND COALESCE(paid, false) = true",
+                )
+                .bind(&cash_ids)
+                .fetch_all(pool)
+                .await?
+                .into_iter()
+                .collect()
+            };
+
+            let today = chrono::Utc::now().with_timezone(&APP_TIMEZONE).date_naive();
+            for (year, month) in visible_periods {
+                let period_rows_paid = visible_rows
+                    .iter()
+                    .find(|r| r.year == year && r.month == month)
+                    .and_then(|r| r.cash_transaction_id)
+                    .is_some_and(|cid| paid_cash_ids.contains(&cid));
+
+                if period_rows_paid {
+                    continue;
+                }
+
+                let (prev_y, prev_m) = if month == 1 {
+                    (year - 1, 12)
+                } else {
+                    (year, month - 1)
+                };
+                let min_date = ref_by_period
+                    .get(&(prev_y, prev_m))
+                    .map(|r| r.reference_closing_date);
+                let max_date = ref_by_period
+                    .get(&(year, month))
+                    .map(|r| r.reference_date);
+                let available = min_date.is_some() || max_date.is_some();
+                if available {
+                    let in_window = min_date.is_none_or(|mn| today >= mn)
+                        && max_date.is_none_or(|mx| today <= mx);
+                    let default_date = if in_window {
+                        Some(today)
+                    } else {
+                        max_date.or(min_date)
+                    };
+                    pay_in_advance_windows.push(PayInAdvanceWindow {
+                        year,
+                        month,
+                        month_year: year * 100 + month,
+                        available: true,
+                        min_date,
+                        max_date,
+                        default_date,
+                    });
+                }
+            }
+        }
+    }
+
+    Ok(CardInstallmentIndexResult {
+        rows: visible_rows,
+        categories_by_tx,
+        entities_by_tx,
+        month_year_counts: counts_map.into_values().collect(),
+        available_years: years_set.into_iter().collect(),
+        pay_in_advance_windows,
+        total_filtered_cents,
+    })
+}
+
+#[allow(clippy::too_many_lines)]
+pub async fn pay_card_in_advance(
+    pool: &PgPool,
+    user_id: i64,
+    context_id: i64,
+    input: PayCardInAdvanceInput,
+) -> Result<Result<(CardTransactionRecord, Vec<CardInstallmentRecord>), CardTxError>, DbError> {
+    if input.price <= Cents::ZERO {
+        return Ok(Err(CardTxError::InvalidPrice));
+    }
+    let Ok(price_i32) = cents_to_pg(input.price) else {
+        return Ok(Err(CardTxError::InvalidPrice));
+    };
+    if !(1..=12).contains(&input.month) || input.year < 1900 {
+        return Ok(Err(CardTxError::InvalidPaymentWindow));
+    }
+
+    let Some(card) = fetch_owned_card(pool, user_id, input.user_card_id).await? else {
+        return Ok(Err(CardTxError::UserCardNotOwned));
+    };
+    if card.card_kind != "credit" {
+        return Ok(Err(CardTxError::NoncreditCardAdvance));
+    }
+
+    let (prev_year, prev_month) = if input.month == 1 {
+        (input.year - 1, 12)
+    } else {
+        (input.year, input.month - 1)
+    };
+    let prev_closing: Option<NaiveDate> = sqlx::query_scalar(
+        r#"SELECT reference_closing_date FROM "references"
+           WHERE context_id = $1 AND user_card_id = $2 AND month = $3 AND year = $4 LIMIT 1"#,
+    )
+    .bind(context_id)
+    .bind(card.id)
+    .bind(prev_month)
+    .bind(prev_year)
+    .fetch_optional(pool)
+    .await?;
+
+    let curr_due: Option<NaiveDate> = sqlx::query_scalar(
+        r#"SELECT reference_date FROM "references"
+           WHERE context_id = $1 AND user_card_id = $2 AND month = $3 AND year = $4 LIMIT 1"#,
+    )
+    .bind(context_id)
+    .bind(card.id)
+    .bind(input.month)
+    .bind(input.year)
+    .fetch_optional(pool)
+    .await?;
+
+    if prev_closing.is_none() && curr_due.is_none() {
+        return Ok(Err(CardTxError::InvalidPaymentWindow));
+    }
+    if prev_closing.is_some_and(|mn| input.date < mn) || curr_due.is_some_and(|mx| input.date > mx)
+    {
+        return Ok(Err(CardTxError::InvalidPaymentWindow));
+    }
+
+    let today = chrono::Utc::now().with_timezone(&APP_TIMEZONE).date_naive();
+    let payment_ts = input
+        .date
+        .and_hms_opt(12, 0, 0)
+        .unwrap_or_else(|| input.date.and_hms_opt(0, 0, 0).unwrap_or_default());
+    let due_day = u32::try_from(card.due_date_day.unwrap_or(10)).unwrap_or(10);
+    let fallback_due = curr_due.unwrap_or_else(|| {
+        NaiveDate::from_ymd_opt(input.year, u32::try_from(input.month).unwrap_or(1), due_day)
+            .unwrap_or(input.date)
+    });
+
+    let mut tx = pool.begin().await?;
+    let projection_cash_id = find_or_create_unpaid_projection_cash_tx(
+        &mut tx,
+        &card,
+        context_id,
+        input.month,
+        input.year,
+        fallback_due,
+        today,
+    )
+    .await?;
+
+    if cash_transaction_has_paid_history_tx(&mut tx, projection_cash_id).await? {
+        return Ok(Err(CardTxError::PaidHistoryLocked));
+    }
+
+    let desc = format!(
+        "CARD ADVANCE [ {} - {:02}/{} ]",
+        card.user_card_name, input.month, input.year
+    );
+    let neg_price_i32 = -price_i32;
+
+    let advance_cash_id: i64 = sqlx::query_scalar(
+        "INSERT INTO cash_transactions \
+            (user_id, context_id, user_card_id, description, comment, date, month, year, \
+             starting_price, price, paid, imported, cash_transaction_type, cash_installments_count, \
+             created_at, updated_at) \
+         VALUES \
+            ($1, $2, $3, $4, '', $5, $6, $7, $8, $8, true, false, 'CardTransaction', 1, NOW(), NOW()) \
+         RETURNING id",
+    )
+    .bind(user_id)
+    .bind(context_id)
+    .bind(card.id)
+    .bind(&desc)
+    .bind(payment_ts)
+    .bind(i32::try_from(input.date.month()).unwrap_or(1))
+    .bind(input.date.year())
+    .bind(neg_price_i32)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO installments \
+            (installment_type, cash_transaction_id, number, date, month, year, \
+             starting_price, price, paid, cash_installments_count, created_at, updated_at) \
+         VALUES \
+            ('CashInstallment', $1, 1, $2, $3, $4, $5, $5, true, 1, NOW(), NOW())",
+    )
+    .bind(advance_cash_id)
+    .bind(payment_ts)
+    .bind(i32::try_from(input.date.month()).unwrap_or(1))
+    .bind(input.date.year())
+    .bind(neg_price_i32)
+    .execute(&mut *tx)
+    .await?;
+
+    let card_advance_cat_id = ensure_built_in_category_tx(&mut tx, user_id, "CARD ADVANCE").await?;
+    let card_generic_ent_id = ensure_entity_tx(&mut tx, user_id, "CARD").await?;
+    let card_name_ent_id = ensure_entity_tx(&mut tx, user_id, &card.user_card_name).await?;
+
+    sqlx::query(
+        "INSERT INTO category_transactions \
+            (category_id, transactable_type, transactable_id, created_at, updated_at) \
+         VALUES ($1, 'CashTransaction', $2, NOW(), NOW())",
+    )
+    .bind(card_advance_cat_id)
+    .bind(advance_cash_id)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO entity_transactions \
+            (entity_id, transactable_type, transactable_id, is_payer, status, price, \
+             price_to_be_returned, exchanges_count, loan_return_percentage, created_at, updated_at) \
+         VALUES ($1, 'CashTransaction', $2, false, 'pending', 0, 0, 0, 100.0, NOW(), NOW())",
+    )
+    .bind(card_name_ent_id)
+    .bind(advance_cash_id)
+    .execute(&mut *tx)
+    .await?;
+
+    let parent = sqlx::query_as::<_, CardTransactionRecord>(
+        "INSERT INTO card_transactions \
+            (user_id, context_id, user_card_id, advance_cash_transaction_id, description, comment, \
+             date, month, year, starting_price, price, paid, imported, card_installments_count, \
+             created_at, updated_at) \
+         VALUES \
+            ($1, $2, $3, $4, $5, '', $6, $7, $8, $9, $9, false, false, 1, NOW(), NOW()) \
+         RETURNING id, user_id, context_id, user_card_id, description, comment, date, month, year, \
+                   starting_price, price, paid, imported, card_installments_count",
+    )
+    .bind(user_id)
+    .bind(context_id)
+    .bind(card.id)
+    .bind(advance_cash_id)
+    .bind(&desc)
+    .bind(payment_ts)
+    .bind(input.month)
+    .bind(input.year)
+    .bind(price_i32)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO installments \
+            (installment_type, card_transaction_id, cash_transaction_id, number, date, \
+             month, year, starting_price, price, paid, card_installments_count, created_at, updated_at) \
+         VALUES \
+            ('CardInstallment', $1, $2, 1, $3, $4, $5, $6, $6, false, 1, NOW(), NOW())",
+    )
+    .bind(parent.id)
+    .bind(projection_cash_id)
+    .bind(payment_ts)
+    .bind(input.month)
+    .bind(input.year)
+    .bind(price_i32)
+    .execute(&mut *tx)
+    .await?;
+
+    attach_card_allocations_tx(&mut tx, parent.id, &[card_advance_cat_id], &[card_generic_ent_id])
+        .await?;
+    refresh_projection_cash_transaction_tx(&mut tx, &card, projection_cash_id).await?;
+    recalculate_context_balances_tx(&mut tx, context_id).await?;
+    sync_user_card_counters_tx(&mut tx, card.id).await?;
+    tx.commit().await?;
+
+    let installments = fetch_installments_for_card_tx(pool, parent.id).await?;
+    Ok(Ok((parent, installments)))
 }
 
 #[cfg(test)]

@@ -33,8 +33,24 @@ Shared structure across all four screens:
   - Filter: `name` (`ilike`), `status` (`all` | `inactive` | `active`).
   - Table columns: `Icon` (real entity avatar image served from `/avatars/<avatar_name>` with icon fallback), `Entity` (centered header & rows), `Status` (`Badge`), `Card Count` (links to `/card-transactions?entity_id=<id>`), `Card Spent`, `Cash Count` (links to `/cash?entity_id=<id>`), `Cash Spent`, Actions (`Show`, `Edit`, `Merge`, `Destroy`).
 
+### Group B — Card Transactions (`BX`, `BY`)
+`BX` (`Card - <User-Card>`, `/card-transactions?user_card_id=<id>`) and `BY` (`Card - Search`, `/card-transactions`) share the same installment-grouped UI with two scoped differences:
+
+- **Top chrome**: No page `<h1>` `"Card Transactions"` label at the top; floating **Filtered Total Bookmark** pill positioned at the top-right above the main card container.
+- **Period Grid**: Open by default (toggleable), matching Rails `MonthYearSelector` intensity indicators, year arrows, month buttons (`Jan..Dec` / `All`), and hosting the two Period Grid header buttons (**Fiscal Import** menu + **New Card Transaction** labeled with active `<User-Card>` on `BX`).
+- **Filters & Sorting**:
+  - Toolbar row: `search_term` (matches description and/or comment), `categories` (`MultiSelect` ordered hierarchically parent -> children, without contrast numbers), `entities` (`MultiSelect` with real `/avatars/<avatar_name>` icons), and **Advanced Filter** modal (`from_ct_price` / `to_ct_price`, `from_price` / `to_price`, `from_installments_count` / `to_installments_count`, and exchange bound type when Exchange category is active).
+  - Order strip: stylized `Select` controls for sort field (`card_installment_date` default, `card_transaction_date`, `description`, `price`) and sort direction (`asc` / `desc`).
+- **Per-`ref_month_year` DataTables**:
+  - Period container header: left badges for month-year (`January 2027`) + period sum (`R$ -3,222.27`); right action button **"Pay Card In Advance"** (`BX` only when credit card + unpaid invoice + open payment window; **never** shown in `BY`).
+  - Columns:
+    - `<checkbox + installment date/time>` (`format: :shorter`, e.g. `03 Feb` + `HH:MM`) + **Description** (centered header like `A1–A4`; click opens `#edit` `/card-transactions/:id/edit`; hover tooltip shows `comment`; followed by `no/count` installment badge; prefixed in `BY` by clickable `user_card` badge linking to `BX`).
+    - **Categories** (clean colour badge/popover without floating WCAG contrast numbers).
+    - **Entities** (real `/avatars/<avatar_name>` icons + popover).
+    - **Price** (`installment.price`; hover tooltip reveals total `card_transaction.price` when split across installments).
+    - **Actions** (blank column header; **Show**, **Duplicate**, **Destroy** icon buttons — no Edit button because Description links to `#edit`).
+
 ### Pending Screen Groups (to be expanded from upcoming user input files)
-- **BX / BY**: Card (`<User-Card>`, `Search`)
 - **C1–C4**: Cash (`Cash Transactions (PIX)`, `Budgets`, `Investments`, `Subscriptions`)
 - **D1–D4**: Hub (`Balance`, `Contexts`, `HealthCheck`, `Audit`)
 - **E1–E3**: Profile (`Me`, `Friendships`, `Conversations`)
