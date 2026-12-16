@@ -69,6 +69,8 @@ export function SettingsPage({
   const [landingPage, setLandingPage] = useState("cash_transactions");
   const [rowColorMode, setRowColorMode] = useState<"row_coloured" | "badges_only">("row_coloured");
   const [newContextName, setNewContextName] = useState("");
+  const [sourceContextId, setSourceContextId] = useState<string>("");
+  const [sourceContextInit, setSourceContextInit] = useState(false);
   const [pushEndpoint, setPushEndpoint] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -90,6 +92,17 @@ export function SettingsPage({
       );
     }
   }, [profileQuery.data]);
+
+  useEffect(() => {
+    if (sourceContextInit || !contextsQuery.data?.contexts) return;
+    const list = contextsQuery.data.contexts;
+    const mainCtx = list.find((c) => c.main);
+    const defaultId = contextsQuery.data.active_context_id || mainCtx?.id || list[0]?.id;
+    if (defaultId) {
+      setSourceContextId(String(defaultId));
+      setSourceContextInit(true);
+    }
+  }, [contextsQuery.data, sourceContextInit]);
 
   const handleApiError = (err: unknown) => {
     const msg =
@@ -148,7 +161,8 @@ export function SettingsPage({
   });
 
   const createContextMutation = useMutation({
-    mutationFn: (name: string) => createContext({ name }),
+    mutationFn: (payload: { name: string; source_context_id: number | null }) =>
+      createContext(payload),
     onSuccess: async () => {
       setErrorText(null);
       setNewContextName("");
@@ -167,11 +181,24 @@ export function SettingsPage({
   const handleCreateContext = (event: FormEvent) => {
     event.preventDefault();
     if (newContextName.trim()) {
-      createContextMutation.mutate(newContextName.trim());
+      createContextMutation.mutate({
+        name: newContextName.trim(),
+        source_context_id: sourceContextId ? Number(sourceContextId) : null,
+      });
     }
   };
 
   if (showContexts && view === "new") {
+    const isPt = locale === "pt-BR";
+    const cloneOptions = [
+      ...(contextsQuery.data?.contexts ?? [])
+        .filter((c) => !c.archived_at)
+        .map((c) => ({ value: String(c.id), label: c.name })),
+      {
+        value: "",
+        label: isPt ? "Contexto vazio (sem clonar)" : "Empty context (no clone)",
+      },
+    ];
     return (
       <FormScreenShell title={t.createContext} backTo="/contexts" errorText={errorText}>
         <form className="flex flex-wrap items-end gap-3" onSubmit={handleCreateContext}>
@@ -183,6 +210,16 @@ export function SettingsPage({
               value={newContextName}
               onChange={(e) => setNewContextName(e.target.value)}
               required
+            />
+          </div>
+          <div className="min-w-[220px] space-y-1">
+            <Label>{isPt ? "Clonar de" : "Clone from"}</Label>
+            <Select
+              ariaLabel={isPt ? "Clonar de" : "Clone from"}
+              searchable={false}
+              value={sourceContextId}
+              onValueChange={setSourceContextId}
+              options={cloneOptions}
             />
           </div>
           <Button type="submit" disabled={createContextMutation.isPending}>

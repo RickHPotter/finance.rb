@@ -25,14 +25,14 @@ E3. Profile - Conversations
 D1
 `Hub - Balance` (`/analysis`):
 - **Monthly Analysis**: keep current Monthly Analysis content as-is (already an upgrade over Rails).
-- **History Content**: widen `BalanceTrendSvgChart` and `BalanceExtremesSvgChart` SVG `viewBox` (`width: 1200`) so the graphs fill the full card width cleanly.
+- **History Content**: uses real **Chart.js** (`BalanceTrendSvgChart` + `BalanceExtremesSvgChart` with `monthlyRangeConnectorPlugin`, smooth `tension: 0.35` curves, Y-axis short currency ticks, X-axis auto-skipping labels, and interactive hover tooltips matching Rails `balances_mobile_controller.js`).
 - **Low / Current / High** summary container: compact summary tiles (less vertical padding/height than the current oversized cards).
 - **Menu Icon**: change the `Balance` submenu icon in `AppTabs.tsx` from `TrendingUp` (shared with Investment) to `PieChart`.
 
 D2
 `Hub - Contexts` (`/contexts`):
 - Keep the current Rust/React UI (preferred over the original Rails UI).
-- Implemented fast set-based PostgreSQL deep-cloning in `create_context` (`crates/db/src/repos/contexts.rs`) when `source_context_id` is passed (`clone_core_entities_tx` + `clone_children_and_associations_tx`), cloning references, budgets, subscriptions, cash/card transactions, piggy banks, investments, installments, line items, category/entity allocations, fiscal document links, receipt attachments, and exchanges in a single transaction.
+- Implemented fast set-based PostgreSQL deep-cloning in `create_context` (`crates/db/src/repos/contexts.rs`) when `source_context_id` is passed (`clone_core_tables_tx`, `clone_tx_and_investments_tx`, `clone_installments_and_items_tx`, `clone_allocations_and_exchanges_tx`), and added a **Clone from** selector on `/contexts/new` (defaulting to the active/main context) so creating a scenario clones the full ledger cleanly.
 
 D3 & D4
 `Hub - HealthCheck` (`/status`) & `Hub - Audit` (`/audits`):

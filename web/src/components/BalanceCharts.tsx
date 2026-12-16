@@ -1,9 +1,69 @@
-import { useState } from "react";
+import {
+  CategoryScale,
+  Chart,
+  Filler,
+  Legend,
+  LinearScale,
+  LineController,
+  LineElement,
+  PointElement,
+  Tooltip,
+  type Plugin,
+} from "chart.js";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
 import type { BalanceTimelinePointDto } from "@/types/generated/BalanceTimelinePointDto";
 import type { MonthlyAnalysisBucketDto } from "@/types/generated/MonthlyAnalysisBucketDto";
+
+Chart.register(
+  LineController,
+  LineElement,
+  PointElement,
+  LinearScale,
+  CategoryScale,
+  Tooltip,
+  Legend,
+  Filler,
+);
+
+const monthlyRangeConnectorPlugin: Plugin<"line"> = {
+  id: "monthlyRangeConnector",
+  afterDatasetsDraw(chart) {
+    const highMeta = chart.getDatasetMeta(0);
+    const lowMeta = chart.getDatasetMeta(1);
+    if (!highMeta?.data?.length || !lowMeta?.data?.length) return;
+
+    const { ctx } = chart;
+    ctx.save();
+    ctx.strokeStyle = "rgba(120, 113, 108, 0.35)";
+    ctx.lineWidth = 2;
+
+    highMeta.data.forEach((highPoint, index) => {
+      const lowPoint = lowMeta.data[index];
+      if (!highPoint || !lowPoint) return;
+
+      ctx.beginPath();
+      ctx.moveTo(highPoint.x, highPoint.y);
+      ctx.lineTo(lowPoint.x, lowPoint.y);
+      ctx.stroke();
+    });
+
+    ctx.restore();
+  },
+};
+
+function formatShortCurrency(cents: number, intlLocale: "en-US" | "pt-BR"): string {
+  const units = cents / 100;
+  const abs = Math.abs(units);
+  if (abs >= 1000) {
+    const k = units / 1000;
+    const formatted = Math.abs(k) >= 10 ? k.toFixed(0) : k.toFixed(1).replace(/\.0$/, "");
+    return `R$${formatted}k`;
+  }
+  return formatCents(cents, intlLocale);
+}
 
 export type BalancePreset = "from_now" | "around_now" | "until_now";
 export type BalanceRange = "3m" | "6m" | "1y" | "all";
@@ -116,6 +176,87 @@ export function BalanceTrendSvgChart({
   intlLocale: "en-US" | "pt-BR";
   emptyLabel: string;
 }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const chartRef = useRef<Chart | null>(null);
+
+  useEffect(() => {
+    chartRef.current?.destroy();
+    chartRef.current = null;
+    if (points.length === 0) return;
+    const ctx = canvasRef.current?.getContext("2d");
+    if (!ctx) return;
+
+    const labels = points.map((p) => p.label);
+    const values = points.map((p) => p.balance_cents);
+    const currentIndex = points.findIndex(
+      (p) => currentMonthYear !== null && p.raw_month_year === currentMonthYear,
+    );
+
+    chartRef.current = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels,
+        datasets: [
+          {
+            data: values,
+            borderColor: "#0f766e",
+            backgroundColor: "rgba(15, 118, 110, 0.15)",
+            fill: true,
+            tension: 0.35,
+            pointRadius: points.map((_, idx) => (idx === currentIndex ? 4 : 0)),
+            pointHoverRadius: points.map((_, idx) => (idx === currentIndex ? 6 : 4)),
+            pointHitRadius: 20,
+            pointBackgroundColor: points.map((_, idx) =>
+              idx === currentIndex ? "#2563eb" : "#0f766e",
+            ),
+            pointBorderColor: points.map((_, idx) =>
+              idx === currentIndex ? "#ffffff" : "#0f766e",
+            ),
+            pointBorderWidth: points.map((_, idx) => (idx === currentIndex ? 2 : 0)),
+            borderWidth: 3,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            displayColors: false,
+            callbacks: {
+              label: (context) => formatCents(Number(context.parsed.y ?? 0), intlLocale),
+            },
+          },
+        },
+        scales: {
+          x: {
+            ticks: {
+              color: "#57534e",
+              maxRotation: 0,
+              autoSkip: true,
+              maxTicksLimit: 8,
+            },
+            grid: { display: false },
+          },
+          y: {
+            ticks: {
+              color: "#57534e",
+              callback: (value) => formatShortCurrency(Number(value), intlLocale),
+            },
+            grid: { color: "rgba(120, 113, 108, 0.12)" },
+          },
+        },
+      },
+    });
+
+    return () => {
+      chartRef.current?.destroy();
+      chartRef.current = null;
+    };
+  }, [points, currentMonthYear, intlLocale]);
+
   if (points.length === 0) {
     return (
       <div className="flex h-56 items-center justify-center rounded-xl border border-dashed border-border text-sm text-muted-foreground">
@@ -124,79 +265,9 @@ export function BalanceTrendSvgChart({
     );
   }
 
-  const width = 1200;
-  const height = 220;
-  const padX = 24;
-  const padY = 20;
-  const vals = points.map((p) => p.balance_cents);
-  const minV = Math.min(...vals);
-  const maxV = Math.max(...vals);
-  const span = Math.max(maxV - minV, 1);
-
-  const coords = points.map((p, i) => {
-    const x =
-      points.length === 1
-        ? width / 2
-        : padX + (i / (points.length - 1)) * (width - padX * 2);
-    const y =
-      height - padY - ((p.balance_cents - minV) / span) * (height - padY * 2);
-    return { x, y, point: p };
-  });
-
-  const linePath = coords.map((c) => `${c.x},${c.y}`).join(" ");
-  const areaPath = `${coords[0].x},${height - padY} ${linePath} ${coords[coords.length - 1].x},${height - padY}`;
-
   return (
-    <div className="space-y-2 rounded-2xl border border-border bg-card p-3">
-      <svg
-        role="img"
-        aria-label="Balance trend chart"
-        viewBox={`0 0 ${width} ${height}`}
-        className="h-56 w-full overflow-visible"
-      >
-        <line
-          x1={padX}
-          y1={height - padY}
-          x2={width - padX}
-          y2={height - padY}
-          stroke="currentColor"
-          strokeOpacity="0.15"
-        />
-        <polygon points={areaPath} fill="rgba(15, 118, 110, 0.16)" />
-        <polyline
-          fill="none"
-          stroke="#0f766e"
-          strokeWidth="3"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          points={linePath}
-        />
-        {coords.map((c) => {
-          const isCurrent =
-            currentMonthYear !== null &&
-            c.point.raw_month_year === currentMonthYear;
-          return (
-            <circle
-              key={`${c.point.x}-${c.point.raw_month_year}`}
-              cx={c.x}
-              cy={c.y}
-              r={isCurrent ? 5 : 2.5}
-              fill={isCurrent ? "#2563eb" : "#0f766e"}
-              stroke={isCurrent ? "#ffffff" : "none"}
-              strokeWidth={isCurrent ? 2 : 0}
-            >
-              <title>{`${c.point.label}: ${formatCents(c.point.balance_cents, intlLocale)}`}</title>
-            </circle>
-          );
-        })}
-      </svg>
-      <div className="flex justify-between px-2 text-[11px] font-medium text-muted-foreground">
-        <span>{points[0].label}</span>
-        {points.length > 2 && (
-          <span>{points[Math.floor(points.length / 2)].label}</span>
-        )}
-        <span>{points[points.length - 1].label}</span>
-      </div>
+    <div className="h-64 w-full rounded-2xl border border-border bg-card p-3">
+      <canvas ref={canvasRef} role="img" aria-label="Balance trend chart" />
     </div>
   );
 }
@@ -212,83 +283,106 @@ export function BalanceExtremesSvgChart({
   highLabel: string;
   lowLabel: string;
 }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const chartRef = useRef<Chart | null>(null);
+
+  useEffect(() => {
+    chartRef.current?.destroy();
+    chartRef.current = null;
+    if (extremes.length === 0) return;
+    const ctx = canvasRef.current?.getContext("2d");
+    if (!ctx) return;
+
+    chartRef.current = new Chart(ctx, {
+      type: "line",
+      plugins: [monthlyRangeConnectorPlugin],
+      data: {
+        labels: extremes.map((e) => e.label),
+        datasets: [
+          {
+            label: highLabel,
+            data: extremes.map((e) => e.highCents),
+            borderColor: "#0f766e",
+            backgroundColor: "rgba(15, 118, 110, 0.12)",
+            tension: 0.35,
+            pointRadius: 4,
+            pointHoverRadius: 6,
+            pointHitRadius: 20,
+            pointBackgroundColor: "#0f766e",
+            borderWidth: 3,
+            fill: false,
+          },
+          {
+            label: lowLabel,
+            data: extremes.map((e) => e.lowCents),
+            borderColor: "#dc2626",
+            backgroundColor: "rgba(220, 38, 38, 0.12)",
+            tension: 0.35,
+            pointRadius: 4,
+            pointHoverRadius: 6,
+            pointHitRadius: 20,
+            pointBackgroundColor: "#dc2626",
+            borderWidth: 3,
+            fill: false,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: {
+            display: true,
+            position: "bottom",
+            labels: {
+              usePointStyle: true,
+              boxWidth: 10,
+              color: "#57534e",
+            },
+          },
+          tooltip: {
+            displayColors: true,
+            callbacks: {
+              label: (context) =>
+                `${context.dataset.label}: ${formatCents(Number(context.parsed.y ?? 0), intlLocale)}`,
+            },
+          },
+        },
+        scales: {
+          x: {
+            ticks: {
+              color: "#57534e",
+              maxRotation: 0,
+              autoSkip: true,
+              maxTicksLimit: 8,
+            },
+            grid: { display: false },
+          },
+          y: {
+            ticks: {
+              color: "#57534e",
+              callback: (value) => formatShortCurrency(Number(value), intlLocale),
+            },
+            grid: { color: "rgba(120, 113, 108, 0.12)" },
+          },
+        },
+      },
+    });
+
+    return () => {
+      chartRef.current?.destroy();
+      chartRef.current = null;
+    };
+  }, [extremes, intlLocale, highLabel, lowLabel]);
+
   if (extremes.length === 0) {
     return null;
   }
 
-  const width = 1200;
-  const height = 180;
-  const padX = 24;
-  const padY = 18;
-  const allVals = extremes.flatMap((e) => [e.highCents, e.lowCents]);
-  const minV = Math.min(...allVals);
-  const maxV = Math.max(...allVals);
-  const span = Math.max(maxV - minV, 1);
-
-  const coords = extremes.map((e, i) => {
-    const x =
-      extremes.length === 1
-        ? width / 2
-        : padX + (i / (extremes.length - 1)) * (width - padX * 2);
-    const highY =
-      height - padY - ((e.highCents - minV) / span) * (height - padY * 2);
-    const lowY =
-      height - padY - ((e.lowCents - minV) / span) * (height - padY * 2);
-    return { x, highY, lowY, item: e };
-  });
-
   return (
-    <div className="space-y-2 rounded-2xl border border-border bg-card p-3">
-      <svg
-        role="img"
-        aria-label="Monthly balance extremes chart"
-        viewBox={`0 0 ${width} ${height}`}
-        className="h-44 w-full overflow-visible"
-      >
-        {coords.map((c) => (
-          <line
-            key={`bar-${c.item.raw_month_year}`}
-            x1={c.x}
-            y1={c.highY}
-            x2={c.x}
-            y2={c.lowY}
-            stroke="rgba(120, 113, 108, 0.35)"
-            strokeWidth="2"
-          />
-        ))}
-        <polyline
-          fill="none"
-          stroke="#0f766e"
-          strokeWidth="2.5"
-          points={coords.map((c) => `${c.x},${c.highY}`).join(" ")}
-        />
-        <polyline
-          fill="none"
-          stroke="#dc2626"
-          strokeWidth="2.5"
-          points={coords.map((c) => `${c.x},${c.lowY}`).join(" ")}
-        />
-        {coords.map((c) => (
-          <g key={`dots-${c.item.raw_month_year}`}>
-            <circle cx={c.x} cy={c.highY} r="3.5" fill="#0f766e">
-              <title>{`${c.item.label} (${highLabel}): ${formatCents(c.item.highCents, intlLocale)}`}</title>
-            </circle>
-            <circle cx={c.x} cy={c.lowY} r="3.5" fill="#dc2626">
-              <title>{`${c.item.label} (${lowLabel}): ${formatCents(c.item.lowCents, intlLocale)}`}</title>
-            </circle>
-          </g>
-        ))}
-      </svg>
-      <div className="flex items-center justify-center gap-4 text-xs text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-teal-700" />
-          {highLabel}
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-red-600" />
-          {lowLabel}
-        </span>
-      </div>
+    <div className="h-56 w-full rounded-2xl border border-border bg-card p-3">
+      <canvas ref={canvasRef} role="img" aria-label="Monthly balance extremes chart" />
     </div>
   );
 }

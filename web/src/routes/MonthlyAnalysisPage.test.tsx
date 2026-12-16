@@ -95,16 +95,13 @@ describe("MonthlyAnalysisPage & Balance Overview Charts", () => {
     );
 
     await waitFor(() => {
-      const trendSvg = screen.getByRole("img", { name: "Balance trend chart" });
-      expect(trendSvg).toBeInTheDocument();
-      expect(trendSvg).toHaveAttribute("viewBox", "0 0 1200 220");
-      expect(screen.getByRole("img", { name: "Monthly balance extremes chart" })).toHaveAttribute(
-        "viewBox",
-        "0 0 1200 180",
-      );
-      expect(screen.getAllByText("Low").length).toBeGreaterThan(0);
+      expect(screen.getByRole("img", { name: "Balance trend chart" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("img", { name: "Monthly balance extremes chart" }),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Low")).toBeInTheDocument();
       expect(screen.getByText("Current")).toBeInTheDocument();
-      expect(screen.getAllByText("High").length).toBeGreaterThan(0);
+      expect(screen.getByText("High")).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole("tab", { name: "Monthly Analysis" }));
