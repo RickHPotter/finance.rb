@@ -4,6 +4,9 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AllocationMutationModal } from "@/components/AllocationMutationModal";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import {
+  buildAvailableYears,
+  buildCategoryOptions,
+  buildCountsByMonthForYear,
   CardAdvancedFilterModal,
   CardInstallmentRowActions,
   CategoryPopoverCell,
@@ -14,6 +17,7 @@ import {
   PayInAdvanceModal,
   resolveRowColorMode,
   rowColourStyle,
+  useShiftKeyHeld,
   type CardAdvancedFilterState,
 } from "@/components/CardTransactionWidgets";
 import { CurrencyInput } from "@/components/CurrencyInput";
@@ -45,7 +49,7 @@ import {
   updateCardTransactionApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { getTranslations, translateCategoryName, translateErrorKey, type Locale } from "@/lib/i18n";
+import { getTranslations, translateErrorKey } from "@/lib/i18n";
 import {
   formatCents,
   formatShorterDate,
@@ -54,7 +58,6 @@ import {
 } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
 import type { CardInstallmentIndexItemDto } from "@/types/generated/CardInstallmentIndexItemDto";
-import type { CategoryDto } from "@/types/generated/CategoryDto";
 import type { PayInAdvanceWindowDto } from "@/types/generated/PayInAdvanceWindowDto";
 
 type CardSortField = "installment_date" | "transaction_date" | "description" | "price";
@@ -90,42 +93,6 @@ function readCardUrlParams(urlSearch?: string) {
     entityIds: entRaw ? [entRaw] : [],
     duplicateFrom: dupRaw && Number.isFinite(Number(dupRaw)) ? Number(dupRaw) : undefined,
   };
-}
-
-function buildCategoryOptions(categories: CategoryDto[], locale: Locale): SelectOption[] {
-  const activeIds = new Set(categories.map((c) => c.id));
-  const childrenByParent = new Map<number, CategoryDto[]>();
-  const roots: CategoryDto[] = [];
-
-  for (const cat of categories) {
-    if (cat.parent_category_id !== null && activeIds.has(cat.parent_category_id)) {
-      const list = childrenByParent.get(cat.parent_category_id) ?? [];
-      list.push(cat);
-      childrenByParent.set(cat.parent_category_id, list);
-    } else {
-      roots.push(cat);
-    }
-  }
-
-  const options: SelectOption[] = [];
-  for (const root of roots) {
-    options.push({
-      value: String(root.id),
-      label: translateCategoryName(root.category_name, root.built_in, locale),
-      swatchColour: root.colour,
-      swatchTextColour: root.resolved_text_colour,
-    });
-    for (const child of childrenByParent.get(root.id) ?? []) {
-      options.push({
-        value: String(child.id),
-        label: translateCategoryName(child.category_name, child.built_in, locale),
-        swatchColour: child.colour,
-        swatchTextColour: child.resolved_text_colour,
-        indent: true,
-      });
-    }
-  }
-  return options;
 }
 
 export function CardTransactionsPage({
@@ -164,30 +131,10 @@ export function CardTransactionsPage({
 
   const [checkedTxIds, setCheckedTxIds] = useState<number[]>([]);
   const lastAnchorInstallmentIdRef = useRef<number | null>(null);
-  const shiftPressedRef = useRef(false);
+  const shiftPressedRef = useShiftKeyHeld();
   const [deleteTarget, setDeleteTarget] = useState<CardInstallmentIndexItemDto | null>(null);
   const [advanceWindow, setAdvanceWindow] = useState<PayInAdvanceWindowDto | null>(null);
   const [allocationsOpen, setAllocationsOpen] = useState(false);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Shift") shiftPressedRef.current = true;
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === "Shift") shiftPressedRef.current = false;
-    };
-    const onBlur = () => {
-      shiftPressedRef.current = false;
-    };
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", onBlur);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", onBlur);
-    };
-  }, []);
 
   // Form state (#new / #edit / #duplicate)
   const [formCardId, setFormCardId] = useState(initialParams.cardId);
@@ -368,23 +315,15 @@ export function CardTransactionsPage({
     }
   }, [periodMode, indexData?.active_month_years, indexData?.default_month_year]);
 
-  const countsByMonthForYear = useMemo(() => {
-    const counts: Record<number, number> = {};
-    for (const item of indexData?.month_year_counts ?? []) {
-      if (item.year === filterYear) {
-        counts[item.month] = item.count;
-      }
-    }
-    return counts;
-  }, [indexData?.month_year_counts, filterYear]);
+  const countsByMonthForYear = useMemo(
+    () => buildCountsByMonthForYear(indexData?.month_year_counts, filterYear),
+    [indexData?.month_year_counts, filterYear],
+  );
 
-  const availableYears = useMemo(() => {
-    const yrs = indexData?.available_years ?? [];
-    if (yrs.length === 0) return [filterYear - 1, filterYear, filterYear + 1];
-    const min = Math.min(...yrs, filterYear - 1);
-    const max = Math.max(...yrs, filterYear + 1);
-    return Array.from({ length: max - min + 1 }, (_, i) => min + i);
-  }, [indexData?.available_years, filterYear]);
+  const availableYears = useMemo(
+    () => buildAvailableYears(indexData?.available_years, filterYear),
+    [indexData?.available_years, filterYear],
+  );
 
   // Group installment rows by ref_month_year container (preserving API sort order or grouped cleanly)
   const groupedByPeriod = useMemo(() => {

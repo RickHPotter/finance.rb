@@ -22,6 +22,7 @@ import type { CardDto } from "@/types/generated/CardDto";
 import type { CardInstallmentIndexResponse } from "@/types/generated/CardInstallmentIndexResponse";
 import type { CardTransactionDetailResponse } from "@/types/generated/CardTransactionDetailResponse";
 import type { CardTransactionListResponse } from "@/types/generated/CardTransactionListResponse";
+import type { CashInstallmentIndexResponse } from "@/types/generated/CashInstallmentIndexResponse";
 import type { CashTransactionDetailResponse } from "@/types/generated/CashTransactionDetailResponse";
 import type { CashTransactionListResponse } from "@/types/generated/CashTransactionListResponse";
 import type { CategoryDto } from "@/types/generated/CategoryDto";
@@ -476,6 +477,10 @@ function buildQuery(params: Record<string, string | number | boolean | undefined
   return encoded ? `?${encoded}` : "";
 }
 
+function csvParam(values?: number[]): string | undefined {
+  return values && values.length > 0 ? values.join(",") : undefined;
+}
+
 export function listCashTransactions(filters: {
   year?: number;
   month?: number;
@@ -486,6 +491,41 @@ export function listCashTransactions(filters: {
   entity_id?: number;
 } = {}): Promise<CashTransactionListResponse> {
   return apiFetch<CashTransactionListResponse>(`/api/v1/cash_transactions${buildQuery(filters)}`);
+}
+
+export function listCashInstallmentIndex(filters: {
+  year?: number;
+  month?: number;
+  month_years?: number[];
+  all_month_years?: boolean;
+  paid_state?: "all" | "paid" | "pending" | "overdue";
+  search?: string;
+  user_bank_account_id?: number;
+  category_ids?: number[];
+  entity_ids?: number[];
+  from_ct_price?: number;
+  to_ct_price?: number;
+  from_price?: number;
+  to_price?: number;
+  from_installments_count?: number;
+  to_installments_count?: number;
+  from_date?: string;
+  to_date?: string;
+  exchange_bound_type?: string;
+  sort?: string;
+  direction?: string;
+} = {}): Promise<CashInstallmentIndexResponse> {
+  return apiFetch<CashInstallmentIndexResponse>(
+    `/api/v1/cash_installments${buildQuery({
+      ...filters,
+      all_month_years: filters.all_month_years ? true : undefined,
+      paid_state:
+        filters.paid_state && filters.paid_state !== "all" ? filters.paid_state : undefined,
+      month_years: csvParam(filters.month_years),
+      category_ids: csvParam(filters.category_ids),
+      entity_ids: csvParam(filters.entity_ids),
+    })}`,
+  );
 }
 
 export function fetchCashTransaction(id: number): Promise<CashTransactionDetailResponse> {
@@ -567,18 +607,9 @@ export function listCardInstallmentIndex(filters: {
     `/api/v1/card_installments${buildQuery({
       ...filters,
       all_month_years: filters.all_month_years ? true : undefined,
-      month_years:
-        filters.month_years && filters.month_years.length > 0
-          ? filters.month_years.join(",")
-          : undefined,
-      category_ids:
-        filters.category_ids && filters.category_ids.length > 0
-          ? filters.category_ids.join(",")
-          : undefined,
-      entity_ids:
-        filters.entity_ids && filters.entity_ids.length > 0
-          ? filters.entity_ids.join(",")
-          : undefined,
+      month_years: csvParam(filters.month_years),
+      category_ids: csvParam(filters.category_ids),
+      entity_ids: csvParam(filters.entity_ids),
     })}`,
   );
 }

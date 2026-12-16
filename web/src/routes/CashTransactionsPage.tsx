@@ -1,28 +1,56 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Pencil, Plus, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  ArrowUpDown,
+  CalendarDays,
+  Copy,
+  Filter,
+  Paperclip,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AllocationMutationModal } from "@/components/AllocationMutationModal";
 import { BulkActionBar } from "@/components/BulkActionBar";
+import {
+  buildAvailableYears,
+  buildCategoryOptions,
+  buildCountsByMonthForYear,
+  CashAdvancedFilterModal,
+  CashInstallmentRowActionsMenu,
+  CategoryPopoverCell,
+  CompositeBadgeCell,
+  EntityPopoverCell,
+  FiscalImportPeriodMenu,
+  FloatingTotalBookmark,
+  resolveRowColorMode,
+  rowColourStyle,
+  useShiftKeyHeld,
+  type CashAdvancedFilterState,
+} from "@/components/CardTransactionWidgets";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { DatetimePickerInput } from "@/components/DatetimePickerInput";
+import { ConfirmDeleteDialog } from "@/components/DataResourceTable";
 import { MobileFloatingNav } from "@/components/MobileFloatingNav";
-import { ModalDialog } from "@/components/ModalDialog";
 import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelector";
-import { useSafeNavigate } from "@/components/ScreenChrome";
+import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MultiSelect, Select, type SelectOption } from "@/components/ui/select";
 import {
   ApiClientError,
   attachSubscriptionTransactionsApi,
   createCashTransactionApi,
   deleteCashTransactionApi,
   fetchCashTransaction,
-  listCashTransactions,
+  listAttachments,
+  listCashInstallmentIndex,
   listCategories,
   listEntities,
+  listLineItems,
   listSubscriptions,
   listUserBankAccounts,
   toggleCashInstallmentPaidApi,
@@ -30,105 +58,156 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
-import { formatCents, todayIsoDate } from "@/lib/money";
+import {
+  formatCents,
+  formatShorterDate,
+  parseCurrencyToCents,
+  todayIsoDate,
+} from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
-import type { CashTransactionDto } from "@/types/generated/CashTransactionDto";
+import type { CashInstallmentIndexItemDto } from "@/types/generated/CashInstallmentIndexItemDto";
 
-type PaidFilter = "all" | "paid" | "unpaid";
+type CashSortField = "installment_date" | "transaction_date" | "description" | "price";
+type SortDirection = "asc" | "desc";
+
+const DEFAULT_ADV_FILTERS: CashAdvancedFilterState = {
+  paidFilter: "all",
+  fromCtPrice: "",
+  toCtPrice: "",
+  fromPrice: "",
+  toPrice: "",
+  fromInstallmentsCount: "",
+  toInstallmentsCount: "",
+  fromDate: "",
+  toDate: "",
+  exchangeBoundType: "all",
+};
+
+function readCashUrlParams(urlSearch?: string) {
+  if (typeof window === "undefined" && urlSearch === undefined) {
+    return {
+      accountId: "",
+      categoryIds: [] as string[],
+      entityIds: [] as string[],
+      duplicateFrom: undefined as number | undefined,
+    };
+  }
+  const qs = new URLSearchParams(urlSearch ?? window.location.search);
+  const catRaw = qs.get("category_id");
+  const entRaw = qs.get("entity_id");
+  const dupRaw = qs.get("duplicate_from");
+  return {
+    accountId: qs.get("user_bank_account_id") ?? "",
+    categoryIds: catRaw ? [catRaw] : [],
+    entityIds: entRaw ? [entRaw] : [],
+    duplicateFrom: dupRaw && Number.isFinite(Number(dupRaw)) ? Number(dupRaw) : undefined,
+  };
+}
+
+function normalizeSortField(raw?: string | null): CashSortField {
+  if (raw === "cash_transaction_date" || raw === "transaction_date") {
+    return "transaction_date";
+  }
+  if (raw === "description" || raw === "price") {
+    return raw;
+  }
+  return "installment_date";
+}
+
+function isFailedZeroedReturn(row: CashInstallmentIndexItemDto): boolean {
+  return row.price === 0 && row.cash_transaction_type === "failed_return";
+}
+
+function cashRowDescriptionHref(row: CashInstallmentIndexItemDto): string {
+  if (row.investment_type_id !== null) {
+    return "/piggy-banks";
+  }
+  if (row.user_card_id !== null) {
+    return `/card-transactions?user_card_id=${row.user_card_id}`;
+  }
+  return `/cash/${row.cash_transaction_id}/edit`;
+}
 
 export function CashTransactionsPage({
-  externalModalOpen,
-  onExternalModalOpenChange,
+  view = "index",
+  transactionId,
+  urlSearch,
 }: {
-  externalModalOpen?: boolean;
-  onExternalModalOpenChange?: (open: boolean) => void;
+  view?: "index" | "new" | "show" | "edit";
+  transactionId?: number;
+  urlSearch?: string;
 } = {}) {
   const queryClient = useQueryClient();
   const navigate = useSafeNavigate();
-  const { locale } = useAuth();
+  const { locale, me } = useAuth();
   const { notifyError, notifySuccess } = useNotifications();
   const t = getTranslations(locale);
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
+  const isPt = locale === "pt-BR";
+  const rowColorMode = resolveRowColorMode(me?.preference?.row_color_mode);
+  const prefSortOrder = normalizeSortField(me?.preference?.default_cash_transaction_date_order);
 
-  const readCashUrlParams = () => {
-    if (typeof window === "undefined") {
-      return { accountId: "", categoryId: "", entityId: "" };
-    }
-    const qs = new URLSearchParams(window.location.search);
-    return {
-      accountId: qs.get("user_bank_account_id") ?? "",
-      categoryId: qs.get("category_id") ?? "",
-      entityId: qs.get("entity_id") ?? "",
-    };
-  };
-
-  const initialParams = readCashUrlParams();
+  const initialParams = readCashUrlParams(urlSearch);
   const [filterAccountId, setFilterAccountId] = useState(initialParams.accountId);
-  const [filterCategoryId, setFilterCategoryId] = useState(initialParams.categoryId);
-  const [filterEntityId, setFilterEntityId] = useState(initialParams.entityId);
-
+  const [filterCategoryIds, setFilterCategoryIds] = useState<string[]>(initialParams.categoryIds);
+  const [filterEntityIds, setFilterEntityIds] = useState<string[]>(initialParams.entityIds);
   const [search, setSearch] = useState("");
-  const [paidFilter, setPaidFilter] = useState<PaidFilter>("all");
+  const [advFilters, setAdvFilters] = useState<CashAdvancedFilterState>(DEFAULT_ADV_FILTERS);
+  const [advDraft, setAdvDraft] = useState<CashAdvancedFilterState>(DEFAULT_ADV_FILTERS);
+  const [advModalOpen, setAdvModalOpen] = useState(false);
+
+  const [sortField, setSortField] = useState<CashSortField>(prefSortOrder);
+  const [userOverrodeSort, setUserOverrodeSort] = useState(false);
+  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
   const [filterYear, setFilterYear] = useState(() => new Date().getFullYear());
-  const [filterMonth, setFilterMonth] = useState<number | null>(null);
-  const [showMonthGrid, setShowMonthGrid] = useState(false);
+  const [periodMode, setPeriodMode] = useState<"default" | "custom" | "all">("default");
+  const [selectedMonthYears, setSelectedMonthYears] = useState<number[]>([]);
+  const [showMonthGrid, setShowMonthGrid] = useState(true);
 
-  useEffect(() => {
-    const next = readCashUrlParams();
-    setFilterAccountId(next.accountId);
-    setFilterCategoryId(next.categoryId);
-    setFilterEntityId(next.entityId);
-  }, [typeof window !== "undefined" ? window.location.search : ""]);
-
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [checkedIds, setCheckedIds] = useState<number[]>([]);
+  const [checkedTxIds, setCheckedTxIds] = useState<number[]>([]);
+  const lastAnchorInstallmentIdRef = useRef<number | null>(null);
+  const shiftPressedRef = useShiftKeyHeld();
+  const [deleteTarget, setDeleteTarget] = useState<CashInstallmentIndexItemDto | null>(null);
   const [allocationsOpen, setAllocationsOpen] = useState(false);
 
-  const [internalModalOpen, setInternalModalOpen] = useState(false);
-  const modalOpen = externalModalOpen ?? internalModalOpen;
-  const setModalOpen = (next: boolean) => {
-    setInternalModalOpen(next);
-    onExternalModalOpenChange?.(next);
-  };
-
-  const [editingTx, setEditingTx] = useState<CashTransactionDto | null>(null);
+  // Form state (#new / #edit / #duplicate)
+  const [formAccountId, setFormAccountId] = useState(initialParams.accountId);
   const [description, setDescription] = useState("");
+  const [comment, setComment] = useState("");
   const [date, setDate] = useState(() => todayIsoDate());
   const [priceCents, setPriceCents] = useState(-10000);
   const [installmentsCount, setInstallmentsCount] = useState("1");
-  const [bankAccountId, setBankAccountId] = useState("");
-  const [categoryIds, setCategoryIds] = useState<number[]>([]);
-  const [entityIds, setEntityIds] = useState<number[]>([]);
+  const [formCategoryIds, setFormCategoryIds] = useState<string[]>(
+    view === "new" ? initialParams.categoryIds : [],
+  );
+  const [formEntityIds, setFormEntityIds] = useState<string[]>(
+    view === "new" ? initialParams.entityIds : [],
+  );
+  const [confirmPaidHistory, setConfirmPaidHistory] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
-  const listQuery = useQuery({
-    queryKey: [
-      "cash_transactions",
-      filterAccountId,
-      filterCategoryId,
-      filterEntityId,
-      search,
-      paidFilter,
-      filterMonth !== null ? filterYear : null,
-      filterMonth,
-    ],
-    queryFn: () =>
-      listCashTransactions({
-        user_bank_account_id: filterAccountId ? Number(filterAccountId) : undefined,
-        category_id: filterCategoryId ? Number(filterCategoryId) : undefined,
-        entity_id: filterEntityId ? Number(filterEntityId) : undefined,
-        search: search.trim() || undefined,
-        paid: paidFilter === "all" ? undefined : paidFilter === "paid",
-        year: filterMonth !== null ? filterYear : undefined,
-        month: filterMonth ?? undefined,
-      }),
-  });
-
-  const detailQuery = useQuery({
-    queryKey: ["cash_transaction", selectedId],
-    queryFn: () => fetchCashTransaction(selectedId!),
-    enabled: selectedId !== null,
-  });
+  const searchUrlKey = urlSearch ?? (typeof window !== "undefined" ? window.location.search : "");
+  useEffect(() => {
+    const next = readCashUrlParams(searchUrlKey);
+    setFilterAccountId((prev) => {
+      if (prev !== next.accountId) {
+        setPeriodMode("default");
+        setSelectedMonthYears([]);
+        setCheckedTxIds([]);
+      }
+      return next.accountId;
+    });
+    if (view === "index") {
+      setFilterCategoryIds(next.categoryIds);
+      setFilterEntityIds(next.entityIds);
+    } else if (view === "new") {
+      if (next.categoryIds.length > 0) setFormCategoryIds(next.categoryIds);
+      if (next.entityIds.length > 0) setFormEntityIds(next.entityIds);
+    }
+    if (next.accountId) {
+      setFormAccountId(next.accountId);
+    }
+  }, [searchUrlKey, view]);
 
   const accountsQuery = useQuery({
     queryKey: ["user_bank_accounts"],
@@ -139,11 +218,100 @@ export function CashTransactionsPage({
   const subscriptionsQuery = useQuery({
     queryKey: ["subscriptions"],
     queryFn: () => listSubscriptions(),
+    enabled: view === "index",
   });
 
-  const transactions = Array.isArray(listQuery.data?.transactions)
-    ? listQuery.data.transactions
-    : [];
+  const detailTargetId =
+    view === "show" || view === "edit" ? transactionId : initialParams.duplicateFrom;
+  const detailQuery = useQuery({
+    queryKey: ["cash_transaction", detailTargetId],
+    queryFn: () => fetchCashTransaction(detailTargetId!),
+    enabled: detailTargetId !== undefined,
+  });
+  const showLineItemsQuery = useQuery({
+    queryKey: ["line_items", "CashTransaction", transactionId],
+    queryFn: () => listLineItems("CashTransaction", transactionId!),
+    enabled: view === "show" && transactionId !== undefined,
+  });
+  const showAttachmentsQuery = useQuery({
+    queryKey: ["attachments", "CashTransaction", transactionId],
+    queryFn: () => listAttachments("CashTransaction", transactionId!),
+    enabled: view === "show" && transactionId !== undefined,
+  });
+
+  useEffect(() => {
+    if (!detailQuery.data) return;
+    if (view === "edit" || (view === "new" && initialParams.duplicateFrom !== undefined)) {
+      const tx = detailQuery.data.transaction;
+      setFormAccountId(tx.user_bank_account_id ? String(tx.user_bank_account_id) : "");
+      setDescription(tx.description);
+      setComment(tx.comment ?? "");
+      setDate(view === "edit" ? tx.date : todayIsoDate());
+      setPriceCents(tx.price);
+      setInstallmentsCount(String(tx.cash_installments_count));
+      setFormCategoryIds(detailQuery.data.categories.map((c) => String(c.id)));
+      setFormEntityIds(detailQuery.data.entities.map((e) => String(e.id)));
+      setConfirmPaidHistory(tx.paid);
+    }
+  }, [detailQuery.data, view, initialParams.duplicateFrom]);
+
+  const indexQuery = useQuery({
+    queryKey: [
+      "cash_installments",
+      filterAccountId,
+      filterCategoryIds,
+      filterEntityIds,
+      search,
+      advFilters,
+      userOverrodeSort ? sortField : "server_default",
+      sortDirection,
+      periodMode,
+      selectedMonthYears,
+    ],
+    enabled: view === "index",
+    queryFn: () => {
+      const fromCt = parseCurrencyToCents(advFilters.fromCtPrice);
+      const toCt = parseCurrencyToCents(advFilters.toCtPrice);
+      const fromInst = parseCurrencyToCents(advFilters.fromPrice);
+      const toInst = parseCurrencyToCents(advFilters.toPrice);
+      return listCashInstallmentIndex({
+        user_bank_account_id: filterAccountId ? Number(filterAccountId) : undefined,
+        month_years: periodMode === "custom" ? selectedMonthYears : undefined,
+        all_month_years: periodMode === "all" ? true : undefined,
+        paid_state: advFilters.paidFilter === "all" ? undefined : advFilters.paidFilter,
+        search: search.trim() || undefined,
+        category_ids: filterCategoryIds.map(Number).filter((n) => Number.isFinite(n)),
+        entity_ids: filterEntityIds.map(Number).filter((n) => Number.isFinite(n)),
+        from_ct_price: fromCt ?? undefined,
+        to_ct_price: toCt ?? undefined,
+        from_price: fromInst ?? undefined,
+        to_price: toInst ?? undefined,
+        from_installments_count: advFilters.fromInstallmentsCount
+          ? Number(advFilters.fromInstallmentsCount)
+          : undefined,
+        to_installments_count: advFilters.toInstallmentsCount
+          ? Number(advFilters.toInstallmentsCount)
+          : undefined,
+        from_date: advFilters.fromDate || undefined,
+        to_date: advFilters.toDate || undefined,
+        exchange_bound_type:
+          advFilters.exchangeBoundType === "all" ? undefined : advFilters.exchangeBoundType,
+        sort: userOverrodeSort ? sortField : undefined,
+        direction: sortDirection,
+      });
+    },
+  });
+
+  const indexData = indexQuery.data;
+  const serverDefaultSort = normalizeSortField(
+    indexData?.default_sort_order ?? prefSortOrder,
+  );
+  useEffect(() => {
+    if (!userOverrodeSort && indexData?.default_sort_order) {
+      setSortField(normalizeSortField(indexData.default_sort_order));
+    }
+  }, [indexData?.default_sort_order, userOverrodeSort]);
+
   const accounts = Array.isArray(accountsQuery.data) ? accountsQuery.data : [];
   const categories = Array.isArray(categoriesQuery.data?.categories)
     ? categoriesQuery.data.categories
@@ -155,33 +323,86 @@ export function CashTransactionsPage({
     ? subscriptionsQuery.data.subscriptions
     : [];
 
-  const countsByMonth = useMemo(() => {
-    const counts: Record<number, number> = {};
-    for (const tx of transactions) {
-      if (tx.year === filterYear) {
-        counts[tx.month] = (counts[tx.month] ?? 0) + 1;
-      }
-    }
-    return counts;
-  }, [transactions, filterYear]);
-
-  const totalFilteredCents = useMemo(
-    () => transactions.reduce((acc, tx) => acc + tx.price, 0),
-    [transactions],
+  const categoryOptions = useMemo(
+    () => buildCategoryOptions(categories, locale),
+    [categories, locale],
   );
-
-  const selectedSumCents = useMemo(
+  const entityOptions = useMemo<SelectOption[]>(
     () =>
-      transactions
-        .filter((tx) => checkedIds.includes(tx.id))
-        .reduce((acc, tx) => acc + tx.price, 0),
-    [transactions, checkedIds],
+      entities.map((e) => ({
+        value: String(e.id),
+        label: e.entity_name,
+        avatarName: e.avatar_name,
+      })),
+    [entities],
   );
 
-  const periodLabel =
-    filterMonth !== null
-      ? `${filterYear}-${String(filterMonth).padStart(2, "0")}`
-      : t.allMonths;
+  const installmentRows = Array.isArray(indexData?.rows) ? indexData.rows : [];
+  const totalFilteredCents = indexData?.total_filtered_cents ?? 0;
+
+  const effectiveActiveMonthYears = useMemo(() => {
+    if (periodMode === "custom") return selectedMonthYears;
+    if (periodMode === "all") return [];
+    return indexData?.active_month_years ?? [];
+  }, [periodMode, selectedMonthYears, indexData?.active_month_years]);
+
+  useEffect(() => {
+    if (periodMode !== "default") return;
+    const anchor = indexData?.active_month_years?.[0] ?? indexData?.default_month_year;
+    if (anchor && anchor > 190000) {
+      setFilterYear(Math.floor(anchor / 100));
+    }
+  }, [periodMode, indexData?.active_month_years, indexData?.default_month_year]);
+
+  const countsByMonthForYear = useMemo(
+    () => buildCountsByMonthForYear(indexData?.month_year_counts, filterYear),
+    [indexData?.month_year_counts, filterYear],
+  );
+
+  const availableYears = useMemo(
+    () => buildAvailableYears(indexData?.available_years, filterYear),
+    [indexData?.available_years, filterYear],
+  );
+
+  const groupedByPeriod = useMemo(() => {
+    const groups: Array<{
+      monthYear: number;
+      year: number;
+      month: number;
+      rows: CashInstallmentIndexItemDto[];
+      totalCents: number;
+    }> = [];
+    const idxByPeriod = new Map<number, number>();
+
+    for (const row of installmentRows) {
+      const my = row.year * 100 + row.month;
+      let groupIdx = idxByPeriod.get(my);
+      if (groupIdx === undefined) {
+        groupIdx = groups.length;
+        idxByPeriod.set(my, groupIdx);
+        groups.push({
+          monthYear: my,
+          year: row.year,
+          month: row.month,
+          rows: [],
+          totalCents: 0,
+        });
+      }
+      groups[groupIdx].rows.push(row);
+      groups[groupIdx].totalCents += row.price;
+    }
+
+    if (sortDirection === "desc" && sortField === "installment_date") {
+      groups.sort((a, b) => b.monthYear - a.monthYear);
+    } else if (sortField === "installment_date") {
+      groups.sort((a, b) => a.monthYear - b.monthYear);
+    }
+    return groups;
+  }, [installmentRows, sortDirection, sortField]);
+
+  const returnToIndexUrl = filterAccountId
+    ? `/cash?user_bank_account_id=${filterAccountId}`
+    : "/cash";
 
   const handleApiError = (err: unknown) => {
     const msg =
@@ -192,58 +413,47 @@ export function CashTransactionsPage({
     notifyError(msg);
   };
 
-  const openCreateModal = () => {
-    setEditingTx(null);
-    setDescription("");
-    setDate(todayIsoDate());
-    setPriceCents(-10000);
-    setInstallmentsCount("1");
-    setBankAccountId("");
-    setCategoryIds([]);
-    setEntityIds([]);
-    setModalOpen(true);
-  };
-
-  const openEditModal = (tx: CashTransactionDto) => {
-    setEditingTx(tx);
-    setDescription(tx.description);
-    setDate(tx.date);
-    setPriceCents(tx.price);
-    setInstallmentsCount(String(tx.cash_installments_count));
-    setBankAccountId(tx.user_bank_account_id ? String(tx.user_bank_account_id) : "");
-    setCategoryIds([]);
-    setEntityIds([]);
-    setModalOpen(true);
+  const invalidateCashQueries = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["cash_installments"] });
+    await queryClient.invalidateQueries({ queryKey: ["cash_transactions"] });
+    await queryClient.invalidateQueries({ queryKey: ["user_bank_accounts"] });
   };
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      if (editingTx) {
-        return updateCashTransactionApi(editingTx.id, {
+      const parsedCategories = formCategoryIds.map(Number).filter((n) => Number.isFinite(n));
+      const parsedEntities = formEntityIds.map(Number).filter((n) => Number.isFinite(n));
+      if (view === "edit" && transactionId !== undefined) {
+        return updateCashTransactionApi(transactionId, {
           description: description.trim(),
+          comment: comment.trim() || null,
           date,
           price: priceCents,
-          user_bank_account_id: bankAccountId ? Number(bankAccountId) : null,
-          historical_correction_confirmation: editingTx.paid,
+          user_bank_account_id: formAccountId ? Number(formAccountId) : null,
+          category_ids: parsedCategories,
+          entity_ids: parsedEntities,
+          historical_correction_confirmation: confirmPaidHistory,
         });
       }
       return createCashTransactionApi({
         description: description.trim(),
+        comment: comment.trim() || undefined,
         date,
         price: priceCents,
         installments_count: Number(installmentsCount) || 1,
-        user_bank_account_id: bankAccountId ? Number(bankAccountId) : null,
-        category_ids: categoryIds,
-        entity_ids: entityIds,
+        user_bank_account_id: formAccountId ? Number(formAccountId) : null,
+        category_ids: parsedCategories,
+        entity_ids: parsedEntities,
       });
     },
     onSuccess: async (res) => {
       setErrorText(null);
-      setSelectedId(res.transaction.id);
-      setModalOpen(false);
       notifySuccess(t.savedNotice);
-      await queryClient.invalidateQueries({ queryKey: ["cash_transactions"] });
-      await queryClient.invalidateQueries({ queryKey: ["cash_transaction", res.transaction.id] });
+      await invalidateCashQueries();
+      await queryClient.invalidateQueries({
+        queryKey: ["cash_transaction", res.transaction.id],
+      });
+      navigate(formAccountId ? `/cash?user_bank_account_id=${formAccountId}` : "/cash");
     },
     onError: handleApiError,
   });
@@ -253,8 +463,67 @@ export function CashTransactionsPage({
       toggleCashInstallmentPaidApi(txId, instId),
     onSuccess: async () => {
       setErrorText(null);
-      await queryClient.invalidateQueries({ queryKey: ["cash_transactions"] });
-      await queryClient.invalidateQueries({ queryKey: ["cash_transaction", selectedId] });
+      await invalidateCashQueries();
+      if (transactionId !== undefined) {
+        await queryClient.invalidateQueries({ queryKey: ["cash_transaction", transactionId] });
+      }
+    },
+    onError: handleApiError,
+  });
+
+  const bulkTogglePaidMutation = useMutation({
+    mutationFn: async () => {
+      const targetRows = installmentRows.filter((r) =>
+        checkedTxIds.includes(r.cash_transaction_id),
+      );
+      for (const row of targetRows) {
+        await toggleCashInstallmentPaidApi(row.cash_transaction_id, row.installment_id);
+      }
+    },
+    onSuccess: async () => {
+      setErrorText(null);
+      setCheckedTxIds([]);
+      notifySuccess(t.savedNotice);
+      await invalidateCashQueries();
+    },
+    onError: handleApiError,
+  });
+
+  const bulkTransferBankMutation = useMutation({
+    mutationFn: async (targetBankId: number) => {
+      const seenTx = new Set<number>();
+      for (const row of installmentRows) {
+        if (!checkedTxIds.includes(row.cash_transaction_id) || seenTx.has(row.cash_transaction_id)) {
+          continue;
+        }
+        seenTx.add(row.cash_transaction_id);
+        await updateCashTransactionApi(row.cash_transaction_id, {
+          user_bank_account_id: targetBankId,
+          historical_correction_confirmation: row.transaction_paid,
+        });
+      }
+    },
+    onSuccess: async () => {
+      setErrorText(null);
+      setCheckedTxIds([]);
+      notifySuccess(t.savedNotice);
+      await invalidateCashQueries();
+    },
+    onError: handleApiError,
+  });
+
+  const bulkSubscribeMutation = useMutation({
+    mutationFn: (subscriptionId: number) =>
+      attachSubscriptionTransactionsApi(subscriptionId, {
+        transactions: checkedTxIds.map((id) => ({
+          transactable_type: "CashTransaction",
+          transactable_id: id,
+        })),
+      }),
+    onSuccess: async () => {
+      setCheckedTxIds([]);
+      await queryClient.invalidateQueries({ queryKey: ["subscriptions"] });
+      notifySuccess(t.savedNotice);
     },
     onError: handleApiError,
   });
@@ -264,311 +533,131 @@ export function CashTransactionsPage({
       deleteCashTransactionApi(id, confirmHistory),
     onSuccess: async () => {
       setErrorText(null);
-      setSelectedId(null);
-      await queryClient.invalidateQueries({ queryKey: ["cash_transactions"] });
+      setDeleteTarget(null);
+      await invalidateCashQueries();
+      if (view === "show" || view === "edit") {
+        navigate(returnToIndexUrl);
+      }
     },
     onError: handleApiError,
   });
 
-  const bulkPayMutation = useMutation({
-    mutationFn: async () => {
-      for (const txId of checkedIds) {
-        const detail = await fetchCashTransaction(txId);
-        const target =
-          detail.installments.find((i) => !i.paid) ?? detail.installments[0];
-        if (target) {
-          await toggleCashInstallmentPaidApi(txId, target.id);
+  const selectedSumCents = useMemo(() => {
+    const seen = new Set<number>();
+    let total = 0;
+    for (const row of installmentRows) {
+      if (checkedTxIds.includes(row.cash_transaction_id) && !seen.has(row.installment_id)) {
+        seen.add(row.installment_id);
+        total += row.price;
+      }
+    }
+    return total;
+  }, [installmentRows, checkedTxIds]);
+
+  const toggleCheckedRow = (
+    row: CashInstallmentIndexItemDto,
+    checked: boolean,
+    shiftHeld: boolean,
+  ) => {
+    const visibleRows = groupedByPeriod.flatMap((g) => g.rows);
+    const currentIdx = visibleRows.findIndex((r) => r.installment_id === row.installment_id);
+    const anchorIdx =
+      lastAnchorInstallmentIdRef.current !== null
+        ? visibleRows.findIndex((r) => r.installment_id === lastAnchorInstallmentIdRef.current)
+        : -1;
+
+    if ((shiftHeld || shiftPressedRef.current) && currentIdx !== -1 && anchorIdx !== -1) {
+      const start = Math.min(anchorIdx, currentIdx);
+      const end = Math.max(anchorIdx, currentIdx);
+      const rangeTxIds = visibleRows
+        .slice(start, end + 1)
+        .map((r) => r.cash_transaction_id);
+      setCheckedTxIds((prev) => {
+        const next = new Set(prev);
+        for (const id of rangeTxIds) {
+          if (checked) next.add(id);
+          else next.delete(id);
         }
-      }
-    },
-    onSuccess: async () => {
-      setCheckedIds([]);
-      await queryClient.invalidateQueries({ queryKey: ["cash_transactions"] });
-      notifySuccess(t.savedNotice);
-    },
-    onError: handleApiError,
-  });
-
-  const bulkTransferMutation = useMutation({
-    mutationFn: async (targetBankId: number) => {
-      for (const txId of checkedIds) {
-        await updateCashTransactionApi(txId, {
-          user_bank_account_id: targetBankId,
-        });
-      }
-    },
-    onSuccess: async () => {
-      setCheckedIds([]);
-      await queryClient.invalidateQueries({ queryKey: ["cash_transactions"] });
-      notifySuccess(t.savedNotice);
-    },
-    onError: handleApiError,
-  });
-
-  const bulkSubscribeMutation = useMutation({
-    mutationFn: (subscriptionId: number) =>
-      attachSubscriptionTransactionsApi(subscriptionId, {
-        transactions: checkedIds.map((id) => ({
-          transactable_type: "CashTransaction",
-          transactable_id: id,
-        })),
-      }),
-    onSuccess: async () => {
-      setCheckedIds([]);
-      await queryClient.invalidateQueries({ queryKey: ["subscriptions"] });
-      notifySuccess(t.savedNotice);
-    },
-    onError: handleApiError,
-  });
-
-  const handleSubmitModal = (event: FormEvent) => {
-    event.preventDefault();
-    if (!description.trim()) return;
-    saveMutation.mutate();
+        return Array.from(next);
+      });
+    } else {
+      setCheckedTxIds((prev) =>
+        checked
+          ? prev.includes(row.cash_transaction_id)
+            ? prev
+            : [...prev, row.cash_transaction_id]
+          : prev.filter((id) => id !== row.cash_transaction_id),
+      );
+    }
+    lastAnchorInstallmentIdRef.current = row.installment_id;
   };
 
-  const toggleNumber = (list: number[], setList: (next: number[]) => void, id: number) => {
-    setList(list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
-  };
+  // --- Dedicated #new & #edit screen ---
+  if (view === "new" || view === "edit") {
+    const isEdit = view === "edit";
+    const backHref = formAccountId ? `/cash?user_bank_account_id=${formAccountId}` : "/cash";
 
-  return (
-    <div className="w-full space-y-4">
-      {errorText && (
-        <Badge variant="destructive" className="w-full justify-start py-1.5">
-          {errorText}
-        </Badge>
-      )}
-
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
-          <div>
-            <CardTitle>{t.cashTitle}</CardTitle>
-            <MonthYearHeader periodLabel={periodLabel} totalCents={totalFilteredCents} />
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setShowMonthGrid((v) => !v)}
-            >
-              <CalendarDays className="h-4 w-4" />
-              {t.toggleFiltersLabel}
-            </Button>
-            <Button type="button" onClick={openCreateModal}>
-              <Plus className="h-4 w-4" />
-              {t.newTransaction}
-            </Button>
-          </div>
-        </CardHeader>
-
-        <CardContent className="space-y-4">
-          {showMonthGrid && (
-            <MonthYearSelector
-              year={filterYear}
-              month={filterMonth}
-              years={[filterYear - 1, filterYear, filterYear + 1]}
-              countsByMonth={countsByMonth}
-              onChangeYear={(y) => {
-                setFilterYear(y);
-                setFilterMonth(null);
-              }}
-              onSelectMonth={setFilterMonth}
-              onSelectAll={() => setFilterMonth(null)}
-            />
-          )}
-
-          {(filterAccountId || filterCategoryId || filterEntityId) && (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              {filterAccountId && <Badge variant="secondary">Account #{filterAccountId}</Badge>}
-              {filterCategoryId && <Badge variant="secondary">Category #{filterCategoryId}</Badge>}
-              {filterEntityId && <Badge variant="secondary">Entity #{filterEntityId}</Badge>}
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setFilterAccountId("");
-                  setFilterCategoryId("");
-                  setFilterEntityId("");
-                  navigate("/cash");
-                }}
-              >
-                <X className="h-3 w-3" />
-                Clear
-              </Button>
-            </div>
-          )}
-
-          {/* Filter & Paid State Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 p-2.5">
-            <Input
-              className="max-w-xs"
-              placeholder={t.searchPlaceholder}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <div className="flex items-center gap-1" role="group" aria-label="Paid status filter">
-              {(["all", "paid", "unpaid"] as const).map((state) => {
-                const label =
-                  state === "all"
-                    ? t.filterAll
-                    : state === "paid"
-                      ? t.filterPaid
-                      : t.filterUnpaid;
-                return (
-                  <Button
-                    key={state}
-                    type="button"
-                    size="sm"
-                    variant={paidFilter === state ? "default" : "outline"}
-                    onClick={() => setPaidFilter(state)}
-                  >
-                    {label}
-                  </Button>
-                );
-              })}
-            </div>
-          </div>
-
-          <BulkActionBar
-            selectedIds={checkedIds}
-            selectedSumCents={selectedSumCents}
-            totalRowCount={transactions.length}
-            pending={
-              bulkPayMutation.isPending ||
-              bulkTransferMutation.isPending ||
-              bulkSubscribeMutation.isPending
-            }
-            bankAccounts={accounts}
-            subscriptions={subscriptions}
-            onSelectAll={() => setCheckedIds(transactions.map((tx) => tx.id))}
-            onClearSelection={() => setCheckedIds([])}
-            onBulkPay={() => bulkPayMutation.mutate()}
-            onBulkTransferBankAccount={(id) => bulkTransferMutation.mutate(id)}
-            onBulkAttachSubscription={(id) => bulkSubscribeMutation.mutate(id)}
-            onOpenAllocations={() => setAllocationsOpen(true)}
-          />
-
-          <ul className="divide-y divide-border rounded-md border border-border">
-            {transactions.length === 0 && (
-              <li className="p-4 text-sm text-muted-foreground">{t.noTransactions}</li>
-            )}
-            {transactions.map((tx) => {
-              const checked = checkedIds.includes(tx.id);
-              return (
-                <li
-                  key={tx.id}
-                  data-tx-row
-                  data-paid={String(tx.paid)}
-                  className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"
-                >
-                  <div className="flex items-start gap-2.5">
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${tx.description}`}
-                      checked={checked}
-                      onChange={() => toggleNumber(checkedIds, setCheckedIds, tx.id)}
-                      className="mt-1 h-4 w-4 rounded border-border"
-                    />
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2 font-medium">
-                        <span className="cash_transaction_description">{tx.description}</span>
-                        <Badge variant={tx.paid ? "secondary" : "outline"}>
-                          {tx.paid ? t.paidBadge : t.unpaidBadge}
-                        </Badge>
-                        {tx.cash_installments_count > 1 && (
-                          <Badge variant="outline">x{tx.cash_installments_count}</Badge>
-                        )}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        {tx.date} · {formatCents(tx.price, intlLocale)}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => openEditModal(tx)}
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                      {t.editLabel}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setSelectedId(selectedId === tx.id ? null : tx.id)}
-                    >
-                      {t.expandInstallments}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        deleteMutation.mutate({ id: tx.id, confirmHistory: tx.paid })
-                      }
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      {tx.paid ? t.confirmHistoryDelete : t.deleteItem}
-                    </Button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-
-          {detailQuery.data && (
-            <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
-              <div className="text-sm font-medium">{detailQuery.data.transaction.description}</div>
-              <ul className="space-y-1 text-xs">
-                {detailQuery.data.installments.map((inst) => (
-                  <li key={inst.id} className="flex items-center justify-between gap-2">
-                    <span>
-                      #{inst.number} · {inst.date} · {formatCents(inst.price, intlLocale)}
-                      {inst.balance !== null && ` (${formatCents(inst.balance, intlLocale)})`}
-                    </span>
-                    <Button
-                      size="sm"
-                      variant={inst.paid ? "secondary" : "outline"}
-                      onClick={() =>
-                        togglePaidMutation.mutate({
-                          txId: detailQuery.data.transaction.id,
-                          instId: inst.id,
-                        })
-                      }
-                    >
-                      {t.togglePaid}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <MobileFloatingNav onCreate={openCreateModal} />
-
-      <ModalDialog
-        open={modalOpen}
-        title={editingTx ? t.editLabel : t.newTransaction}
-        onClose={() => setModalOpen(false)}
+    return (
+      <FormScreenShell
+        title={
+          isEdit
+            ? `${t.editLabel}: ${detailQuery.data?.transaction.description ?? `#${transactionId}`}`
+            : initialParams.duplicateFrom
+              ? isPt
+                ? "Duplicar"
+                : "Duplicate"
+              : t.newTransaction
+        }
+        backTo={backHref}
+        errorText={errorText}
       >
-        <form className="space-y-4" onSubmit={handleSubmitModal}>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1 sm:col-span-2">
-              <Label htmlFor="cash-desc">{t.descriptionLabel}</Label>
+        <form
+          className="space-y-4"
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            if (!description.trim()) return;
+            saveMutation.mutate();
+          }}
+        >
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="space-y-1">
+              <Label htmlFor="cash-tx-bank">{t.bankAccountLabel}</Label>
+              <Select
+                id="cash-tx-bank"
+                ariaLabel={t.bankAccountLabel}
+                value={formAccountId}
+                onValueChange={setFormAccountId}
+                options={[
+                  { value: "", label: "-" },
+                  ...accounts.map((acc) => ({
+                    value: String(acc.id),
+                    label: acc.name ?? `#${acc.id}`,
+                  })),
+                ]}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="cash-tx-desc">{t.descriptionLabel}</Label>
               <Input
-                id="cash-desc"
+                id="cash-tx-desc"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 required
               />
             </div>
 
+            <div className="space-y-1">
+              <Label htmlFor="cash-tx-comment">{isPt ? "Comentário" : "Comment"}</Label>
+              <Input
+                id="cash-tx-comment"
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+              />
+            </div>
+
             <DatetimePickerInput
-              id="cash-date"
+              id="cash-tx-date"
               label={t.dateLabel}
               value={date}
               onChange={setDate}
@@ -576,17 +665,17 @@ export function CashTransactionsPage({
             />
 
             <CurrencyInput
-              id="cash-price"
+              id="cash-tx-price"
               label={t.amountLabel}
               valueCents={priceCents}
               onChangeCents={setPriceCents}
             />
 
-            {!editingTx && (
+            {!isEdit && (
               <div className="space-y-1">
-                <Label htmlFor="cash-inst">{t.installmentsLabel}</Label>
+                <Label htmlFor="cash-tx-inst">{t.installmentsLabel}</Label>
                 <Input
-                  id="cash-inst"
+                  id="cash-tx-inst"
                   type="number"
                   min={1}
                   value={installmentsCount}
@@ -596,79 +685,826 @@ export function CashTransactionsPage({
             )}
 
             <div className="space-y-1">
-              <Label htmlFor="cash-bank">{t.bankAccountLabel}</Label>
-              <select
-                id="cash-bank"
-                className="flex h-9 w-full rounded-md border border-border bg-background px-3 py-1 text-sm"
-                value={bankAccountId}
-                onChange={(e) => setBankAccountId(e.target.value)}
-              >
-                <option value="">-</option>
-                {accounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.name ?? `#${acc.id}`}
-                  </option>
-                ))}
-              </select>
+              <Label htmlFor="cash-tx-categories">{t.subCategories}</Label>
+              <MultiSelect
+                id="cash-tx-categories"
+                ariaLabel={t.subCategories}
+                placeholder={isPt ? "Categorias..." : "Categories..."}
+                values={formCategoryIds}
+                onValuesChange={setFormCategoryIds}
+                options={categoryOptions}
+                selectAllLabel={t.allMonths}
+                searchPlaceholder={t.searchPlaceholder}
+                emptyText={isPt ? "Sem opções" : "No options"}
+                selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="cash-tx-entities">{t.subEntities}</Label>
+              <MultiSelect
+                id="cash-tx-entities"
+                ariaLabel={t.subEntities}
+                placeholder={isPt ? "Entidades..." : "Entities..."}
+                values={formEntityIds}
+                onValuesChange={setFormEntityIds}
+                options={entityOptions}
+                selectAllLabel={t.allMonths}
+                searchPlaceholder={t.searchPlaceholder}
+                emptyText={isPt ? "Sem opções" : "No options"}
+                selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
+              />
             </div>
           </div>
 
-          {!editingTx && (categories.length > 0 || entities.length > 0) && (
-            <div className="flex flex-wrap gap-1.5 text-xs">
-              {categories.map((cat) => (
-                <button
-                  key={`c-${cat.id}`}
-                  type="button"
-                  onClick={() => toggleNumber(categoryIds, setCategoryIds, cat.id)}
-                  className={`rounded border px-2 py-1 ${
-                    categoryIds.includes(cat.id)
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border"
-                  }`}
-                >
-                  {cat.category_name}
-                </button>
-              ))}
-              {entities.map((ent) => (
-                <button
-                  key={`e-${ent.id}`}
-                  type="button"
-                  onClick={() => toggleNumber(entityIds, setEntityIds, ent.id)}
-                  className={`rounded border px-2 py-1 ${
-                    entityIds.includes(ent.id)
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border"
-                  }`}
-                >
-                  @{ent.entity_name}
-                </button>
-              ))}
-            </div>
-          )}
-
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={() => setModalOpen(false)}>
-              {t.closeLabel}
-            </Button>
             <Button type="submit" disabled={saveMutation.isPending}>
-              {editingTx ? t.saveChanges : t.createTransaction}
+              {isEdit ? t.saveChanges : t.createTransaction}
             </Button>
           </div>
         </form>
-      </ModalDialog>
+      </FormScreenShell>
+    );
+  }
+
+  // --- Dedicated #show screen ---
+  if (view === "show" && transactionId !== undefined) {
+    const detail = detailQuery.data;
+    const backHref =
+      detail?.transaction.user_bank_account_id
+        ? `/cash?user_bank_account_id=${detail.transaction.user_bank_account_id}`
+        : "/cash";
+
+    return (
+      <FormScreenShell
+        title={detail ? detail.transaction.description : `#${transactionId}`}
+        backTo={backHref}
+        errorText={errorText}
+      >
+        {detail ? (
+          <div className="space-y-5 text-sm">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <div className="text-xs text-muted-foreground">{t.amountLabel}</div>
+                <div className="font-mono text-base font-bold">
+                  {formatCents(detail.transaction.price, intlLocale)}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">{t.dateLabel}</div>
+                <div>{formatShorterDate(detail.transaction.date, locale)}</div>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">{t.installmentsLabel}</div>
+                <div>{detail.transaction.cash_installments_count}x</div>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">Status</div>
+                <Badge variant={detail.transaction.paid ? "secondary" : "outline"}>
+                  {detail.transaction.paid ? t.paidBadge : t.unpaidBadge}
+                </Badge>
+              </div>
+            </div>
+
+            {detail.transaction.comment && (
+              <div className="rounded-md border border-border bg-muted/30 p-3 text-xs">
+                {detail.transaction.comment}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-4">
+              <div>
+                <div className="mb-1 text-xs text-muted-foreground">{t.subCategories}</div>
+                <CategoryPopoverCell categories={detail.categories} />
+              </div>
+              <div>
+                <div className="mb-1 text-xs text-muted-foreground">{t.subEntities}</div>
+                <EntityPopoverCell
+                  entities={detail.entities}
+                  newTxBasePath="/cash/new"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-md border border-border p-3">
+              <div className="font-semibold">{t.installmentsLabel}</div>
+              <ul className="divide-y divide-border text-xs">
+                {detail.installments.map((inst) => (
+                  <li key={inst.id} className="flex items-center justify-between gap-2 py-2">
+                    <span>
+                      #{inst.number}/{detail.transaction.cash_installments_count} ·{" "}
+                      {formatShorterDate(inst.date, locale)} ·{" "}
+                      {String(inst.month).padStart(2, "0")}/{inst.year} ·{" "}
+                      <span className="font-mono font-semibold">
+                        {formatCents(inst.price, intlLocale)}
+                      </span>
+                      {inst.balance !== null && (
+                        <span className="ml-2 text-muted-foreground">
+                          ({formatCents(inst.balance, intlLocale)})
+                        </span>
+                      )}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant={inst.paid ? "secondary" : "outline"}
+                      onClick={() =>
+                        togglePaidMutation.mutate({
+                          txId: detail.transaction.id,
+                          instId: inst.id,
+                        })
+                      }
+                    >
+                      {inst.paid ? t.paidBadge : t.togglePaid}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {showLineItemsQuery.data && showLineItemsQuery.data.line_items.length > 0 && (
+              <div className="space-y-2 rounded-md border border-border p-3">
+                <div className="font-semibold">
+                  {isPt ? "Detalhamento dos itens" : "Line Items Breakdown"} (
+                  {showLineItemsQuery.data.line_items.length})
+                </div>
+                <ul className="divide-y divide-border text-xs">
+                  {showLineItemsQuery.data.line_items.map((item) => (
+                    <li key={item.id} className="flex items-center justify-between gap-2 py-2">
+                      <div>
+                        <div className="font-medium">{item.description}</div>
+                        {item.comment && (
+                          <div className="text-[11px] text-muted-foreground">{item.comment}</div>
+                        )}
+                      </div>
+                      <span className="font-mono font-semibold">
+                        {formatCents(item.price, intlLocale)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {showAttachmentsQuery.data && showAttachmentsQuery.data.attachments.length > 0 && (
+              <div id="attachments" className="space-y-2 rounded-md border border-border p-3">
+                <div className="flex items-center gap-1.5 font-semibold">
+                  <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {isPt ? "Anexos" : "Attachments"} ({showAttachmentsQuery.data.attachments.length})
+                  </span>
+                </div>
+                <ul className="divide-y divide-border text-xs">
+                  {showAttachmentsQuery.data.attachments.map((att) => (
+                    <li key={att.id} className="flex items-center justify-between gap-2 py-2">
+                      <a
+                        href={`/api/v1/attachments/${att.id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-medium text-indigo-600 underline hover:opacity-80 dark:text-sky-400"
+                      >
+                        {att.filename}
+                      </a>
+                      <span className="font-mono text-[11px] text-muted-foreground">
+                        {Math.max(1, Math.round(att.byte_size / 1024))} KB
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+              <SafeLink
+                to={`/cash/${detail.transaction.id}/edit`}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                {t.editLabel}
+              </SafeLink>
+              <SafeLink
+                to={`/cash/new?duplicate_from=${detail.transaction.id}`}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {isPt ? "Duplicar" : "Duplicate"}
+              </SafeLink>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                onClick={() =>
+                  deleteMutation.mutate({
+                    id: detail.transaction.id,
+                    confirmHistory: detail.transaction.paid,
+                  })
+                }
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {detail.transaction.paid ? t.confirmHistoryDelete : t.deleteItem}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">Loading...</p>
+        )}
+      </FormScreenShell>
+    );
+  }
+
+  // --- #index view (Group C1 parity) ---
+  const hasActiveFilters =
+    Boolean(search.trim()) ||
+    Boolean(filterAccountId) ||
+    filterCategoryIds.length > 0 ||
+    filterEntityIds.length > 0 ||
+    periodMode !== "default" ||
+    advFilters.paidFilter !== "all" ||
+    Boolean(advFilters.fromCtPrice) ||
+    Boolean(advFilters.toCtPrice) ||
+    Boolean(advFilters.fromPrice) ||
+    Boolean(advFilters.toPrice) ||
+    Boolean(advFilters.fromInstallmentsCount) ||
+    Boolean(advFilters.toInstallmentsCount) ||
+    Boolean(advFilters.fromDate) ||
+    Boolean(advFilters.toDate) ||
+    advFilters.exchangeBoundType !== "all";
+
+  const clearAllFilters = () => {
+    setSearch("");
+    setFilterAccountId("");
+    setFilterCategoryIds([]);
+    setFilterEntityIds([]);
+    setPeriodMode("default");
+    setSelectedMonthYears([]);
+    setAdvFilters(DEFAULT_ADV_FILTERS);
+    setAdvDraft(DEFAULT_ADV_FILTERS);
+    navigate("/cash");
+  };
+
+  const periodGridRightButtons = (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-8"
+        onClick={() => setShowMonthGrid((v) => !v)}
+      >
+        <CalendarDays className="h-3.5 w-3.5" />
+        {showMonthGrid
+          ? isPt
+            ? "Ocultar grade de períodos"
+            : "Hide period grid"
+          : isPt
+            ? "Exibir grade de períodos"
+            : "Show period grid"}
+      </Button>
+      <FiscalImportPeriodMenu isPt={isPt} />
+      <SafeLink
+        to={filterAccountId ? `/cash/new?user_bank_account_id=${filterAccountId}` : "/cash/new"}
+        className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-xs hover:bg-primary/90"
+      >
+        <Plus className="h-3.5 w-3.5" />
+        <span>{t.newTransaction}</span>
+      </SafeLink>
+    </>
+  );
+
+  const monthFmtHeader = new Intl.DateTimeFormat(intlLocale, {
+    month: "long",
+    year: "numeric",
+  });
+
+  const prefDefaultLabel = isPt ? "Padrão" : "Default";
+  const sortOptions: SelectOption[] = [
+    {
+      value: "installment_date",
+      label: isPt ? "Data da Parcela" : "Cash Installment Date",
+      badge: serverDefaultSort === "installment_date" ? prefDefaultLabel : undefined,
+    },
+    {
+      value: "transaction_date",
+      label: isPt ? "Data da Transação" : "Cash Transaction Date",
+      badge: serverDefaultSort === "transaction_date" ? prefDefaultLabel : undefined,
+    },
+    {
+      value: "description",
+      label: t.descriptionLabel,
+      badge: serverDefaultSort === "description" ? prefDefaultLabel : undefined,
+    },
+    {
+      value: "price",
+      label: t.amountLabel,
+      badge: serverDefaultSort === "price" ? prefDefaultLabel : undefined,
+    },
+  ];
+
+  const queryErrorText =
+    indexQuery.error instanceof ApiClientError
+      ? translateErrorKey(locale, indexQuery.error.body.error_key)
+      : indexQuery.isError
+        ? t.errors.generic
+        : null;
+  const activeErrorText = errorText ?? queryErrorText;
+  const bulkPending =
+    bulkTogglePaidMutation.isPending ||
+    bulkTransferBankMutation.isPending ||
+    bulkSubscribeMutation.isPending;
+
+  return (
+    <div className="w-full space-y-6">
+      <FloatingTotalBookmark
+        totalCents={totalFilteredCents}
+        intlLocale={intlLocale}
+        label={isPt ? "Total filtrado" : "Filtered total"}
+      />
+
+      {activeErrorText && (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+        >
+          {activeErrorText}
+        </div>
+      )}
+
+      <div className="space-y-3 rounded-lg border border-border bg-card p-3 shadow-xs">
+        {showMonthGrid ? (
+          <MonthYearSelector
+            year={filterYear}
+            month={null}
+            selectedMonthYears={effectiveActiveMonthYears}
+            years={availableYears}
+            countsByMonth={countsByMonthForYear}
+            rightSlot={periodGridRightButtons}
+            onChangeYear={(y) => setFilterYear(y)}
+            onSelectMonth={() => {}}
+            onToggleMonthYear={(my) => {
+              const base = effectiveActiveMonthYears;
+              const next = base.includes(my) ? base.filter((item) => item !== my) : [...base, my];
+              if (next.length === 0) {
+                setPeriodMode("all");
+                setSelectedMonthYears([]);
+              } else {
+                setPeriodMode("custom");
+                setSelectedMonthYears(next);
+              }
+            }}
+            onSelectOnlyMonthYear={(my) => {
+              setPeriodMode("custom");
+              setSelectedMonthYears([my]);
+            }}
+            onToggleMonthYearRange={(fromMy, toMy) => {
+              const startM = Math.max(1, fromMy % 100);
+              const endM = Math.min(12, toMy % 100);
+              const yr = Math.floor(fromMy / 100);
+              const range = Array.from(
+                { length: endM - startM + 1 },
+                (_, idx) => yr * 100 + startM + idx,
+              );
+              const next = new Set(effectiveActiveMonthYears);
+              for (const item of range) {
+                if (next.has(item)) next.delete(item);
+                else next.add(item);
+              }
+              const arr = Array.from(next);
+              if (arr.length === 0) {
+                setPeriodMode("all");
+                setSelectedMonthYears([]);
+              } else {
+                setPeriodMode("custom");
+                setSelectedMonthYears(arr);
+              }
+            }}
+            onSelectAll={() => {
+              setPeriodMode("all");
+              setSelectedMonthYears([]);
+            }}
+          />
+        ) : (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {periodGridRightButtons}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 p-2.5">
+          <Input
+            id="search_term"
+            aria-label={t.searchPlaceholder}
+            className="min-w-48 flex-1 bg-background sm:max-w-xs"
+            placeholder={
+              isPt
+                ? "Buscar por descrição ou comentário..."
+                : "Search description or comment..."
+            }
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+
+          <MultiSelect
+            ariaLabel={t.subCategories}
+            className="w-full sm:w-52"
+            placeholder={isPt ? "Categorias" : "Categories"}
+            values={filterCategoryIds}
+            onValuesChange={setFilterCategoryIds}
+            options={categoryOptions}
+            selectAllLabel={t.allMonths}
+            searchPlaceholder={t.searchPlaceholder}
+            emptyText={isPt ? "Sem opções" : "No options"}
+            selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
+          />
+
+          <MultiSelect
+            ariaLabel={t.subEntities}
+            className="w-full sm:w-52"
+            placeholder={isPt ? "Entidades" : "Entities"}
+            values={filterEntityIds}
+            onValuesChange={setFilterEntityIds}
+            options={entityOptions}
+            selectAllLabel={t.allMonths}
+            searchPlaceholder={t.searchPlaceholder}
+            emptyText={isPt ? "Sem opções" : "No options"}
+            selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
+          />
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-9"
+            disabled={!hasActiveFilters}
+            onClick={clearAllFilters}
+          >
+            <X className="h-3.5 w-3.5" />
+            {isPt ? "Limpar" : "Clear"}
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-9 w-9 p-0"
+            aria-label={isPt ? "Filtros avançados" : "Advanced filters"}
+            title={isPt ? "Filtros avançados" : "Advanced filters"}
+            onClick={() => {
+              setAdvDraft(advFilters);
+              setAdvModalOpen(true);
+            }}
+          >
+            <Filter className="h-4 w-4" />
+          </Button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled
+              aria-label={isPt ? "Ordenar por" : "Order by"}
+              title={isPt ? "Ordenar por" : "Order by"}
+              className="h-9 w-9 p-0 disabled:opacity-70"
+            >
+              <ArrowUpDown className="h-4 w-4" />
+            </Button>
+            <Select
+              ariaLabel={isPt ? "Ordenar por" : "Order by"}
+              className="w-56"
+              searchable={false}
+              value={sortField}
+              onValueChange={(v) => {
+                setUserOverrodeSort(true);
+                setSortField(v as CashSortField);
+              }}
+              options={sortOptions}
+            />
+            <Select
+              ariaLabel={isPt ? "Direção" : "Direction"}
+              className="w-36"
+              searchable={false}
+              value={sortDirection}
+              onValueChange={(v) => setSortDirection(v as SortDirection)}
+              options={[
+                { value: "asc", label: isPt ? "Crescente" : "Ascending" },
+                { value: "desc", label: isPt ? "Decrescente" : "Descending" },
+              ]}
+            />
+          </div>
+
+          {effectiveActiveMonthYears.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1">
+              {effectiveActiveMonthYears.map((my) => (
+                <Badge key={my} variant="secondary">
+                  {String(my % 100).padStart(2, "0")}/{Math.floor(my / 100)}
+                </Badge>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <BulkActionBar
+        selectedIds={checkedTxIds}
+        selectedSumCents={selectedSumCents}
+        totalRowCount={installmentRows.length}
+        pending={bulkPending}
+        bankAccounts={accounts}
+        subscriptions={subscriptions}
+        onSelectAll={() =>
+          setCheckedTxIds(
+            Array.from(new Set(installmentRows.map((r) => r.cash_transaction_id))),
+          )
+        }
+        onClearSelection={() => setCheckedTxIds([])}
+        onBulkPay={() => bulkTogglePaidMutation.mutate()}
+        onBulkTransferBankAccount={(bankAccountId) =>
+          bulkTransferBankMutation.mutate(bankAccountId)
+        }
+        onBulkAttachSubscription={(id) => bulkSubscribeMutation.mutate(id)}
+        onOpenAllocations={() => setAllocationsOpen(true)}
+      />
+
+      {groupedByPeriod.length === 0 ? (
+        <div className="rounded-lg border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+          {t.noTransactions}
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {groupedByPeriod.map((group) => {
+            const rawLabel = monthFmtHeader.format(new Date(group.year, group.month - 1, 1));
+            const periodLabel = rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
+
+            return (
+              <fieldset
+                key={group.monthYear}
+                className="rounded-lg border border-border bg-card/40 p-3"
+              >
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <MonthYearHeader periodLabel={periodLabel} totalCents={group.totalCents} />
+                </div>
+
+                <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-xs">
+                  <table className="w-full border-collapse text-sm">
+                    <thead>
+                      <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <th className="w-28 px-3 py-2 text-left">{t.dateLabel}</th>
+                        <th className="px-3 py-2 text-center">{t.descriptionLabel}</th>
+                        <th className="px-3 py-2 text-center">{t.subCategories}</th>
+                        <th className="px-3 py-2 text-center">{t.subEntities}</th>
+                        <th className="px-3 py-2 text-right">{t.amountLabel}</th>
+                        <th className="px-3 py-2 text-right">
+                          {isPt ? "Saldo" : "Balance"}
+                        </th>
+                        <th className="w-12 px-3 py-2 text-right" aria-label="Actions" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/70">
+                      {group.rows.map((row) => {
+                        const checked = checkedTxIds.includes(row.cash_transaction_id);
+                        const inlineRowStyle = rowColourStyle(row.categories, rowColorMode);
+                        const isColoured = Boolean(inlineRowStyle);
+                        const failedZeroed = isFailedZeroedReturn(row);
+                        const pulsing = !row.paid && !failedZeroed;
+                        const prettyInstallments = `${String(row.number).padStart(2, "0")}/${String(row.cash_installments_count).padStart(2, "0")}`;
+                        const investmentPeriodLabel =
+                          row.investment_type_id !== null
+                            ? (() => {
+                                const lbl = monthFmtHeader.format(
+                                  new Date(row.year, row.month - 1, 1),
+                                );
+                                return lbl.charAt(0).toUpperCase() + lbl.slice(1);
+                              })()
+                            : null;
+
+                        return (
+                          <tr
+                            key={row.installment_id}
+                            data-tx-row
+                            data-paid={String(row.paid)}
+                            style={inlineRowStyle}
+                            onMouseDown={(e) => {
+                              if (e.shiftKey || shiftPressedRef.current) e.preventDefault();
+                            }}
+                            className={`${
+                              isColoured
+                                ? "transition-all hover:brightness-95"
+                                : "hover:bg-muted/30"
+                            } ${pulsing ? "animate-pulse" : ""}`}
+                          >
+                            <td className="px-3 py-2.5 whitespace-nowrap">
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Select ${row.description} ${row.number}/${row.cash_installments_count}`}
+                                  checked={checked}
+                                  onChange={(e) =>
+                                    toggleCheckedRow(
+                                      row,
+                                      e.target.checked,
+                                      (e.nativeEvent as MouseEvent).shiftKey ?? false,
+                                    )
+                                  }
+                                  className="h-4 w-4 rounded border-border"
+                                />
+                                {investmentPeriodLabel ? (
+                                  <span
+                                    className={`text-xs font-medium ${isColoured ? "" : "text-foreground"}`}
+                                  >
+                                    {investmentPeriodLabel}
+                                  </span>
+                                ) : (
+                                  <div className="leading-tight">
+                                    <div
+                                      className={`text-xs font-medium ${isColoured ? "" : "text-foreground"}`}
+                                    >
+                                      {formatShorterDate(row.installment_date, locale)}
+                                    </div>
+                                    <div
+                                      className={`text-[11px] ${isColoured ? "opacity-80" : "text-muted-foreground"}`}
+                                    >
+                                      {row.installment_time}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+
+                            <td className="px-3 py-2.5">
+                              <div className="flex items-center gap-2">
+                                {row.user_bank_account_id !== null &&
+                                  row.user_bank_account_name && (
+                                    <SafeLink
+                                      to={`/cash?user_bank_account_id=${row.user_bank_account_id}`}
+                                      className="shrink-0 rounded border border-emerald-700/40 bg-emerald-700 px-2 py-0.5 text-xs font-semibold text-white hover:bg-emerald-800"
+                                    >
+                                      {row.user_bank_account_name}
+                                    </SafeLink>
+                                  )}
+                                <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
+                                  {row.line_items.length > 0 && (
+                                    <CompositeBadgeCell
+                                      lineItems={row.line_items}
+                                      installmentsCount={row.cash_installments_count}
+                                    />
+                                  )}
+                                  <SafeLink
+                                    to={cashRowDescriptionHref(row)}
+                                    title={row.comment ?? undefined}
+                                    className="truncate font-medium underline underline-offset-3 hover:opacity-80"
+                                  >
+                                    {row.description}
+                                  </SafeLink>
+                                  {row.attachments_count > 0 && (
+                                    <SafeLink
+                                      to={`/cash/${row.cash_transaction_id}#attachments`}
+                                      title={
+                                        isPt
+                                          ? `Anexos (${row.attachments_count})`
+                                          : `Attachments (${row.attachments_count})`
+                                      }
+                                      aria-label={
+                                        isPt
+                                          ? `Anexos (${row.attachments_count})`
+                                          : `Attachments (${row.attachments_count})`
+                                      }
+                                      className="inline-flex shrink-0 items-center opacity-75 transition-opacity hover:opacity-100"
+                                    >
+                                      <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </SafeLink>
+                                  )}
+                                </div>
+                                <span
+                                  className={`ml-auto inline-flex shrink-0 items-center rounded-sm border px-2 py-1 font-mono text-xs font-semibold leading-none ${
+                                    isColoured
+                                      ? "border-black/30 bg-white text-black"
+                                      : "border-border bg-background text-foreground"
+                                  } ${row.cash_installments_count === 1 ? "opacity-40" : ""}`}
+                                >
+                                  {prettyInstallments}
+                                </span>
+                              </div>
+                            </td>
+
+                            <td className="px-3 py-2.5 text-center">
+                              <CategoryPopoverCell categories={row.categories} />
+                            </td>
+
+                            <td className="px-3 py-2.5 text-center">
+                              <EntityPopoverCell
+                                entities={row.entities}
+                                newTxBasePath="/cash/new"
+                              />
+                            </td>
+
+                            <td
+                              className={`px-3 py-2.5 text-right font-mono font-bold whitespace-nowrap ${
+                                failedZeroed ? "line-through decoration-2 opacity-70" : ""
+                              }`}
+                              title={
+                                row.cash_installments_count > 1
+                                  ? formatCents(row.transaction_price, intlLocale)
+                                  : undefined
+                              }
+                            >
+                              {formatCents(row.price, intlLocale)}
+                            </td>
+
+                            <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                              <span
+                                className={`inline-flex items-center rounded-sm border px-2 py-1 font-mono text-xs font-semibold leading-none ${
+                                  row.balance < 0
+                                    ? isColoured
+                                      ? "border-red-900/50 bg-red-100 text-red-900"
+                                      : "border-red-400/60 bg-red-500/10 text-red-700 dark:text-red-300"
+                                    : isColoured
+                                      ? "border-black/30 bg-white/90 text-black"
+                                      : "border-border bg-background text-foreground"
+                                }`}
+                              >
+                                {formatCents(row.balance, intlLocale)}
+                              </span>
+                            </td>
+
+                            <td className="px-3 py-2.5 text-right">
+                              <CashInstallmentRowActionsMenu
+                                txId={row.cash_transaction_id}
+                                description={row.description}
+                                paid={row.paid}
+                                canBeDestroyed={row.can_be_destroyed}
+                                isPt={isPt}
+                                onTogglePaid={() =>
+                                  togglePaidMutation.mutate({
+                                    txId: row.cash_transaction_id,
+                                    instId: row.installment_id,
+                                  })
+                                }
+                                onDelete={() => setDeleteTarget(row)}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </fieldset>
+            );
+          })}
+        </div>
+      )}
+
+      <MobileFloatingNav
+        onCreate={() =>
+          navigate(
+            filterAccountId ? `/cash/new?user_bank_account_id=${filterAccountId}` : "/cash/new",
+          )
+        }
+      />
+
+      <CashAdvancedFilterModal
+        open={advModalOpen}
+        isPt={isPt}
+        draft={advDraft}
+        onDraftChange={setAdvDraft}
+        onApply={() => {
+          setAdvFilters(advDraft);
+          setAdvModalOpen(false);
+        }}
+        onClear={() => {
+          setAdvDraft(DEFAULT_ADV_FILTERS);
+          setAdvFilters(DEFAULT_ADV_FILTERS);
+          setAdvModalOpen(false);
+        }}
+        onClose={() => setAdvModalOpen(false)}
+      />
 
       <AllocationMutationModal
         open={allocationsOpen}
         ownerType="CashTransaction"
-        ownerIds={checkedIds}
-        selectedRowCount={checkedIds.length}
+        ownerIds={checkedTxIds}
+        selectedRowCount={checkedTxIds.length}
         categories={categories}
         entities={entities}
         onClose={() => setAllocationsOpen(false)}
         onApplied={async () => {
-          setCheckedIds([]);
-          await queryClient.invalidateQueries({ queryKey: ["cash_transactions"] });
+          setCheckedTxIds([]);
+          await invalidateCashQueries();
         }}
+      />
+
+      <ConfirmDeleteDialog
+        open={deleteTarget !== null}
+        targetName={deleteTarget?.description ?? null}
+        pending={deleteMutation.isPending}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() =>
+          deleteTarget &&
+          deleteMutation.mutate({
+            id: deleteTarget.cash_transaction_id,
+            confirmHistory: deleteTarget.transaction_paid,
+          })
+        }
       />
     </div>
   );

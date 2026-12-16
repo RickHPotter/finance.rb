@@ -12,6 +12,7 @@ export interface SelectOption {
   swatchColour?: string;
   swatchTextColour?: string;
   indent?: boolean;
+  badge?: string;
 }
 
 function OptionVisualAdornment({ opt }: { opt: SelectOption }) {
@@ -287,6 +288,11 @@ export function Select({
                       />
                       <OptionVisualAdornment opt={opt} />
                       <span className="truncate">{opt.label}</span>
+                      {opt.badge && (
+                        <span className="ml-auto shrink-0 rounded border border-sky-500/40 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-300">
+                          {opt.badge}
+                        </span>
+                      )}
                     </button>
                   );
                 })

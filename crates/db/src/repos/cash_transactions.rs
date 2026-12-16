@@ -1,3 +1,5 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
 use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use finance_domain::{
     APP_TIMEZONE, Cents, InstallmentSnapshot, add_months_clamped, can_destroy_with_history,
@@ -6,6 +8,10 @@ use finance_domain::{
 use sqlx::{FromRow, PgPool};
 
 use crate::pool::DbError;
+use crate::repos::card_transactions::{
+    MonthYearCount, TxCategoryChip, TxEntityChip, TxLineItemChip, fetch_allocations_for_tx_ids,
+    fetch_line_items_and_attachments_for_tx_ids,
+};
 use crate::types::cents_to_pg;
 
 #[derive(Debug, Clone, FromRow)]
@@ -74,7 +80,74 @@ pub struct UpdateCashTransactionInput {
     pub date: Option<NaiveDate>,
     pub price: Option<Cents>,
     pub user_bank_account_id: Option<Option<i64>>,
+    pub category_ids: Option<Vec<i64>>,
+    pub entity_ids: Option<Vec<i64>>,
     pub historical_correction_confirmation: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CashInstallmentIndexFilter {
+    pub year: Option<i32>,
+    pub month: Option<i32>,
+    pub month_years: Vec<i32>,
+    pub all_month_years: bool,
+    pub paid_state: Option<String>,
+    pub search: Option<String>,
+    pub user_bank_account_id: Option<i64>,
+    pub category_ids: Vec<i64>,
+    pub entity_ids: Vec<i64>,
+    pub from_ct_price: Option<Cents>,
+    pub to_ct_price: Option<Cents>,
+    pub from_price: Option<Cents>,
+    pub to_price: Option<Cents>,
+    pub from_installments_count: Option<i32>,
+    pub to_installments_count: Option<i32>,
+    pub from_date: Option<NaiveDate>,
+    pub to_date: Option<NaiveDate>,
+    pub exchange_bound_type: Option<String>,
+    pub sort: Option<String>,
+    pub direction: Option<String>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct CashInstallmentIndexRow {
+    pub installment_id: i64,
+    pub cash_transaction_id: i64,
+    pub user_bank_account_id: Option<i64>,
+    pub user_bank_account_name: Option<String>,
+    pub user_card_id: Option<i64>,
+    pub cash_transaction_type: Option<String>,
+    pub description: String,
+    pub comment: Option<String>,
+    pub installment_date: NaiveDateTime,
+    pub transaction_date: NaiveDateTime,
+    pub month: i32,
+    pub year: i32,
+    pub number: i32,
+    pub cash_installments_count: i32,
+    pub price: i32,
+    pub transaction_price: i32,
+    pub balance: i32,
+    pub paid: bool,
+    pub transaction_paid: bool,
+    pub order_id: Option<i32>,
+    pub investment_type_id: Option<i64>,
+    pub can_be_destroyed: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct CashInstallmentIndexResult {
+    pub rows: Vec<CashInstallmentIndexRow>,
+    pub categories_by_tx: HashMap<i64, Vec<TxCategoryChip>>,
+    pub entities_by_tx: HashMap<i64, Vec<TxEntityChip>>,
+    pub line_items_by_tx: HashMap<i64, Vec<TxLineItemChip>>,
+    pub attachments_count_by_tx: HashMap<i64, usize>,
+    pub month_year_counts: Vec<MonthYearCount>,
+    pub available_years: Vec<i32>,
+    pub default_month_year: Option<i32>,
+    pub active_month_years: Vec<i32>,
+    pub default_sort_order: String,
+    pub total_filtered_cents: Cents,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -398,6 +471,7 @@ async fn insert_cash_installments_tx(
     Ok(())
 }
 
+
 pub async fn update_cash_transaction(
     pool: &PgPool,
     user_id: i64,
@@ -487,6 +561,14 @@ pub async fn update_cash_transaction(
     .execute(&mut *tx)
     .await?;
 
+    replace_cash_allocations_tx(
+        &mut tx,
+        existing.id,
+        input.category_ids.as_deref(),
+        input.entity_ids.as_deref(),
+    )
+    .await?;
+
     recalculate_context_balances_tx(&mut tx, context_id).await?;
     tx.commit().await?;
 
@@ -545,7 +627,79 @@ async fn validate_cash_update(
         }
     }
 
+    if let Some(ref cats) = input.category_ids {
+        for &cat_id in cats {
+            let owned: Option<i64> =
+                sqlx::query_scalar("SELECT id FROM categories WHERE id = $1 AND user_id = $2 LIMIT 1")
+                    .bind(cat_id)
+                    .bind(user_id)
+                    .fetch_optional(pool)
+                    .await?;
+            if owned.is_none() {
+                return Ok(Err(CashTxError::CategoryNotOwned));
+            }
+        }
+    }
+    if let Some(ref ents) = input.entity_ids {
+        for &ent_id in ents {
+            let owned: Option<i64> =
+                sqlx::query_scalar("SELECT id FROM entities WHERE id = $1 AND user_id = $2 LIMIT 1")
+                    .bind(ent_id)
+                    .bind(user_id)
+                    .fetch_optional(pool)
+                    .await?;
+            if owned.is_none() {
+                return Ok(Err(CashTxError::EntityNotOwned));
+            }
+        }
+    }
+
     Ok(Ok((next_description, propagated)))
+}
+
+async fn replace_cash_allocations_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    cash_transaction_id: i64,
+    category_ids: Option<&[i64]>,
+    entity_ids: Option<&[i64]>,
+) -> Result<(), DbError> {
+    if let Some(next_cats) = category_ids {
+        sqlx::query(
+            "DELETE FROM category_transactions WHERE transactable_type = 'CashTransaction' AND transactable_id = $1",
+        )
+        .bind(cash_transaction_id)
+        .execute(&mut **tx)
+        .await?;
+        for &cid in next_cats {
+            sqlx::query(
+                "INSERT INTO category_transactions (category_id, transactable_type, transactable_id, created_at, updated_at) \
+                 VALUES ($1, 'CashTransaction', $2, NOW(), NOW()) ON CONFLICT DO NOTHING",
+            )
+            .bind(cid)
+            .bind(cash_transaction_id)
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
+    if let Some(next_ents) = entity_ids {
+        sqlx::query(
+            "DELETE FROM entity_transactions WHERE transactable_type = 'CashTransaction' AND transactable_id = $1",
+        )
+        .bind(cash_transaction_id)
+        .execute(&mut **tx)
+        .await?;
+        for &eid in next_ents {
+            sqlx::query(
+                "INSERT INTO entity_transactions (entity_id, transactable_type, transactable_id, is_payer, status, price, price_to_be_returned, exchanges_count, loan_return_percentage, created_at, updated_at) \
+                 VALUES ($1, 'CashTransaction', $2, false, 'pending', 0, 0, 0, 100.0, NOW(), NOW()) ON CONFLICT DO NOTHING",
+            )
+            .bind(eid)
+            .bind(cash_transaction_id)
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
+    Ok(())
 }
 
 async fn resplit_cash_installments_tx(
@@ -586,6 +740,7 @@ async fn resplit_cash_installments_tx(
     Ok(())
 }
 
+
 async fn apply_propagated_dates_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     propagated: Vec<(i64, NaiveDate)>,
@@ -606,6 +761,7 @@ async fn apply_propagated_dates_tx(
     }
     Ok(())
 }
+
 
 pub async fn toggle_cash_installment_paid(
     pool: &PgPool,
@@ -804,6 +960,289 @@ pub async fn recalculate_context_balances_tx(
     }
 
     Ok(())
+}
+
+fn cash_installment_order_clause(sort: Option<&str>, direction: Option<&str>) -> &'static str {
+    let desc = matches!(direction, Some(d) if d.eq_ignore_ascii_case("desc"));
+    match (sort.unwrap_or("cash_installment_date"), desc) {
+        ("cash_transaction_date" | "transaction_date", true) => "ORDER BY ct.date DESC, i.id DESC",
+        ("cash_transaction_date" | "transaction_date", false) => "ORDER BY ct.date ASC, i.id ASC",
+        ("description", true) => "ORDER BY LOWER(ct.description) DESC, i.date DESC, i.id DESC",
+        ("description", false) => "ORDER BY LOWER(ct.description) ASC, i.date ASC, i.id ASC",
+        ("price", true) => "ORDER BY i.price DESC, i.date DESC, i.id DESC",
+        ("price", false) => "ORDER BY i.price ASC, i.date ASC, i.id ASC",
+        (_, true) => "ORDER BY i.date DESC, i.order_id DESC NULLS LAST, i.id DESC",
+        (_, false) => "ORDER BY i.date ASC, i.order_id ASC NULLS LAST, i.id ASC",
+    }
+}
+
+fn compute_cash_default_month_year(
+    all_matching: &[CashInstallmentIndexRow],
+    today: NaiveDate,
+) -> Option<i32> {
+    if all_matching.is_empty() {
+        return None;
+    }
+    let today_my = today.year() * 100 + i32::try_from(today.month()).unwrap_or(1);
+    if all_matching.iter().any(|r| r.year * 100 + r.month == today_my) {
+        return Some(today_my);
+    }
+    let upcoming = all_matching
+        .iter()
+        .map(|r| r.year * 100 + r.month)
+        .filter(|my| *my >= today_my)
+        .min();
+    if upcoming.is_some() {
+        return upcoming;
+    }
+    all_matching.iter().map(|r| r.year * 100 + r.month).max()
+}
+
+fn build_cash_period_summary(
+    all_matching: &[CashInstallmentIndexRow],
+    filter: &CashInstallmentIndexFilter,
+    today: NaiveDate,
+) -> (Vec<MonthYearCount>, Vec<i32>, Option<i32>, Vec<i32>) {
+    let mut counts_map: BTreeMap<i32, MonthYearCount> = BTreeMap::new();
+    let mut years_set: BTreeSet<i32> = BTreeSet::new();
+    for row in all_matching {
+        let my = row.year * 100 + row.month;
+        years_set.insert(row.year);
+        let entry = counts_map.entry(my).or_insert(MonthYearCount {
+            year: row.year,
+            month: row.month,
+            month_year: my,
+            count: 0,
+            total_cents: Cents::ZERO,
+        });
+        entry.count += 1;
+        entry.total_cents = Cents::new(entry.total_cents.as_i64() + i64::from(row.price));
+    }
+
+    let default_month_year = compute_cash_default_month_year(all_matching, today);
+    let mut active_month_years = if filter.all_month_years {
+        Vec::new()
+    } else if !filter.month_years.is_empty() {
+        filter.month_years.clone()
+    } else if filter.year.is_some() || filter.month.is_some() {
+        Vec::new()
+    } else {
+        default_month_year.into_iter().collect()
+    };
+    active_month_years.sort_unstable();
+    active_month_years.dedup();
+
+    (
+        counts_map.into_values().collect(),
+        years_set.into_iter().collect(),
+        default_month_year,
+        active_month_years,
+    )
+}
+
+fn cash_installment_index_sql(order_clause: &str) -> String {
+    format!(
+        "SELECT i.id AS installment_id, ct.id AS cash_transaction_id, ct.user_bank_account_id, \
+                uba.user_bank_account_name, ct.user_card_id, ct.cash_transaction_type, \
+                ct.description, ct.comment, i.date AS installment_date, ct.date AS transaction_date, \
+                i.month, i.year, i.number, ct.cash_installments_count, \
+                i.price, ct.price AS transaction_price, COALESCE(i.balance, 0) AS balance, \
+                COALESCE(i.paid, false) AS paid, COALESCE(ct.paid, false) AS transaction_paid, \
+                i.order_id, ct.investment_type_id, \
+                (ct.cash_transaction_type IS NULL AND ct.reference_transactable_id IS NULL AND ct.investment_type_id IS NULL) AS can_be_destroyed \
+         FROM installments i \
+         INNER JOIN cash_transactions ct ON ct.id = i.cash_transaction_id \
+         LEFT JOIN user_bank_accounts uba ON uba.id = ct.user_bank_account_id \
+         WHERE i.installment_type = 'CashInstallment' \
+           AND ct.user_id = $1 AND ct.context_id = $2 \
+           AND ($3::bigint IS NULL OR ct.user_bank_account_id = $3) \
+           AND ($4::text IS NULL OR ( \
+             ($4 = 'paid' AND COALESCE(i.paid, false) = true) \
+             OR ($4 IN ('unpaid', 'pending') AND COALESCE(i.paid, false) = false) \
+             OR ($4 = 'overdue' AND COALESCE(i.paid, false) = false AND i.date::date < $17) \
+           )) \
+           AND ($5::text IS NULL OR ct.description ILIKE $5 OR COALESCE(ct.comment, '') ILIKE $5) \
+           AND ($6::bigint[] IS NULL OR EXISTS ( \
+             SELECT 1 FROM category_transactions ctx \
+             LEFT JOIN categories cat ON cat.id = ctx.category_id \
+             LEFT JOIN line_items li_cat ON ctx.transactable_type = 'LineItem' AND ctx.transactable_id = li_cat.id \
+             WHERE ((ctx.transactable_type = 'CashTransaction' AND ctx.transactable_id = ct.id) \
+                    OR (li_cat.transactable_type = 'CashTransaction' AND li_cat.transactable_id = ct.id)) \
+               AND (ctx.category_id = ANY($6) OR cat.parent_category_id = ANY($6)) \
+           )) \
+           AND ($7::bigint[] IS NULL OR EXISTS ( \
+             SELECT 1 FROM entity_transactions etx \
+             LEFT JOIN line_items li_ent ON etx.transactable_type = 'LineItem' AND etx.transactable_id = li_ent.id \
+             WHERE ((etx.transactable_type = 'CashTransaction' AND etx.transactable_id = ct.id) \
+                    OR (li_ent.transactable_type = 'CashTransaction' AND li_ent.transactable_id = ct.id)) \
+               AND etx.entity_id = ANY($7) \
+           )) \
+           AND ($8::integer IS NULL OR ct.price >= $8) \
+           AND ($9::integer IS NULL OR ct.price <= $9) \
+           AND ($10::integer IS NULL OR i.price >= $10) \
+           AND ($11::integer IS NULL OR i.price <= $11) \
+           AND ($12::integer IS NULL OR ct.cash_installments_count >= $12) \
+           AND ($13::integer IS NULL OR ct.cash_installments_count <= $13) \
+           AND ($14::date IS NULL OR i.date::date >= $14) \
+           AND ($15::date IS NULL OR i.date::date <= $15) \
+           AND ($16::text IS NULL OR ( \
+             ($16 = 'bound' AND EXISTS ( \
+               SELECT 1 FROM entity_transactions etb \
+               LEFT JOIN line_items li_b ON etb.transactable_type = 'LineItem' AND etb.transactable_id = li_b.id \
+               WHERE ((etb.transactable_type = 'CashTransaction' AND etb.transactable_id = ct.id) \
+                      OR (li_b.transactable_type = 'CashTransaction' AND li_b.transactable_id = ct.id)) \
+                 AND etb.exchanges_count > 0 \
+             )) \
+             OR ($16 = 'unbound' AND NOT EXISTS ( \
+               SELECT 1 FROM entity_transactions etb \
+               LEFT JOIN line_items li_b ON etb.transactable_type = 'LineItem' AND etb.transactable_id = li_b.id \
+               WHERE ((etb.transactable_type = 'CashTransaction' AND etb.transactable_id = ct.id) \
+                      OR (li_b.transactable_type = 'CashTransaction' AND li_b.transactable_id = ct.id)) \
+                 AND etb.exchanges_count > 0 \
+             )) \
+           )) \
+         {order_clause}"
+    )
+}
+
+async fn query_matching_cash_installments(
+    pool: &PgPool,
+    user_id: i64,
+    context_id: i64,
+    filter: &CashInstallmentIndexFilter,
+    sort_order: &str,
+    today: NaiveDate,
+) -> Result<Vec<CashInstallmentIndexRow>, DbError> {
+    let search_pattern = filter
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("%{s}%"));
+    let cat_filter: Option<&[i64]> = (!filter.category_ids.is_empty()).then_some(&filter.category_ids);
+    let ent_filter: Option<&[i64]> = (!filter.entity_ids.is_empty()).then_some(&filter.entity_ids);
+    let from_ct_price = filter.from_ct_price.and_then(|c| cents_to_pg(c).ok());
+    let to_ct_price = filter.to_ct_price.and_then(|c| cents_to_pg(c).ok());
+    let from_price = filter.from_price.and_then(|c| cents_to_pg(c).ok());
+    let to_price = filter.to_price.and_then(|c| cents_to_pg(c).ok());
+    let paid_state = filter
+        .paid_state
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("all"))
+        .map(str::to_ascii_lowercase);
+    let exchange_bound = filter
+        .exchange_bound_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("all"))
+        .map(str::to_ascii_lowercase);
+    let order_clause = cash_installment_order_clause(Some(sort_order), filter.direction.as_deref());
+    let sql = cash_installment_index_sql(order_clause);
+
+    sqlx::query_as::<_, CashInstallmentIndexRow>(&sql)
+        .bind(user_id)
+        .bind(context_id)
+        .bind(filter.user_bank_account_id)
+        .bind(paid_state)
+        .bind(search_pattern)
+        .bind(cat_filter)
+        .bind(ent_filter)
+        .bind(from_ct_price)
+        .bind(to_ct_price)
+        .bind(from_price)
+        .bind(to_price)
+        .bind(filter.from_installments_count)
+        .bind(filter.to_installments_count)
+        .bind(filter.from_date)
+        .bind(filter.to_date)
+        .bind(exchange_bound)
+        .bind(today)
+        .fetch_all(pool)
+        .await
+        .map_err(DbError::from)
+}
+
+/// Query Cash installments grouped for `C1` (`cash_transactions#index`) with period counts, profile sort preference, and composite extras.
+pub async fn list_cash_installment_index(
+    pool: &PgPool,
+    user_id: i64,
+    context_id: i64,
+    filter: &CashInstallmentIndexFilter,
+) -> Result<CashInstallmentIndexResult, DbError> {
+    let pref_sort: Option<String> = sqlx::query_scalar(
+        "SELECT default_cash_transaction_date_order FROM user_preferences WHERE user_id = $1 LIMIT 1",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?;
+    let default_sort_order = pref_sort.unwrap_or_else(|| "cash_installment_date".to_owned());
+    let effective_sort = filter
+        .sort
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&default_sort_order);
+
+    let today = chrono::Utc::now().with_timezone(&APP_TIMEZONE).date_naive();
+    let all_matching =
+        query_matching_cash_installments(pool, user_id, context_id, filter, effective_sort, today)
+            .await?;
+
+    let (month_year_counts, available_years, default_month_year, active_month_years) =
+        build_cash_period_summary(&all_matching, filter, today);
+    let month_year_set: BTreeSet<i32> = active_month_years.iter().copied().collect();
+
+    let visible_rows: Vec<CashInstallmentIndexRow> = all_matching
+        .into_iter()
+        .filter(|row| {
+            let my = row.year * 100 + row.month;
+            if filter.all_month_years {
+                return true;
+            }
+            if !month_year_set.is_empty() {
+                return month_year_set.contains(&my);
+            }
+            if let Some(m) = filter.month {
+                if row.month != m {
+                    return false;
+                }
+                if let Some(y) = filter.year {
+                    return row.year == y;
+                }
+            } else if let Some(y) = filter.year {
+                return row.year == y;
+            }
+            true
+        })
+        .collect();
+
+    let total_filtered_cents = Cents::new(visible_rows.iter().map(|r| i64::from(r.price)).sum());
+    let tx_ids: Vec<i64> = visible_rows
+        .iter()
+        .map(|r| r.cash_transaction_id)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+
+    let (categories_by_tx, entities_by_tx) =
+        fetch_allocations_for_tx_ids(pool, "CashTransaction", &tx_ids).await?;
+    let (line_items_by_tx, attachments_count_by_tx) =
+        fetch_line_items_and_attachments_for_tx_ids(pool, "CashTransaction", &tx_ids).await?;
+
+    Ok(CashInstallmentIndexResult {
+        rows: visible_rows,
+        categories_by_tx,
+        entities_by_tx,
+        line_items_by_tx,
+        attachments_count_by_tx,
+        month_year_counts,
+        available_years,
+        default_month_year,
+        active_month_years,
+        default_sort_order,
+        total_filtered_cents,
+    })
 }
 
 #[cfg(test)]

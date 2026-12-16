@@ -3,9 +3,10 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use chrono::NaiveDate;
 use finance_db::{
-    CashInstallmentRecord, CashTransactionFilter, CashTransactionRecord, CashTxError,
-    CreateCashTransactionInput, UpdateCashTransactionInput, create_cash_transaction,
-    delete_cash_transaction, find_cash_transaction_with_installments, list_cash_transactions,
+    CashInstallmentIndexFilter, CashInstallmentRecord, CashTransactionFilter,
+    CashTransactionRecord, CashTxError, CreateCashTransactionInput, UpdateCashTransactionInput,
+    create_cash_transaction, delete_cash_transaction, fetch_allocations_for_tx_ids,
+    find_cash_transaction_with_installments, list_cash_installment_index, list_cash_transactions,
     toggle_cash_installment_paid, update_cash_transaction,
 };
 use finance_domain::{Cents, ErrorCode};
@@ -14,6 +15,9 @@ use ts_rs::TS;
 
 use crate::context::ActiveContext;
 use crate::error::ApiError;
+use crate::routes::card_transactions::{
+    MonthYearCountDto, TxCategoryChipDto, TxEntityChipDto, TxLineItemDto,
+};
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -25,6 +29,32 @@ pub struct ListCashTransactionsQuery {
     pub user_bank_account_id: Option<i64>,
     pub category_id: Option<i64>,
     pub entity_id: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ListCashInstallmentsQuery {
+    pub year: Option<i32>,
+    pub month: Option<i32>,
+    pub month_years: Option<String>,
+    pub all_month_years: Option<bool>,
+    pub paid_state: Option<String>,
+    pub search: Option<String>,
+    pub user_bank_account_id: Option<i64>,
+    pub category_ids: Option<String>,
+    pub category_id: Option<i64>,
+    pub entity_ids: Option<String>,
+    pub entity_id: Option<i64>,
+    pub from_ct_price: Option<Cents>,
+    pub to_ct_price: Option<Cents>,
+    pub from_price: Option<Cents>,
+    pub to_price: Option<Cents>,
+    pub from_installments_count: Option<i32>,
+    pub to_installments_count: Option<i32>,
+    pub from_date: Option<String>,
+    pub to_date: Option<String>,
+    pub exchange_bound_type: Option<String>,
+    pub sort: Option<String>,
+    pub direction: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -66,6 +96,10 @@ pub struct UpdateCashTransactionRequest {
     pub price: Option<Cents>,
     #[ts(type = "number | null", optional)]
     pub user_bank_account_id: Option<Option<i64>>,
+    #[ts(type = "number[]", optional)]
+    pub category_ids: Option<Vec<i64>>,
+    #[ts(type = "number[]", optional)]
+    pub entity_ids: Option<Vec<i64>>,
     #[ts(optional)]
     pub historical_correction_confirmation: Option<bool>,
 }
@@ -111,9 +145,67 @@ pub struct CashTransactionDto {
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
+pub struct CashInstallmentIndexRowDto {
+    #[ts(type = "number")]
+    pub installment_id: i64,
+    #[ts(type = "number")]
+    pub cash_transaction_id: i64,
+    #[ts(type = "number | null")]
+    pub user_bank_account_id: Option<i64>,
+    pub user_bank_account_name: Option<String>,
+    #[ts(type = "number | null")]
+    pub user_card_id: Option<i64>,
+    pub cash_transaction_type: Option<String>,
+    pub description: String,
+    pub comment: Option<String>,
+    pub installment_date: String,
+    pub installment_time: String,
+    pub transaction_date: String,
+    pub month: i32,
+    pub year: i32,
+    pub number: i32,
+    pub cash_installments_count: i32,
+    pub price: Cents,
+    pub transaction_price: Cents,
+    pub balance: Cents,
+    pub paid: bool,
+    pub transaction_paid: bool,
+    pub order_id: Option<i32>,
+    #[ts(type = "number | null")]
+    pub investment_type_id: Option<i64>,
+    pub can_be_destroyed: bool,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct CashInstallmentIndexItemDto {
+    #[serde(flatten)]
+    pub row: CashInstallmentIndexRowDto,
+    pub categories: Vec<TxCategoryChipDto>,
+    pub entities: Vec<TxEntityChipDto>,
+    pub line_items: Vec<TxLineItemDto>,
+    pub attachments_count: usize,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct CashInstallmentIndexResponse {
+    pub rows: Vec<CashInstallmentIndexItemDto>,
+    pub month_year_counts: Vec<MonthYearCountDto>,
+    pub available_years: Vec<i32>,
+    pub default_month_year: Option<i32>,
+    pub active_month_years: Vec<i32>,
+    pub default_sort_order: String,
+    pub total_filtered_cents: Cents,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
 pub struct CashTransactionDetailResponse {
     pub transaction: CashTransactionDto,
     pub installments: Vec<CashInstallmentDto>,
+    pub categories: Vec<TxCategoryChipDto>,
+    pub entities: Vec<TxEntityChipDto>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -194,6 +286,27 @@ fn map_cash_tx_error(err: CashTxError) -> ApiError {
     }
 }
 
+fn parse_i64_csv(raw: Option<&str>, single: Option<i64>) -> Vec<i64> {
+    let mut values: Vec<i64> = raw
+        .into_iter()
+        .flat_map(|s| s.split(','))
+        .filter_map(|p| p.trim().parse::<i64>().ok())
+        .collect();
+    if let Some(id) = single
+        && !values.contains(&id)
+    {
+        values.push(id);
+    }
+    values
+}
+
+fn parse_i32_csv(raw: Option<&str>) -> Vec<i32> {
+    raw.into_iter()
+        .flat_map(|s| s.split(','))
+        .filter_map(|p| p.trim().parse::<i32>().ok())
+        .collect()
+}
+
 pub async fn index(
     State(state): State<AppState>,
     active: ActiveContext,
@@ -215,6 +328,139 @@ pub async fn index(
     }))
 }
 
+pub async fn installments_index(
+    State(state): State<AppState>,
+    active: ActiveContext,
+    Query(query): Query<ListCashInstallmentsQuery>,
+) -> Result<Json<CashInstallmentIndexResponse>, ApiError> {
+    let from_date = match query.from_date.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => Some(parse_date(raw)?),
+        None => None,
+    };
+    let to_date = match query.to_date.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => Some(parse_date(raw)?),
+        None => None,
+    };
+
+    let filter = CashInstallmentIndexFilter {
+        year: query.year,
+        month: query.month,
+        month_years: parse_i32_csv(query.month_years.as_deref()),
+        all_month_years: query.all_month_years.unwrap_or(false),
+        paid_state: query.paid_state,
+        search: query.search,
+        user_bank_account_id: query.user_bank_account_id,
+        category_ids: parse_i64_csv(query.category_ids.as_deref(), query.category_id),
+        entity_ids: parse_i64_csv(query.entity_ids.as_deref(), query.entity_id),
+        from_ct_price: query.from_ct_price,
+        to_ct_price: query.to_ct_price,
+        from_price: query.from_price,
+        to_price: query.to_price,
+        from_installments_count: query.from_installments_count,
+        to_installments_count: query.to_installments_count,
+        from_date,
+        to_date,
+        exchange_bound_type: query.exchange_bound_type,
+        sort: query.sort,
+        direction: query.direction,
+    };
+
+    let result =
+        list_cash_installment_index(&state.db, active.user_id, active.id(), &filter).await?;
+    Ok(Json(build_cash_installment_index_response(result)))
+}
+
+fn build_cash_installment_index_response(
+    result: finance_db::CashInstallmentIndexResult,
+) -> CashInstallmentIndexResponse {
+    let rows = result
+        .rows
+        .iter()
+        .map(|r| CashInstallmentIndexItemDto {
+            row: CashInstallmentIndexRowDto {
+                installment_id: r.installment_id,
+                cash_transaction_id: r.cash_transaction_id,
+                user_bank_account_id: r.user_bank_account_id,
+                user_bank_account_name: r.user_bank_account_name.clone(),
+                user_card_id: r.user_card_id,
+                cash_transaction_type: r.cash_transaction_type.clone(),
+                description: r.description.clone(),
+                comment: r.comment.clone(),
+                installment_date: r.installment_date.date().to_string(),
+                installment_time: r.installment_date.format("%H:%M").to_string(),
+                transaction_date: r.transaction_date.date().to_string(),
+                month: r.month,
+                year: r.year,
+                number: r.number,
+                cash_installments_count: r.cash_installments_count,
+                price: Cents::from(r.price),
+                transaction_price: Cents::from(r.transaction_price),
+                balance: Cents::from(r.balance),
+                paid: r.paid,
+                transaction_paid: r.transaction_paid,
+                order_id: r.order_id,
+                investment_type_id: r.investment_type_id,
+                can_be_destroyed: r.can_be_destroyed,
+            },
+            categories: result
+                .categories_by_tx
+                .get(&r.cash_transaction_id)
+                .map_or_else(Vec::new, |v| v.iter().map(TxCategoryChipDto::from).collect()),
+            entities: result
+                .entities_by_tx
+                .get(&r.cash_transaction_id)
+                .map_or_else(Vec::new, |v| v.iter().map(TxEntityChipDto::from).collect()),
+            line_items: result
+                .line_items_by_tx
+                .get(&r.cash_transaction_id)
+                .map_or_else(Vec::new, |v| v.iter().map(TxLineItemDto::from).collect()),
+            attachments_count: result
+                .attachments_count_by_tx
+                .get(&r.cash_transaction_id)
+                .copied()
+                .unwrap_or(0),
+        })
+        .collect();
+
+    CashInstallmentIndexResponse {
+        rows,
+        month_year_counts: result
+            .month_year_counts
+            .iter()
+            .map(|c| MonthYearCountDto {
+                year: c.year,
+                month: c.month,
+                month_year: c.month_year,
+                count: c.count,
+                total_cents: c.total_cents,
+            })
+            .collect(),
+        available_years: result.available_years,
+        default_month_year: result.default_month_year,
+        active_month_years: result.active_month_years,
+        default_sort_order: result.default_sort_order,
+        total_filtered_cents: result.total_filtered_cents,
+    }
+}
+
+async fn detail_response(
+    state: &AppState,
+    parent: CashTransactionRecord,
+    installments: Vec<CashInstallmentRecord>,
+) -> Result<CashTransactionDetailResponse, ApiError> {
+    let (cats, ents) = fetch_allocations_for_tx_ids(&state.db, "CashTransaction", &[parent.id]).await?;
+    Ok(CashTransactionDetailResponse {
+        categories: cats
+            .get(&parent.id)
+            .map_or_else(Vec::new, |v| v.iter().map(TxCategoryChipDto::from).collect()),
+        entities: ents
+            .get(&parent.id)
+            .map_or_else(Vec::new, |v| v.iter().map(TxEntityChipDto::from).collect()),
+        transaction: CashTransactionDto::from(&parent),
+        installments: installments.iter().map(CashInstallmentDto::from).collect(),
+    })
+}
+
 pub async fn show(
     State(state): State<AppState>,
     active: ActiveContext,
@@ -225,10 +471,7 @@ pub async fn show(
             .await?
             .ok_or_else(|| ApiError::not_found("cash_transaction"))?;
 
-    Ok(Json(CashTransactionDetailResponse {
-        transaction: CashTransactionDto::from(&parent),
-        installments: installments.iter().map(CashInstallmentDto::from).collect(),
-    }))
+    Ok(Json(detail_response(&state, parent, installments).await?))
 }
 
 pub async fn create(
@@ -260,10 +503,7 @@ pub async fn create(
 
     Ok((
         StatusCode::CREATED,
-        Json(CashTransactionDetailResponse {
-            transaction: CashTransactionDto::from(&parent),
-            installments: installments.iter().map(CashInstallmentDto::from).collect(),
-        }),
+        Json(detail_response(&state, parent, installments).await?),
     ))
 }
 
@@ -291,6 +531,8 @@ pub async fn update(
             date,
             price: payload.price,
             user_bank_account_id: payload.user_bank_account_id,
+            category_ids: payload.category_ids,
+            entity_ids: payload.entity_ids,
             historical_correction_confirmation: payload
                 .historical_correction_confirmation
                 .unwrap_or(false),
@@ -300,10 +542,7 @@ pub async fn update(
     .ok_or_else(|| ApiError::not_found("cash_transaction"))?
     .map_err(map_cash_tx_error)?;
 
-    Ok(Json(CashTransactionDetailResponse {
-        transaction: CashTransactionDto::from(&parent),
-        installments: installments.iter().map(CashInstallmentDto::from).collect(),
-    }))
+    Ok(Json(detail_response(&state, parent, installments).await?))
 }
 
 pub async fn toggle_installment_paid(
@@ -318,10 +557,7 @@ pub async fn toggle_installment_paid(
             .await?
             .ok_or_else(|| ApiError::not_found("cash_installment"))?;
 
-    Ok(Json(CashTransactionDetailResponse {
-        transaction: CashTransactionDto::from(&parent),
-        installments: installments.iter().map(CashInstallmentDto::from).collect(),
-    }))
+    Ok(Json(detail_response(&state, parent, installments).await?))
 }
 
 pub async fn destroy(

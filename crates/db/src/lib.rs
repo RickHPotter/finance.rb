@@ -41,7 +41,7 @@ pub use repos::card_transactions::{
     CardInstallmentRecord, CardTransactionFilter, CardTransactionRecord, CardTxError,
     CreateCardTransactionInput, MonthYearCount, PayCardInAdvanceInput, PayInAdvanceWindow,
     TxCategoryChip, TxEntityChip, TxLineItemChip, UpdateCardTransactionInput, create_card_transaction,
-    delete_card_transaction, fetch_card_allocations_for_tx_ids,
+    delete_card_transaction, fetch_allocations_for_tx_ids, fetch_card_allocations_for_tx_ids,
     find_card_transaction_with_installments, list_card_installment_index, list_card_transactions,
     pay_card_in_advance, toggle_card_installment_paid, update_card_transaction,
 };
@@ -62,10 +62,11 @@ pub use repos::entities::{
     list_entities_detailed, preview_entity_merge, update_entity,
 };
 pub use repos::cash_transactions::{
+    CashInstallmentIndexFilter, CashInstallmentIndexResult, CashInstallmentIndexRow,
     CashInstallmentRecord, CashTransactionFilter, CashTransactionRecord, CashTxError,
     CreateCashTransactionInput, UpdateCashTransactionInput, create_cash_transaction,
-    delete_cash_transaction, find_cash_transaction_with_installments, list_cash_transactions,
-    toggle_cash_installment_paid, update_cash_transaction,
+    delete_cash_transaction, find_cash_transaction_with_installments, list_cash_installment_index,
+    list_cash_transactions, toggle_cash_installment_paid, update_cash_transaction,
 };
 pub use repos::categories::{
     CategoryDetail, CategoryError, CreateCategoryFullInput, UpdateCategoryInput,

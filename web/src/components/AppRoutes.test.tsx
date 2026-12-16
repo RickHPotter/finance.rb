@@ -73,6 +73,22 @@ function mockRoutesFetch(landingPage = "cash_transactions") {
     if (url.includes("/api/v1/user_cards") || url.includes("/api/v1/user_bank_accounts") || url.includes("/api/v1/banks") || url.includes("/api/v1/cards")) {
       return Promise.resolve(new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } }));
     }
+    if (url.includes("/api/v1/cash_installments")) {
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            rows: [],
+            month_year_counts: [],
+            available_years: [2027],
+            default_month_year: null,
+            active_month_years: [],
+            default_sort_order: "cash_installment_date",
+            total_filtered_cents: 0,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    }
     if (url.endsWith("/api/v1/cash_transactions")) {
       return Promise.resolve(new Response(JSON.stringify({ transactions: [] }), { status: 200, headers: { "Content-Type": "application/json" } }));
     }
@@ -107,7 +123,11 @@ describe("Landing redirect & split Data/Hub/Profile routes", () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByText("Cash Transactions")).toBeInTheDocument();
+      expect(window.location.pathname).toBe("/cash");
+      expect(screen.getByRole("link", { name: "New transaction" })).toHaveAttribute(
+        "href",
+        "/cash/new",
+      );
     });
 
     fireEvent.click(screen.getByRole("tab", { name: /Data/ }));

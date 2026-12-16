@@ -14,6 +14,245 @@ function jsonResp(payload: unknown, status = 200) {
   );
 }
 
+function buildMockFetch() {
+  return vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+    const url = typeof input === "string" ? input : input.toString();
+    if (url.endsWith("/api/v1/auth/me")) {
+      return jsonResp({
+        user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
+        profile: {
+          display_name: "Alice",
+          first_name: "Alice",
+          last_name: null,
+          locale: "en",
+          timezone: "UTC",
+          sex: "not_specified",
+        },
+        preference: {
+          theme: "light",
+          landing_page: "cash",
+          row_color_mode: "row_coloured",
+          default_cash_transaction_date_order: "cash_transaction_date",
+        },
+        active_context: null,
+      });
+    }
+    if (url.includes("/api/v1/user_bank_accounts")) {
+      return jsonResp([
+        {
+          id: 3,
+          bank_id: 1,
+          name: "Checking",
+          bank_name: "Nubank",
+          agency_number: "0001",
+          account_number: "12345-6",
+          balance: 250000,
+          active: true,
+          cash_transactions_count: 2,
+          income_total: 0,
+          outcome_total: -120000,
+          cash_transactions_total: -120000,
+        },
+      ]);
+    }
+    if (url.includes("/api/v1/cash_installments")) {
+      return jsonResp({
+        rows: [
+          {
+            installment_id: 201,
+            cash_transaction_id: 10,
+            user_bank_account_id: 3,
+            user_bank_account_name: "Checking",
+            user_card_id: null,
+            cash_transaction_type: null,
+            description: "Monthly Rent",
+            comment: "Apartment lease",
+            installment_date: "2027-02-01",
+            installment_time: "09:15",
+            transaction_date: "2027-02-01",
+            month: 2,
+            year: 2027,
+            number: 1,
+            cash_installments_count: 2,
+            price: -120000,
+            transaction_price: -240000,
+            balance: 130000,
+            paid: false,
+            transaction_paid: false,
+            order_id: 1,
+            investment_type_id: null,
+            can_be_destroyed: true,
+            categories: [
+              {
+                id: 7,
+                category_name: "EXCHANGE",
+                colour: "#112233",
+                resolved_text_colour: "#FFFFFF",
+                built_in: true,
+                parent_category_id: null,
+                parent_category_name: null,
+                parent_built_in: false,
+              },
+            ],
+            entities: [
+              {
+                id: 9,
+                entity_name: "Landlord",
+                avatar_name: null,
+                exchanges_count: 1,
+                price_to_be_returned: 40000,
+                exchange_bound_type: "standalone",
+              },
+            ],
+            line_items: [
+              {
+                id: 501,
+                description: "Base rent",
+                comment: null,
+                price: -100000,
+                category: null,
+                entity: null,
+              },
+            ],
+            attachments_count: 2,
+          },
+          {
+            installment_id: 202,
+            cash_transaction_id: 12,
+            user_bank_account_id: 3,
+            user_bank_account_name: "Checking",
+            user_card_id: null,
+            cash_transaction_type: "failed_return",
+            description: "Failed Pix",
+            comment: null,
+            installment_date: "2027-02-04",
+            installment_time: "11:00",
+            transaction_date: "2027-02-04",
+            month: 2,
+            year: 2027,
+            number: 1,
+            cash_installments_count: 1,
+            price: 0,
+            transaction_price: 0,
+            balance: 130000,
+            paid: false,
+            transaction_paid: false,
+            order_id: 2,
+            investment_type_id: null,
+            can_be_destroyed: false,
+            categories: [],
+            entities: [],
+            line_items: [],
+            attachments_count: 0,
+          },
+        ],
+        month_year_counts: [
+          {
+            year: 2027,
+            month: 2,
+            month_year: 202702,
+            count: 2,
+            total_cents: -120000,
+          },
+        ],
+        available_years: [2027],
+        default_month_year: 202702,
+        active_month_years: [202702],
+        default_sort_order: "cash_transaction_date",
+        total_filtered_cents: -120000,
+      });
+    }
+    if (url.includes("/api/v1/cash_transactions") && init?.method === "POST") {
+      return jsonResp(
+        {
+          transaction: {
+            id: 11,
+            context_id: 1,
+            description: "Coffee",
+            comment: null,
+            date: "2027-02-02",
+            month: 2,
+            year: 2027,
+            starting_price: -4990,
+            price: -4990,
+            paid: false,
+            cash_transaction_type: null,
+            cash_installments_count: 1,
+            user_card_id: null,
+            user_bank_account_id: 3,
+          },
+          installments: [],
+          categories: [],
+          entities: [],
+        },
+        201,
+      );
+    }
+    if (url.match(/\/api\/v1\/cash_transactions\/\d+\/installments\/\d+\/toggle_paid$/)) {
+      return jsonResp({
+        transaction: {
+          id: 10,
+          context_id: 1,
+          description: "Monthly Rent",
+          comment: null,
+          date: "2027-02-01",
+          month: 2,
+          year: 2027,
+          starting_price: -120000,
+          price: -120000,
+          paid: true,
+          cash_transaction_type: null,
+          cash_installments_count: 2,
+          user_card_id: null,
+          user_bank_account_id: 3,
+        },
+        installments: [],
+        categories: [],
+        entities: [],
+      });
+    }
+    if (url.includes("/api/v1/cash_transactions/10")) {
+      return jsonResp({
+        transaction: {
+          id: 10,
+          context_id: 1,
+          description: "Monthly Rent",
+          comment: "Apartment lease",
+          date: "2027-02-01",
+          month: 2,
+          year: 2027,
+          starting_price: -240000,
+          price: -240000,
+          paid: false,
+          cash_transaction_type: null,
+          cash_installments_count: 2,
+          user_card_id: null,
+          user_bank_account_id: 3,
+        },
+        installments: [
+          {
+            id: 201,
+            date: "2027-02-01",
+            month: 2,
+            year: 2027,
+            number: 1,
+            price: -120000,
+            balance: 130000,
+            paid: false,
+          },
+        ],
+        categories: [],
+        entities: [],
+      });
+    }
+    if (url.includes("/api/v1/line_items")) return jsonResp({ line_items: [] });
+    if (url.includes("/api/v1/attachments")) return jsonResp({ attachments: [] });
+    if (url.includes("/api/v1/subscriptions")) return jsonResp({ subscriptions: [] });
+    if (url.includes("/api/v1/categories")) return jsonResp({ categories: [] });
+    return jsonResp({ entities: [] });
+  });
+}
+
 describe("CashTransactionsPage", () => {
   afterEach(() => {
     cleanup();
@@ -21,76 +260,9 @@ describe("CashTransactionsPage", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders cash transactions list, live selection sum bar, and creates via CurrencyInput modal", async () => {
+  it("renders C1 parity #index with period grid, preference default order, pulsing rows, vertical menu, and BulkActionBar", async () => {
     setAccessToken("test-token");
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-      const url = typeof input === "string" ? input : input.toString();
-      if (url.endsWith("/api/v1/auth/me")) {
-        return jsonResp({
-          user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
-          profile: {
-            display_name: "Alice",
-            first_name: "Alice",
-            last_name: null,
-            locale: "en",
-            timezone: "UTC",
-            sex: "not_specified",
-          },
-          preference: null,
-          active_context: null,
-        });
-      }
-      if (url.includes("/api/v1/cash_transactions") && init?.method === "POST") {
-        return jsonResp(
-          {
-            transaction: {
-              id: 11,
-              context_id: 1,
-              description: "Coffee",
-              comment: null,
-              date: "2027-02-02",
-              month: 2,
-              year: 2027,
-              starting_price: -4990,
-              price: -4990,
-              paid: false,
-              cash_transaction_type: null,
-              cash_installments_count: 1,
-              user_card_id: null,
-              user_bank_account_id: null,
-            },
-            installments: [],
-          },
-          201,
-        );
-      }
-      if (url.includes("/api/v1/cash_transactions")) {
-        return jsonResp({
-          transactions: [
-            {
-              id: 10,
-              context_id: 1,
-              description: "Monthly Rent",
-              comment: null,
-              date: "2027-02-01",
-              month: 2,
-              year: 2027,
-              starting_price: -120000,
-              price: -120000,
-              paid: false,
-              cash_transaction_type: null,
-              cash_installments_count: 1,
-              user_card_id: null,
-              user_bank_account_id: null,
-            },
-          ],
-        });
-      }
-      if (url.includes("/api/v1/subscriptions")) return jsonResp({ subscriptions: [] });
-      if (url.includes("/api/v1/user_bank_accounts")) return jsonResp([]);
-      if (url.includes("/api/v1/categories")) return jsonResp({ categories: [] });
-      return jsonResp({ entities: [] });
-    });
+    const fetchSpy = buildMockFetch();
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -105,15 +277,72 @@ describe("CashTransactionsPage", () => {
       expect(screen.getByText("Monthly Rent")).toBeInTheDocument();
     });
 
-    // Check row -> floating BulkActionBar updates with summary, Toggle paid, and Allocations (no duplicate #totalPriceSum bar)
-    fireEvent.click(screen.getByLabelText("Select Monthly Rent"));
-    expect(screen.getByRole("region", { name: "Selected" })).toHaveTextContent("1 Selected");
+    // No Pay Card In Advance button in Cash period headers
+    expect(screen.queryByRole("button", { name: "Pay Card In Advance" })).toBeNull();
+
+    // Order strip preselects Cash Transaction Date from user preference and shows Default badge in dropdown
+    const orderCombobox = screen.getByRole("combobox", { name: "Order by" });
+    expect(orderCombobox).toHaveTextContent("Cash Transaction Date");
+    fireEvent.click(orderCombobox);
+    expect(screen.getByRole("option", { name: /Cash Transaction Date/ })).toHaveTextContent(
+      "Default",
+    );
+
+    // Line Items Breakdown icon + Paperclip attachments link + balance badge + installment badge
+    expect(screen.getByRole("button", { name: "Line Items Breakdown" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Attachments (2)" })).toHaveAttribute(
+      "href",
+      "/cash/10#attachments",
+    );
+    expect(screen.getByText("01/02")).toBeInTheDocument();
+
+    // Active unpaid row pulses; zeroed failed_return row does NOT pulse
+    const rows = document.querySelectorAll("tr[data-tx-row]");
+    expect(rows[0]).toHaveClass("animate-pulse");
+    expect(rows[1]).not.toHaveClass("animate-pulse");
+
+    // Vertical three-dot action menu opens Show, Pay, Duplicate, Delete (for can_be_destroyed)
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Monthly Rent" }));
+    expect(screen.getByRole("menuitem", { name: "Show" })).toHaveAttribute("href", "/cash/10");
+    expect(screen.getByRole("menuitem", { name: "Duplicate" })).toHaveAttribute(
+      "href",
+      "/cash/new?duplicate_from=10",
+    );
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pay" }));
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining("/api/v1/cash_transactions/10/installments/201/toggle_paid"),
+        expect.anything(),
+      );
+    });
+
+    // Check row -> BulkActionBar with Toggle paid + Allocations and single totalPriceSum bookmark
+    fireEvent.click(screen.getByLabelText("Select Monthly Rent 1/2"));
+    const bulkRegion = screen.getByRole("region", { name: "Selected" });
+    expect(bulkRegion).toHaveTextContent("1 Selected");
     expect(screen.getByRole("button", { name: "Toggle paid" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Allocations" })).toBeInTheDocument();
-    expect(document.getElementById("totalPriceSum")).toBeNull();
+    expect(document.querySelectorAll("#totalPriceSum")).toHaveLength(1);
+  });
 
-    // Open New transaction modal and enter decimal amount "49,90"
-    fireEvent.click(screen.getAllByRole("button", { name: "New transaction" })[0]);
+  it("creates a cash transaction via dedicated #new view and CurrencyInput", async () => {
+    setAccessToken("test-token");
+    const fetchSpy = buildMockFetch();
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <CashTransactionsPage view="new" />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Description")).toBeInTheDocument();
+    });
+
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Coffee" } });
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "49,90" } });
     fireEvent.click(screen.getByRole("button", { name: "Create transaction" }));
@@ -125,5 +354,24 @@ describe("CashTransactionsPage", () => {
       expect(postCall).toBeTruthy();
       expect(String(postCall?.[1]?.body)).toContain('"price":-4990');
     });
+  });
+
+  it("renders dedicated #show view with installments and attachments section", async () => {
+    setAccessToken("test-token");
+    buildMockFetch();
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <CashTransactionsPage view="show" transactionId={10} />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Monthly Rent" })).toBeInTheDocument();
+    });
+    expect(screen.getByText(/#1\/2/)).toBeInTheDocument();
   });
 });

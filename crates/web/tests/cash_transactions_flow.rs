@@ -122,6 +122,10 @@ async fn cleanup(pool: &PgPool, user_id: i64) {
         .bind(user_id)
         .execute(pool)
         .await;
+    let _ = sqlx::query("DELETE FROM user_preferences WHERE user_id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await;
     let _ = sqlx::query("DELETE FROM contexts WHERE user_id = $1")
         .bind(user_id)
         .execute(pool)
@@ -340,6 +344,101 @@ async fn jiraiya_04_paid_history_guards_and_unpaid_date_propagation() {
     )
     .await;
     assert_eq!(json_body(toggle2).await["transaction"]["paid"], true);
+
+    cleanup(&pool, seeded.user_id).await;
+}
+
+#[tokio::test]
+async fn cash_installments_index_period_default_sort_and_filters() {
+    let config = test_config();
+    let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
+    let seeded = seed_user(&pool, &config.jwt_secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+
+    // Set preference default_cash_transaction_date_order = cash_transaction_date
+    sqlx::query(
+        "INSERT INTO user_preferences (user_id, default_cash_transaction_date_order, created_at, updated_at) \
+         VALUES ($1, 'cash_transaction_date', NOW(), NOW())",
+    )
+    .bind(seeded.user_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Past overdue unpaid transaction in 2020-05
+    let r1 = send_authed(
+        &app,
+        "POST",
+        "/api/v1/cash_transactions",
+        &seeded.token,
+        None,
+        Some(serde_json::json!({
+            "description": "Past Overdue Utility",
+            "date": "2020-05-10",
+            "price": -7500,
+            "installments_count": 1,
+            "paid": false
+        })),
+    )
+    .await;
+    assert_eq!(r1.status(), StatusCode::CREATED);
+
+    // Future paid transaction in 2035-08
+    let r2 = send_authed(
+        &app,
+        "POST",
+        "/api/v1/cash_transactions",
+        &seeded.token,
+        None,
+        Some(serde_json::json!({
+            "description": "Future Planned Pix",
+            "date": "2035-08-15",
+            "price": -12500,
+            "installments_count": 1
+        })),
+    )
+    .await;
+    assert_eq!(r2.status(), StatusCode::CREATED);
+    let r2_json = json_body(r2).await;
+    let tx2_id = r2_json["transaction"]["id"].as_i64().unwrap();
+    let inst2_id = r2_json["installments"][0]["id"].as_i64().unwrap();
+    let _ = send_authed(
+        &app,
+        "PATCH",
+        &format!("/api/v1/cash_transactions/{tx2_id}/installments/{inst2_id}/toggle_paid"),
+        &seeded.token,
+        None,
+        None,
+    )
+    .await;
+
+    // Default query picks upcoming month_year (203508) and reports preference sort order
+    let idx_default = send_authed(&app, "GET", "/api/v1/cash_installments", &seeded.token, None, None).await;
+    assert_eq!(idx_default.status(), StatusCode::OK);
+    let idx_json = json_body(idx_default).await;
+    assert_eq!(idx_json["default_sort_order"], "cash_transaction_date");
+    assert_eq!(idx_json["default_month_year"], 203_508);
+    assert_eq!(idx_json["active_month_years"], serde_json::json!([203_508]));
+    assert_eq!(idx_json["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(idx_json["rows"][0]["description"], "Future Planned Pix");
+    assert_eq!(idx_json["rows"][0]["can_be_destroyed"], true);
+    assert_eq!(idx_json["total_filtered_cents"], -12500);
+
+    // Overdue filter + all_month_years returns only the 2020 overdue installment
+    let idx_overdue = send_authed(
+        &app,
+        "GET",
+        "/api/v1/cash_installments?all_month_years=true&paid_state=overdue&from_date=2020-01-01&to_date=2020-12-31",
+        &seeded.token,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(idx_overdue.status(), StatusCode::OK);
+    let overdue_json = json_body(idx_overdue).await;
+    assert_eq!(overdue_json["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(overdue_json["rows"][0]["description"], "Past Overdue Utility");
+    assert_eq!(overdue_json["total_filtered_cents"], -7500);
 
     cleanup(&pool, seeded.user_id).await;
 }

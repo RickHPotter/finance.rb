@@ -1725,9 +1725,10 @@ fn cat_chip_from_row(r: CatChipDbRow) -> TxCategoryChip {
 }
 
 #[allow(clippy::too_many_lines)]
-pub async fn fetch_card_allocations_for_tx_ids(
+pub async fn fetch_allocations_for_tx_ids(
     pool: &PgPool,
-    card_transaction_ids: &[i64],
+    owner_type: &str,
+    tx_ids: &[i64],
 ) -> Result<
     (
         HashMap<i64, Vec<TxCategoryChip>>,
@@ -1738,7 +1739,7 @@ pub async fn fetch_card_allocations_for_tx_ids(
     let mut categories_by_tx: HashMap<i64, Vec<TxCategoryChip>> = HashMap::new();
     let mut entities_by_tx: HashMap<i64, Vec<TxEntityChip>> = HashMap::new();
 
-    if card_transaction_ids.is_empty() {
+    if tx_ids.is_empty() {
         return Ok((categories_by_tx, entities_by_tx));
     }
 
@@ -1750,18 +1751,19 @@ pub async fn fetch_card_allocations_for_tx_ids(
          FROM ( \
            SELECT ct.transactable_id AS tx_id, ct.category_id \
            FROM category_transactions ct \
-           WHERE ct.transactable_type = 'CardTransaction' AND ct.transactable_id = ANY($1) \
+           WHERE ct.transactable_type = $2 AND ct.transactable_id = ANY($1) \
            UNION ALL \
            SELECT li.transactable_id AS tx_id, ct.category_id \
            FROM category_transactions ct \
            INNER JOIN line_items li ON ct.transactable_type = 'LineItem' AND ct.transactable_id = li.id \
-           WHERE li.transactable_type = 'CardTransaction' AND li.transactable_id = ANY($1) \
+           WHERE li.transactable_type = $2 AND li.transactable_id = ANY($1) \
          ) src \
          INNER JOIN categories c ON c.id = src.category_id \
          LEFT JOIN categories parent ON parent.id = c.parent_category_id \
          ORDER BY c.category_name ASC, c.id ASC",
     )
-    .bind(card_transaction_ids)
+    .bind(tx_ids)
+    .bind(owner_type)
     .fetch_all(pool)
     .await?;
 
@@ -1784,19 +1786,20 @@ pub async fn fetch_card_allocations_for_tx_ids(
                   et.exchanges_count, et.price_to_be_returned, \
                   (SELECT ex.bound_type FROM exchanges ex WHERE ex.entity_transaction_id = et.id ORDER BY ex.number ASC, ex.id ASC LIMIT 1) AS exchange_bound_type \
            FROM entity_transactions et \
-           WHERE et.transactable_type = 'CardTransaction' AND et.transactable_id = ANY($1) \
+           WHERE et.transactable_type = $2 AND et.transactable_id = ANY($1) \
            UNION ALL \
            SELECT li.transactable_id AS tx_id, et.entity_id, et.id AS et_id, \
                   et.exchanges_count, et.price_to_be_returned, \
                   (SELECT ex.bound_type FROM exchanges ex WHERE ex.entity_transaction_id = et.id ORDER BY ex.number ASC, ex.id ASC LIMIT 1) AS exchange_bound_type \
            FROM entity_transactions et \
            INNER JOIN line_items li ON et.transactable_type = 'LineItem' AND et.transactable_id = li.id \
-           WHERE li.transactable_type = 'CardTransaction' AND li.transactable_id = ANY($1) \
+           WHERE li.transactable_type = $2 AND li.transactable_id = ANY($1) \
          ) src \
          INNER JOIN entities e ON e.id = src.entity_id \
          ORDER BY src.tx_id ASC, e.id ASC, src.exchanges_count DESC, src.et_id ASC",
     )
-    .bind(card_transaction_ids)
+    .bind(tx_ids)
+    .bind(owner_type)
     .fetch_all(pool)
     .await?;
 
@@ -1820,14 +1823,28 @@ pub async fn fetch_card_allocations_for_tx_ids(
     Ok((categories_by_tx, entities_by_tx))
 }
 
-async fn fetch_line_items_and_attachments(
+pub async fn fetch_card_allocations_for_tx_ids(
     pool: &PgPool,
     card_transaction_ids: &[i64],
+) -> Result<
+    (
+        HashMap<i64, Vec<TxCategoryChip>>,
+        HashMap<i64, Vec<TxEntityChip>>,
+    ),
+    DbError,
+> {
+    fetch_allocations_for_tx_ids(pool, "CardTransaction", card_transaction_ids).await
+}
+
+pub async fn fetch_line_items_and_attachments_for_tx_ids(
+    pool: &PgPool,
+    owner_type: &str,
+    tx_ids: &[i64],
 ) -> Result<(HashMap<i64, Vec<TxLineItemChip>>, HashMap<i64, usize>), DbError> {
     let mut line_items_by_tx: HashMap<i64, Vec<TxLineItemChip>> = HashMap::new();
     let mut attachments_count_by_tx: HashMap<i64, usize> = HashMap::new();
 
-    if card_transaction_ids.is_empty() {
+    if tx_ids.is_empty() {
         return Ok((line_items_by_tx, attachments_count_by_tx));
     }
 
@@ -1835,10 +1852,11 @@ async fn fetch_line_items_and_attachments(
         "SELECT id, transactable_id AS tx_id, description, comment, price, \
                 COALESCE(item_kind, 'product') AS item_kind \
          FROM line_items \
-         WHERE transactable_type = 'CardTransaction' AND transactable_id = ANY($1) \
+         WHERE transactable_type = $2 AND transactable_id = ANY($1) \
          ORDER BY CASE WHEN item_kind = 'discount' THEN 0 ELSE 1 END, id ASC",
     )
-    .bind(card_transaction_ids)
+    .bind(tx_ids)
+    .bind(owner_type)
     .fetch_all(pool)
     .await?;
 
@@ -1912,10 +1930,11 @@ async fn fetch_line_items_and_attachments(
     let att_counts = sqlx::query_as::<_, AttachmentCountDbRow>(
         "SELECT record_id, COUNT(*)::bigint AS cnt \
          FROM active_storage_attachments \
-         WHERE record_type = 'CardTransaction' AND record_id = ANY($1) \
+         WHERE record_type = $2 AND record_id = ANY($1) \
          GROUP BY record_id",
     )
-    .bind(card_transaction_ids)
+    .bind(tx_ids)
+    .bind(owner_type)
     .fetch_all(pool)
     .await?;
 
@@ -1924,6 +1943,13 @@ async fn fetch_line_items_and_attachments(
     }
 
     Ok((line_items_by_tx, attachments_count_by_tx))
+}
+
+async fn fetch_line_items_and_attachments(
+    pool: &PgPool,
+    card_transaction_ids: &[i64],
+) -> Result<(HashMap<i64, Vec<TxLineItemChip>>, HashMap<i64, usize>), DbError> {
+    fetch_line_items_and_attachments_for_tx_ids(pool, "CardTransaction", card_transaction_ids).await
 }
 
 fn installment_order_clause(sort: Option<&str>, direction: Option<&str>) -> &'static str {

@@ -2,7 +2,7 @@
 
 ## Status
 
-In progress — Group A (`A1`, `A2`, `A3`, `A4`) `#index` parity implemented and refined per `parity index a.txt` on branch `feature/orochimaru-13` (branched from `feature/orochimaru-12`). Remaining screen groups (`BX/BY`, `C1–C4`, `D1–D4`, `E1–E3`) will be expanded as subsequent parity input files are finalized.
+In progress — Groups A (`A1–A4`), B (`BX`, `BY`), and C1 (`Cash - Cash Transactions (PIX)`) `#index` + `#new`/`#show`/`#edit` parity implemented per `parity index a.txt`, `parity index b.txt`, and `parity index c.txt` on branch `feature/orochimaru-13` (branched from `feature/orochimaru-12`). Remaining screen groups (`C2–C4`, `D1–D4`, `E1–E3`) will follow as subsequent parity input files are finalized.
 
 ## Goal
 
@@ -51,7 +51,14 @@ Shared structure across all four screens:
     - **Price** (`installment.price`; hover tooltip reveals total `card_transaction.price` when split across installments).
     - **Actions** (blank column header; **Show**, **Duplicate**, **Destroy** icon buttons — no Edit button because Description links to `#edit`).
 
+### Group C — Cash (`C1–C4`)
+- **C1 — Cash: Cash Transactions (PIX) (`/cash`, `/cash/new`, `/cash/:id`, `/cash/:id/edit`)**
+  - **Shared BX Chrome & Period Grid**: No outer title heading or extra enclosing card inside `PageCard`; floating **Filtered Total Bookmark** portals into `#page_bookmark_slot`; borderless Period Grid defaults open via `GET /api/v1/cash_installments` (`default_month_year`: current calendar month -> earliest upcoming month -> latest past month) with **[Hide/Show period grid] [Fiscal Import] [New Cash Transaction]** right-aligned inside the grid header. Supports `f` (`#search_term`), `p` (`#tabs`), `n` (scrolls to last paid row or bottom via `[data-tx-row][data-paid='true']`), Shift-click contiguous range selection, localized category hierarchy filtering, entity avatars, `row_color_mode` (`row_coloured` default vs `badges_only`), and `PT-BR` / `EN` locale switching.
+  - **Cash Filters & Preference Sort**: Permanent disabled-when-clean **Clear** button directly before the **Advanced Filters** modal (`paid_state`: `all` | `paid` | `pending` | `overdue`; `from_ct_price` / `to_ct_price`; `from_price` / `to_price`; `from_installments_count` / `to_installments_count`; `from_date` / `to_date`; `exchange_bound_type`). Order strip uses the disabled `ArrowUpDown` icon button and preselects the server/profile `default_cash_transaction_date_order` (`installment_date` / `transaction_date` / `description` / `price`) with a `"Default"` / `"Padrão"` indicator badge on that preference option even when overridden.
+  - **BulkActionBar**: Single floating bar (no duplicate sum box) containing `Select all`, `Clear`, **Toggle paid**, upward **Bank Account + Transfer**, upward **Subscription + Add to subscription**, and **Allocations** (`CashTransaction`).
+  - **Per-`ref_month_year` DataTables**: Header shows period label and sum only (no `Pay Card In Advance` button). Unpaid active rows pulse (`animate-pulse`, excluding zeroed `failed_return` rows which strike through). Columns keep `<checkbox + date/time>` (or `%B %Y` for investment rows, with no extra button between checkbox and date), centered **Description** (bank account badge link, `Shapes` `Line Items Breakdown` hover portal, `#edit` link or `/card-transactions?user_card_id=...` / `/piggy-banks`, `Paperclip` `#attachments` link, right-aligned `01/02` badge), localized **Categories** popover, transparent **Entities** popover (`/cash/new?entity_id=...` + bound icon without `/exchanges` link), **Price** (with total tooltip), bordered **Balance** pill, and trailing vertical three-dot (`MoreVertical`) dropdown menu (`Show`, `Pay`/`Mark unpaid`, `Duplicate`, `Delete` when `can_be_destroyed`).
+
 ### Pending Screen Groups (to be expanded from upcoming user input files)
-- **C1–C4**: Cash (`Cash Transactions (PIX)`, `Budgets`, `Investments`, `Subscriptions`)
+- **C2–C4**: Cash (`Budgets`, `Investments`, `Subscriptions`)
 - **D1–D4**: Hub (`Balance`, `Contexts`, `HealthCheck`, `Audit`)
 - **E1–E3**: Profile (`Me`, `Friendships`, `Conversations`)

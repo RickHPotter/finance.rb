@@ -1,9 +1,11 @@
 import {
   Bookmark,
+  CheckSquare,
   ChevronDown,
   Copy,
   CreditCard,
   Eye,
+  MoreVertical,
   ReceiptText,
   RefreshCw,
   Shapes,
@@ -19,17 +21,18 @@ import { SafeLink } from "@/components/ScreenChrome";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
+import { Select, type SelectOption } from "@/components/ui/select";
 import { useAuth } from "@/lib/auth-context";
 import { translateCategoryName, type Locale } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
+import type { CategoryDto } from "@/types/generated/CategoryDto";
+import type { MonthYearCountDto } from "@/types/generated/MonthYearCountDto";
 import type { PayInAdvanceWindowDto } from "@/types/generated/PayInAdvanceWindowDto";
 import type { TxCategoryChipDto } from "@/types/generated/TxCategoryChipDto";
 import type { TxEntityChipDto } from "@/types/generated/TxEntityChipDto";
 import type { TxLineItemDto } from "@/types/generated/TxLineItemDto";
 
-export interface CardAdvancedFilterState {
-  paidFilter: "all" | "paid" | "unpaid";
+export interface CommonAdvancedFilterFields {
   fromCtPrice: string;
   toCtPrice: string;
   fromPrice: string;
@@ -37,6 +40,96 @@ export interface CardAdvancedFilterState {
   fromInstallmentsCount: string;
   toInstallmentsCount: string;
   exchangeBoundType: "all" | "bound" | "unbound";
+}
+
+export interface CardAdvancedFilterState extends CommonAdvancedFilterFields {
+  paidFilter: "all" | "paid" | "unpaid";
+}
+
+export interface CashAdvancedFilterState extends CommonAdvancedFilterFields {
+  paidFilter: "all" | "paid" | "pending" | "overdue";
+  fromDate: string;
+  toDate: string;
+}
+
+export function buildCategoryOptions(categories: CategoryDto[], locale: Locale): SelectOption[] {
+  const activeIds = new Set(categories.map((c) => c.id));
+  const childrenByParent = new Map<number, CategoryDto[]>();
+  const roots: CategoryDto[] = [];
+
+  for (const cat of categories) {
+    if (cat.parent_category_id !== null && activeIds.has(cat.parent_category_id)) {
+      const list = childrenByParent.get(cat.parent_category_id) ?? [];
+      list.push(cat);
+      childrenByParent.set(cat.parent_category_id, list);
+    } else {
+      roots.push(cat);
+    }
+  }
+
+  const options: SelectOption[] = [];
+  for (const root of roots) {
+    options.push({
+      value: String(root.id),
+      label: translateCategoryName(root.category_name, root.built_in, locale),
+      swatchColour: root.colour,
+      swatchTextColour: root.resolved_text_colour,
+    });
+    for (const child of childrenByParent.get(root.id) ?? []) {
+      options.push({
+        value: String(child.id),
+        label: translateCategoryName(child.category_name, child.built_in, locale),
+        swatchColour: child.colour,
+        swatchTextColour: child.resolved_text_colour,
+        indent: true,
+      });
+    }
+  }
+  return options;
+}
+
+export function buildCountsByMonthForYear(
+  monthYearCounts: MonthYearCountDto[] | undefined,
+  filterYear: number,
+): Record<number, number> {
+  const counts: Record<number, number> = {};
+  for (const item of monthYearCounts ?? []) {
+    if (item.year === filterYear) {
+      counts[item.month] = item.count;
+    }
+  }
+  return counts;
+}
+
+export function buildAvailableYears(years: number[] | undefined, filterYear: number): number[] {
+  if (!years || years.length === 0) return [filterYear - 1, filterYear, filterYear + 1];
+  const min = Math.min(...years, filterYear - 1);
+  const max = Math.max(...years, filterYear + 1);
+  return Array.from({ length: max - min + 1 }, (_, i) => min + i);
+}
+
+export function useShiftKeyHeld() {
+  const shiftPressedRef = useRef(false);
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Shift") shiftPressedRef.current = true;
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === "Shift") shiftPressedRef.current = false;
+    };
+    const onBlur = () => {
+      shiftPressedRef.current = false;
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
+  return shiftPressedRef;
 }
 
 export type RowColorMode = "row_coloured" | "badges_only";
@@ -499,6 +592,7 @@ function EntityAvatar({ entity, sizeClass = "size-5" }: { entity: TxEntityChipDt
 function EntityItemRow({
   ent,
   userCardId,
+  newTxBasePath = "/card-transactions/new",
   intlLocale,
   isPt,
   onNavigate,
@@ -506,14 +600,15 @@ function EntityItemRow({
 }: {
   ent: TxEntityChipDto;
   userCardId?: number;
+  newTxBasePath?: string;
   intlLocale: "pt-BR" | "en-US";
   isPt: boolean;
   onNavigate?: () => void;
   compact?: boolean;
 }) {
   const newTxHref = userCardId
-    ? `/card-transactions/new?entity_id=${ent.id}&user_card_id=${userCardId}`
-    : `/card-transactions/new?entity_id=${ent.id}`;
+    ? `${newTxBasePath}?entity_id=${ent.id}&user_card_id=${userCardId}`
+    : `${newTxBasePath}?entity_id=${ent.id}`;
   const isCardBound = ent.exchange_bound_type === "card_bound";
   const boundLabel = isCardBound
     ? isPt
@@ -568,9 +663,11 @@ function EntityItemRow({
 export function EntityPopoverCell({
   entities,
   userCardId,
+  newTxBasePath = "/card-transactions/new",
 }: {
   entities: TxEntityChipDto[];
   userCardId?: number;
+  newTxBasePath?: string;
 }) {
   const { locale } = useAuth();
   const isPt = locale === "pt-BR";
@@ -588,6 +685,7 @@ export function EntityPopoverCell({
         <EntityItemRow
           ent={entities[0]}
           userCardId={userCardId}
+          newTxBasePath={newTxBasePath}
           intlLocale={intlLocale}
           isPt={isPt}
           compact
@@ -629,6 +727,7 @@ export function EntityPopoverCell({
                 key={ent.id}
                 ent={ent}
                 userCardId={userCardId}
+                newTxBasePath={newTxBasePath}
                 intlLocale={intlLocale}
                 isPt={isPt}
                 onNavigate={closeNow}
@@ -689,6 +788,221 @@ export function CardInstallmentRowActions({
   );
 }
 
+export function CashInstallmentRowActionsMenu({
+  txId,
+  description,
+  paid,
+  canBeDestroyed,
+  isPt,
+  onTogglePaid,
+  onDelete,
+}: {
+  txId: number;
+  description: string;
+  paid: boolean;
+  canBeDestroyed: boolean;
+  isPt: boolean;
+  onTogglePaid: () => void;
+  onDelete: () => void;
+}) {
+  const { open, triggerRef, menuRef, portalStyle, toggleMenu, closeNow } =
+    useHoverPortalPopover("end");
+
+  return (
+    <div ref={triggerRef} className="relative inline-flex justify-end">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={isPt ? `Ações para ${description}` : `Actions for ${description}`}
+        title={isPt ? `Ações para ${description}` : `Actions for ${description}`}
+        onClick={toggleMenu}
+        className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background/90 text-foreground shadow-2xs transition-colors hover:bg-accent hover:text-accent-foreground"
+      >
+        <MoreVertical className="h-4 w-4" aria-hidden="true" />
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            style={portalStyle}
+            className="fixed z-[95] flex min-w-44 flex-col gap-0.5 rounded-md border border-border bg-card p-1 text-card-foreground shadow-xl"
+          >
+            <SafeLink
+              to={`/cash/${txId}`}
+              role="menuitem"
+              onClick={closeNow}
+              className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              <span>{isPt ? "Visualizar" : "Show"}</span>
+            </SafeLink>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                closeNow();
+                onTogglePaid();
+              }}
+              className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+            >
+              <CheckSquare className="h-3.5 w-3.5" />
+              <span>
+                {paid
+                  ? isPt
+                    ? "Marcar como não pago"
+                    : "Mark unpaid"
+                  : isPt
+                    ? "Pagar"
+                    : "Pay"}
+              </span>
+            </button>
+            <SafeLink
+              to={`/cash/new?duplicate_from=${txId}`}
+              role="menuitem"
+              onClick={closeNow}
+              className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              <span>{isPt ? "Duplicar" : "Duplicate"}</span>
+            </SafeLink>
+            {canBeDestroyed && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  closeNow();
+                  onDelete();
+                }}
+                className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs font-medium text-destructive hover:bg-destructive/10"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{isPt ? "Excluir" : "Delete"}</span>
+              </button>
+            )}
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}
+
+function TransactionAdvancedFilterCommonFields<T extends CommonAdvancedFilterFields>({
+  isPt,
+  draft,
+  onDraftChange,
+}: {
+  isPt: boolean;
+  draft: T;
+  onDraftChange: (next: T) => void;
+}) {
+  return (
+    <>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1">
+          <Label htmlFor="adv-ct-from">
+            {isPt ? "Valor total da transação (de)" : "Transaction price (from)"}
+          </Label>
+          <Input
+            id="adv-ct-from"
+            placeholder="-500.00"
+            value={draft.fromCtPrice}
+            onChange={(e) => onDraftChange({ ...draft, fromCtPrice: e.target.value })}
+          />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="adv-ct-to">
+            {isPt ? "Valor total da transação (até)" : "Transaction price (to)"}
+          </Label>
+          <Input
+            id="adv-ct-to"
+            placeholder="0.00"
+            value={draft.toCtPrice}
+            onChange={(e) => onDraftChange({ ...draft, toCtPrice: e.target.value })}
+          />
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1">
+          <Label htmlFor="adv-inst-from">
+            {isPt ? "Valor da parcela (de)" : "Installment price (from)"}
+          </Label>
+          <Input
+            id="adv-inst-from"
+            placeholder="-100.00"
+            value={draft.fromPrice}
+            onChange={(e) => onDraftChange({ ...draft, fromPrice: e.target.value })}
+          />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="adv-inst-to">
+            {isPt ? "Valor da parcela (até)" : "Installment price (to)"}
+          </Label>
+          <Input
+            id="adv-inst-to"
+            placeholder="0.00"
+            value={draft.toPrice}
+            onChange={(e) => onDraftChange({ ...draft, toPrice: e.target.value })}
+          />
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1">
+          <Label htmlFor="adv-count-from">
+            {isPt ? "Parcelas (mín.)" : "Installments count (min)"}
+          </Label>
+          <Input
+            id="adv-count-from"
+            type="number"
+            min={1}
+            value={draft.fromInstallmentsCount}
+            onChange={(e) =>
+              onDraftChange({ ...draft, fromInstallmentsCount: e.target.value })
+            }
+          />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="adv-count-to">
+            {isPt ? "Parcelas (máx.)" : "Installments count (max)"}
+          </Label>
+          <Input
+            id="adv-count-to"
+            type="number"
+            min={1}
+            value={draft.toInstallmentsCount}
+            onChange={(e) =>
+              onDraftChange({ ...draft, toInstallmentsCount: e.target.value })
+            }
+          />
+        </div>
+      </div>
+
+      <div className="space-y-1">
+        <Label htmlFor="adv-exchange">
+          {isPt ? "Vínculo de Rateio" : "Exchange Bound Filter"}
+        </Label>
+        <Select
+          id="adv-exchange"
+          ariaLabel={isPt ? "Vínculo de Rateio" : "Exchange Bound Filter"}
+          searchable={false}
+          value={draft.exchangeBoundType}
+          onValueChange={(v) =>
+            onDraftChange({ ...draft, exchangeBoundType: v as "all" | "bound" | "unbound" })
+          }
+          options={[
+            { value: "all", label: isPt ? "Todos" : "All" },
+            { value: "bound", label: isPt ? "Com rateio" : "Bound to exchange" },
+            { value: "unbound", label: isPt ? "Sem rateio" : "Unbound" },
+          ]}
+        />
+      </div>
+    </>
+  );
+}
+
 export function CardAdvancedFilterModal({
   open,
   isPt,
@@ -731,104 +1045,94 @@ export function CardAdvancedFilterModal({
           />
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <Label htmlFor="adv-ct-from">
-              {isPt ? "Valor total da compra (de)" : "Transaction price (from)"}
-            </Label>
-            <Input
-              id="adv-ct-from"
-              placeholder="-500.00"
-              value={draft.fromCtPrice}
-              onChange={(e) => onDraftChange({ ...draft, fromCtPrice: e.target.value })}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="adv-ct-to">
-              {isPt ? "Valor total da compra (até)" : "Transaction price (to)"}
-            </Label>
-            <Input
-              id="adv-ct-to"
-              placeholder="0.00"
-              value={draft.toCtPrice}
-              onChange={(e) => onDraftChange({ ...draft, toCtPrice: e.target.value })}
-            />
+        <TransactionAdvancedFilterCommonFields
+          isPt={isPt}
+          draft={draft}
+          onDraftChange={onDraftChange}
+        />
+
+        <div className="flex flex-wrap justify-between gap-2 pt-2">
+          <Button type="button" variant="outline" onClick={onClear}>
+            {isPt ? "Limpar" : "Clear"}
+          </Button>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" onClick={onClose}>
+              {isPt ? "Cancelar" : "Cancel"}
+            </Button>
+            <Button type="button" onClick={onApply}>
+              {isPt ? "Aplicar" : "Apply"}
+            </Button>
           </div>
         </div>
+      </div>
+    </ModalDialog>
+  );
+}
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <Label htmlFor="adv-inst-from">
-              {isPt ? "Valor da parcela (de)" : "Installment price (from)"}
-            </Label>
-            <Input
-              id="adv-inst-from"
-              placeholder="-100.00"
-              value={draft.fromPrice}
-              onChange={(e) => onDraftChange({ ...draft, fromPrice: e.target.value })}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="adv-inst-to">
-              {isPt ? "Valor da parcela (até)" : "Installment price (to)"}
-            </Label>
-            <Input
-              id="adv-inst-to"
-              placeholder="0.00"
-              value={draft.toPrice}
-              onChange={(e) => onDraftChange({ ...draft, toPrice: e.target.value })}
-            />
-          </div>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <Label htmlFor="adv-count-from">
-              {isPt ? "Parcelas (mín.)" : "Installments count (min)"}
-            </Label>
-            <Input
-              id="adv-count-from"
-              type="number"
-              min={1}
-              value={draft.fromInstallmentsCount}
-              onChange={(e) =>
-                onDraftChange({ ...draft, fromInstallmentsCount: e.target.value })
-              }
-            />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="adv-count-to">
-              {isPt ? "Parcelas (máx.)" : "Installments count (max)"}
-            </Label>
-            <Input
-              id="adv-count-to"
-              type="number"
-              min={1}
-              value={draft.toInstallmentsCount}
-              onChange={(e) =>
-                onDraftChange({ ...draft, toInstallmentsCount: e.target.value })
-              }
-            />
-          </div>
-        </div>
-
+export function CashAdvancedFilterModal({
+  open,
+  isPt,
+  draft,
+  onDraftChange,
+  onApply,
+  onClear,
+  onClose,
+}: {
+  open: boolean;
+  isPt: boolean;
+  draft: CashAdvancedFilterState;
+  onDraftChange: (next: CashAdvancedFilterState) => void;
+  onApply: () => void;
+  onClear: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <ModalDialog
+      open={open}
+      title={isPt ? "Filtros Avançados" : "Advanced Filters"}
+      onClose={onClose}
+    >
+      <div className="space-y-4 text-sm">
         <div className="space-y-1">
-          <Label htmlFor="adv-exchange">
-            {isPt ? "Vínculo de Rateio" : "Exchange Bound Filter"}
-          </Label>
+          <Label htmlFor="adv-cash-paid">{isPt ? "Status de Pagamento" : "Paid Status"}</Label>
           <Select
-            id="adv-exchange"
-            ariaLabel={isPt ? "Vínculo de Rateio" : "Exchange Bound Filter"}
+            id="adv-cash-paid"
+            ariaLabel={isPt ? "Status de Pagamento" : "Paid Status"}
             searchable={false}
-            value={draft.exchangeBoundType}
+            value={draft.paidFilter}
             onValueChange={(v) =>
-              onDraftChange({ ...draft, exchangeBoundType: v as "all" | "bound" | "unbound" })
+              onDraftChange({
+                ...draft,
+                paidFilter: v as CashAdvancedFilterState["paidFilter"],
+              })
             }
             options={[
               { value: "all", label: isPt ? "Todos" : "All" },
-              { value: "bound", label: isPt ? "Com rateio" : "Bound to exchange" },
-              { value: "unbound", label: isPt ? "Sem rateio" : "Unbound" },
+              { value: "paid", label: isPt ? "Pagos" : "Paid" },
+              { value: "pending", label: isPt ? "Pendentes" : "Pending" },
+              { value: "overdue", label: isPt ? "Em atraso" : "Overdue" },
             ]}
+          />
+        </div>
+
+        <TransactionAdvancedFilterCommonFields
+          isPt={isPt}
+          draft={draft}
+          onDraftChange={onDraftChange}
+        />
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <DatetimePickerInput
+            id="adv-cash-from-date"
+            label={isPt ? "Data da parcela (de)" : "Installment date (from)"}
+            value={draft.fromDate}
+            onChange={(fromDate) => onDraftChange({ ...draft, fromDate })}
+          />
+          <DatetimePickerInput
+            id="adv-cash-to-date"
+            label={isPt ? "Data da parcela (até)" : "Installment date (to)"}
+            value={draft.toDate}
+            onChange={(toDate) => onDraftChange({ ...draft, toDate })}
           />
         </div>
 

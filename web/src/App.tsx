@@ -181,14 +181,58 @@ const conversationsRoute = createRoute({
   ),
 });
 
+function CashTransactionsRouteView() {
+  const searchStr = useRouterState({
+    select: (s) => (typeof s.location.searchStr === "string" ? s.location.searchStr : ""),
+  });
+  const accountKey = new URLSearchParams(searchStr).get("user_bank_account_id") ?? "all";
+  return <CashTransactionsPage key={accountKey} urlSearch={searchStr} />;
+}
+
 const cashRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/cash",
   component: () => (
     <ProtectedRoute>
-      <CashTransactionsPage />
+      <CashTransactionsRouteView />
     </ProtectedRoute>
   ),
+});
+
+const cashNewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/cash/new",
+  component: () => (
+    <ProtectedRoute>
+      <CashTransactionsPage view="new" />
+    </ProtectedRoute>
+  ),
+});
+
+const cashShowRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/cash/$transactionId",
+  component: () => {
+    const { transactionId } = cashShowRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <CashTransactionsPage view="show" transactionId={Number(transactionId)} />
+      </ProtectedRoute>
+    );
+  },
+});
+
+const cashEditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/cash/$transactionId/edit",
+  component: () => {
+    const { transactionId } = cashEditRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <CashTransactionsPage view="edit" transactionId={Number(transactionId)} />
+      </ProtectedRoute>
+    );
+  },
 });
 
 function CardTransactionsRouteView() {
@@ -585,6 +629,9 @@ const routeTree = rootRoute.addChildren([
   friendsRoute,
   conversationsRoute,
   cashRoute,
+  cashNewRoute,
+  cashShowRoute,
+  cashEditRoute,
   cardTransactionsRoute,
   cardTransactionsNewRoute,
   cardTransactionsShowRoute,
