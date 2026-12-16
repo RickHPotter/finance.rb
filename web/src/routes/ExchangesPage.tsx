@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { FormScreenShell, IndexActionLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,10 +18,11 @@ import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
 
-export function ExchangesPage() {
+export function ExchangesPage({ view = "index" }: { view?: "index" | "new" } = {}) {
   const { locale } = useAuth();
   const t = getTranslations(locale);
   const queryClient = useQueryClient();
+  const navigate = useSafeNavigate();
 
   const [selectedCashId, setSelectedCashId] = useState<string>("");
   const [entityId, setEntityId] = useState<string>("");
@@ -81,6 +83,7 @@ export function ExchangesPage() {
       void queryClient.invalidateQueries({
         queryKey: ["entity-transactions", "CashTransaction", activeCashId],
       });
+      if (view === "new") navigate("/exchanges");
     },
     onError: (err) => {
       setErrorMessage(
@@ -96,6 +99,7 @@ export function ExchangesPage() {
       void queryClient.invalidateQueries({
         queryKey: ["entity-transactions", "CashTransaction", activeCashId],
       });
+      if (view === "new") navigate("/exchanges");
     },
     onError: (err) => {
       setErrorMessage(
@@ -104,18 +108,10 @@ export function ExchangesPage() {
     },
   });
 
-  return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>{t.exchangesTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {errorMessage && (
-            <p className="text-sm text-destructive" role="alert">
-              {errorMessage}
-            </p>
-          )}
+  if (view === "new") {
+    return (
+      <FormScreenShell title={t.newExchange} backTo="/exchanges" errorText={errorMessage}>
+        <div className="space-y-4">
           <div className="grid gap-3 md:grid-cols-3">
             <div className="space-y-1">
               <Label htmlFor="exchange-cash-tx">Source Cash Transaction</Label>
@@ -213,14 +209,43 @@ export function ExchangesPage() {
           >
             Save Split
           </Button>
-        </CardContent>
-      </Card>
+        </div>
+      </FormScreenShell>
+    );
+  }
 
+  return (
+    <div className="w-full space-y-6">
       <Card>
-        <CardHeader>
-          <CardTitle>Active Splits ({etQuery.data?.entity_transactions.length ?? 0})</CardTitle>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>
+            {t.exchangesTitle}{" "}
+            <span className="text-xs font-normal text-muted-foreground">
+              ({etQuery.data?.entity_transactions.length ?? 0})
+            </span>
+          </CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Source Cash Transaction"
+              className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
+              value={activeCashId || ""}
+              onChange={(e) => setSelectedCashId(e.target.value)}
+            >
+              {(cashQuery.data?.transactions ?? []).map((tx) => (
+                <option key={tx.id} value={tx.id}>
+                  {tx.description} ({formatCents(tx.price)})
+                </option>
+              ))}
+            </select>
+            <IndexActionLink to="/exchanges/new" label={t.newExchange} />
+          </div>
         </CardHeader>
         <CardContent className="space-y-3">
+          {errorMessage && (
+            <p className="text-sm text-destructive" role="alert">
+              {errorMessage}
+            </p>
+          )}
           {(etQuery.data?.entity_transactions ?? []).map((et) => (
             <div
               key={et.id}

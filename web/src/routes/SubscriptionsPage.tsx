@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ModalDialog } from "@/components/ModalDialog";
+import { FormScreenShell, IndexActionLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,11 +22,12 @@ import { formatCents } from "@/lib/money";
 import type { SubscriptionKind } from "@/types/generated/SubscriptionKind";
 import type { SubscriptionLifecycleEvent } from "@/types/generated/SubscriptionLifecycleEvent";
 
-export function SubscriptionsPage() {
+export function SubscriptionsPage({ view = "index" }: { view?: "index" | "new" } = {}) {
   const { locale } = useAuth();
   const t = getTranslations(locale);
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
   const queryClient = useQueryClient();
+  const navigate = useSafeNavigate();
 
   const [description, setDescription] = useState("");
   const [kind, setKind] = useState<SubscriptionKind>("expense");
@@ -67,6 +69,7 @@ export function SubscriptionsPage() {
       setDescription("");
       setNotice(null);
       void queryClient.invalidateQueries({ queryKey: ["subscriptions"] });
+      if (view === "new") navigate("/subscriptions");
     },
     onError: onErr,
   });
@@ -110,54 +113,51 @@ export function SubscriptionsPage() {
 
   const detail = detailQuery.data;
 
-  return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>{t.subscriptionsTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {notice && (
-            <p className="text-sm text-muted-foreground" role="status">
-              {notice}
-            </p>
-          )}
-          <div className="grid gap-3 md:grid-cols-3">
-            <div className="space-y-1">
-              <Label htmlFor="sub-desc">{t.descriptionLabel}</Label>
-              <Input
-                id="sub-desc"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="sub-kind">Kind</Label>
-              <select
-                id="sub-kind"
-                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
-                value={kind}
-                onChange={(e) =>
-                  setKind(e.target.value === "income" ? "income" : "expense")
-                }
-              >
-                <option value="expense">expense</option>
-                <option value="income">income</option>
-              </select>
-            </div>
-            <div className="flex items-end">
-              <Button disabled={!description.trim()} onClick={() => createMutation.mutate()}>
-                Create Subscription
-              </Button>
-            </div>
+  if (view === "new") {
+    return (
+      <FormScreenShell title={t.newSubscription} backTo="/subscriptions" errorText={notice}>
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="space-y-1">
+            <Label htmlFor="sub-desc">{t.descriptionLabel}</Label>
+            <Input
+              id="sub-desc"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
           </div>
-        </CardContent>
-      </Card>
+          <div className="space-y-1">
+            <Label htmlFor="sub-kind">Kind</Label>
+            <select
+              id="sub-kind"
+              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+              value={kind}
+              onChange={(e) => setKind(e.target.value === "income" ? "income" : "expense")}
+            >
+              <option value="expense">expense</option>
+              <option value="income">income</option>
+            </select>
+          </div>
+          <div className="flex items-end">
+            <Button disabled={!description.trim()} onClick={() => createMutation.mutate()}>
+              Create Subscription
+            </Button>
+          </div>
+        </div>
+      </FormScreenShell>
+    );
+  }
 
+  return (
+    <div className="w-full space-y-6">
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-          <CardTitle>Subscriptions ({subscriptions.length})</CardTitle>
-          <div className="flex items-center gap-2">
+          <CardTitle>
+            {t.subscriptionsTitle}{" "}
+            <span className="text-xs font-normal text-muted-foreground">
+              ({subscriptions.length})
+            </span>
+          </CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Filter status"
               className="rounded-md border border-border bg-background px-2 py-1 text-sm"
@@ -178,9 +178,15 @@ export function SubscriptionsPage() {
                 Bulk Pause ({selectedIds.length})
               </Button>
             )}
+            <IndexActionLink to="/subscriptions/new" label={t.newSubscription} />
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
+          {notice && (
+            <p className="text-sm text-muted-foreground" role="status">
+              {notice}
+            </p>
+          )}
           {subscriptions.map((sub) => (
             <div
               key={sub.id}

@@ -108,8 +108,20 @@ describe("ExchangesPage", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Shared Exchanges")).toBeInTheDocument();
-      expect(screen.getByText("Active Splits (1)")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "New exchange" })).toBeInTheDocument();
       expect(screen.getByText("pending")).toBeInTheDocument();
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <ExchangesPage view="new" />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Save Split" })).toBeInTheDocument();
     });
   });
 });

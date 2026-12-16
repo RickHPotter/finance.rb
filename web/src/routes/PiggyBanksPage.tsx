@@ -3,6 +3,7 @@ import { useState } from "react";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { DatetimePickerInput } from "@/components/DatetimePickerInput";
 import { ModalDialog } from "@/components/ModalDialog";
+import { FormScreenShell, IndexActionLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,11 +23,12 @@ import { getTranslations, translateErrorKey } from "@/lib/i18n";
 import { formatCents, todayIsoDate } from "@/lib/money";
 import type { ReconciliationPlanDto } from "@/types/generated/ReconciliationPlanDto";
 
-export function PiggyBanksPage() {
+export function PiggyBanksPage({ view = "index" }: { view?: "index" | "new" } = {}) {
   const { locale } = useAuth();
   const t = getTranslations(locale);
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
   const queryClient = useQueryClient();
+  const navigate = useSafeNavigate();
 
   const [sourceCashId, setSourceCashId] = useState("");
   const [returnDate, setReturnDate] = useState(() => todayIsoDate());
@@ -79,6 +81,7 @@ export function PiggyBanksPage() {
     onSuccess: () => {
       setNotice(null);
       void queryClient.invalidateQueries({ queryKey: ["piggy-banks"] });
+      if (view === "new") navigate("/piggy-banks");
     },
     onError: onErr,
   });
@@ -88,6 +91,7 @@ export function PiggyBanksPage() {
     onSuccess: () => {
       setNotice(null);
       void queryClient.invalidateQueries({ queryKey: ["piggy-banks"] });
+      if (view === "new") navigate("/piggy-banks");
     },
     onError: onErr,
   });
@@ -128,18 +132,10 @@ export function PiggyBanksPage() {
     onError: onErr,
   });
 
-  return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>{t.piggyBanksTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {notice && (
-            <p className="text-sm text-muted-foreground" role="status">
-              {notice}
-            </p>
-          )}
+  if (view === "new") {
+    return (
+      <FormScreenShell title={t.newPiggyBank} backTo="/piggy-banks" errorText={notice}>
+        <div className="space-y-4">
           <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1">
               <Label htmlFor="pb-source">Source Cash Tx</Label>
@@ -184,14 +180,27 @@ export function PiggyBanksPage() {
           >
             Link Piggy Bank
           </Button>
-        </CardContent>
-      </Card>
+        </div>
+      </FormScreenShell>
+    );
+  }
 
+  return (
+    <div className="w-full space-y-6">
       <Card>
-        <CardHeader>
-          <CardTitle>Links ({piggyBanks.length})</CardTitle>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>
+            {t.piggyBanksTitle}{" "}
+            <span className="text-xs font-normal text-muted-foreground">({piggyBanks.length})</span>
+          </CardTitle>
+          <IndexActionLink to="/piggy-banks/new" label={t.newPiggyBank} />
         </CardHeader>
         <CardContent className="space-y-3">
+          {notice && (
+            <p className="text-sm text-muted-foreground" role="status">
+              {notice}
+            </p>
+          )}
           {piggyBanks.map((pb) => (
             <div
               key={pb.id}

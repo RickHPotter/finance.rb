@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
+import { FormScreenShell, IndexActionLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,12 +27,15 @@ import { useNotifications } from "@/lib/notifications";
 
 export function SettingsPage({
   section = "all",
+  view = "index",
 }: {
   section?: "all" | "profile" | "contexts";
+  view?: "index" | "new";
 } = {}) {
   const showProfile = section === "all" || section === "profile";
   const showContexts = section === "all" || section === "contexts";
   const queryClient = useQueryClient();
+  const navigate = useSafeNavigate();
   const { locale, switchContext, refreshMe } = useAuth();
   const { notifyError, notifySuccess } = useNotifications();
   const t = getTranslations(locale);
@@ -141,6 +145,7 @@ export function SettingsPage({
       setErrorText(null);
       setNewContextName("");
       await queryClient.invalidateQueries({ queryKey: ["contexts"] });
+      if (view === "new") navigate("/contexts");
     },
     onError: handleApiError,
   });
@@ -158,8 +163,30 @@ export function SettingsPage({
     }
   };
 
+  if (showContexts && view === "new") {
+    return (
+      <FormScreenShell title={t.createContext} backTo="/contexts" errorText={errorText}>
+        <form className="flex flex-wrap items-end gap-3" onSubmit={handleCreateContext}>
+          <div className="min-w-[240px] flex-1 space-y-1">
+            <Label htmlFor="new-context-name">{t.newContextPlaceholder}</Label>
+            <Input
+              id="new-context-name"
+              placeholder={t.newContextPlaceholder}
+              value={newContextName}
+              onChange={(e) => setNewContextName(e.target.value)}
+              required
+            />
+          </div>
+          <Button type="submit" disabled={createContextMutation.isPending}>
+            {t.createContext}
+          </Button>
+        </form>
+      </FormScreenShell>
+    );
+  }
+
   return (
-    <main className="mx-auto max-w-3xl space-y-6 px-4 py-8">
+    <div className="w-full space-y-6">
       {notice && (
         <Badge variant="secondary" className="w-full justify-start py-1.5">
           {notice}
@@ -255,20 +282,11 @@ export function SettingsPage({
 
       {showContexts && (
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <CardTitle>{t.contextsTitle}</CardTitle>
+          <IndexActionLink to="/contexts/new" label={t.newContext} />
         </CardHeader>
-        <CardContent className="space-y-4">
-          <form className="flex gap-2" onSubmit={handleCreateContext}>
-            <Input
-              placeholder={t.newContextPlaceholder}
-              value={newContextName}
-              onChange={(e) => setNewContextName(e.target.value)}
-            />
-            <Button type="submit" disabled={createContextMutation.isPending}>
-              {t.createContext}
-            </Button>
-          </form>
+        <CardContent>
 
           <ul className="divide-y divide-border rounded-md border border-border">
             {contextsQuery.data?.contexts.map((ctx) => {
@@ -401,6 +419,6 @@ export function SettingsPage({
       </Card>
       </>
       )}
-    </main>
+    </div>
   );
 }

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { BudgetPerformanceCard } from "@/components/BudgetPerformanceCard";
 import { CurrencyInput } from "@/components/CurrencyInput";
+import { FormScreenShell, IndexActionLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,8 +21,9 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
 
-export function BudgetsPage() {
+export function BudgetsPage({ view = "index" }: { view?: "index" | "new" } = {}) {
   const queryClient = useQueryClient();
+  const navigate = useSafeNavigate();
   const { locale } = useAuth();
   const t = getTranslations(locale);
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
@@ -86,6 +88,7 @@ export function BudgetsPage() {
     onSuccess: async () => {
       setErrorText(null);
       await queryClient.invalidateQueries({ queryKey: ["budgets"] });
+      if (view === "new") navigate("/budgets");
     },
     onError: handleApiError,
   });
@@ -99,55 +102,41 @@ export function BudgetsPage() {
     budgetMutation.mutate();
   };
 
-  return (
-    <main className="mx-auto max-w-5xl space-y-6 px-4 py-8">
-      {errorText && (
-        <Badge variant="destructive" className="w-full justify-start py-1.5">
-          {errorText}
-        </Badge>
-      )}
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t.categoriesTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-2">
-          <div className="flex gap-2">
-            <Input
-              placeholder={t.addCategory}
-              value={newCatName}
-              onChange={(e) => setNewCatName(e.target.value)}
-            />
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => newCatName.trim() && catMutation.mutate()}
-            >
-              {t.addCategory}
-            </Button>
+  if (view === "new") {
+    return (
+      <FormScreenShell title={t.createBudget} backTo="/budgets" errorText={errorText}>
+        <div className="space-y-6">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex gap-2">
+              <Input
+                placeholder={t.addCategory}
+                value={newCatName}
+                onChange={(e) => setNewCatName(e.target.value)}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => newCatName.trim() && catMutation.mutate()}
+              >
+                {t.addCategory}
+              </Button>
+            </div>
+            <div className="flex gap-2">
+              <Input
+                placeholder={t.addEntity}
+                value={newEntName}
+                onChange={(e) => setNewEntName(e.target.value)}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => newEntName.trim() && entMutation.mutate()}
+              >
+                {t.addEntity}
+              </Button>
+            </div>
           </div>
-          <div className="flex gap-2">
-            <Input
-              placeholder={t.addEntity}
-              value={newEntName}
-              onChange={(e) => setNewEntName(e.target.value)}
-            />
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => newEntName.trim() && entMutation.mutate()}
-            >
-              {t.addEntity}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t.budgetsTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
           <form className="grid gap-3 sm:grid-cols-4" onSubmit={handleCreateBudget}>
             <div className="space-y-1">
               <Label htmlFor="b-year">Year</Label>
@@ -221,13 +210,31 @@ export function BudgetsPage() {
                 </button>
               ))}
             </div>
-            <div>
+            <div className="sm:col-span-4">
               <Button type="submit" disabled={budgetMutation.isPending}>
                 {t.createBudget}
               </Button>
             </div>
           </form>
+        </div>
+      </FormScreenShell>
+    );
+  }
 
+  return (
+    <div className="w-full space-y-6">
+      {errorText && (
+        <Badge variant="destructive" className="w-full justify-start py-1.5">
+          {errorText}
+        </Badge>
+      )}
+
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>{t.budgetsTitle}</CardTitle>
+          <IndexActionLink to="/budgets/new" label={t.newBudget} />
+        </CardHeader>
+        <CardContent>
           <ul className="space-y-3">
             {(Array.isArray(budgetsQuery.data?.budgets)
               ? budgetsQuery.data.budgets
@@ -247,6 +254,6 @@ export function BudgetsPage() {
           </ul>
         </CardContent>
       </Card>
-    </main>
+    </div>
   );
 }

@@ -173,7 +173,7 @@ export function DonationPage() {
   };
 
   return (
-    <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 text-left">
+    <div className="w-full space-y-6 text-left">
       <div className="space-y-2">
         <h1 className="text-2xl font-bold tracking-tight">
           {isPt ? "Suporte a Nossa Causa" : "Support Our Cause"}
@@ -274,6 +274,6 @@ export function DonationPage() {
           </div>
         )}
       </ModalDialog>
-    </main>
+    </div>
   );
 }

@@ -110,22 +110,41 @@ describe("CategoriesPage", () => {
       expect(screen.getByText("Categories & Hierarchy")).toBeInTheDocument();
       expect(screen.getByText("Child #10")).toBeInTheDocument();
       expect(screen.getByText(/Contrast 17\.4:1/)).toBeInTheDocument();
-      expect(screen.getByText("Strict Category Merge")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "New category" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Strict Category Merge" })).toBeInTheDocument();
     });
 
-    // Open curated Rails swatch palette and pick a swatch
-    fireEvent.click(screen.getByRole("button", { name: "Colour palette" }));
-    fireEvent.click(screen.getByRole("button", { name: "Emerald" }));
-    expect((screen.getByLabelText("Hex Colour") as HTMLInputElement).value).toBe("#10b981");
+    // Trigger strict merge modal from header action
+    fireEvent.click(screen.getByRole("button", { name: "Strict Category Merge" }));
+    await waitFor(() => {
+      expect(screen.getByRole("dialog", { name: "Strict Category Merge" })).toBeInTheDocument();
+    });
 
-    // Trigger strict merge preview modal
     fireEvent.change(screen.getByLabelText("Source Category"), { target: { value: "11" } });
     fireEvent.change(screen.getByLabelText("Destination Category"), { target: { value: "10" } });
     fireEvent.click(screen.getByRole("button", { name: "Preview Merge" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("dialog", { name: "Strict Category Merge" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Confirm Merge" })).toBeInTheDocument();
     });
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
+
+    // Dedicated /categories/new form renders WCAG ColourPickerField
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <CategoriesPage view="new" />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Colour palette" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Colour palette" }));
+    fireEvent.click(screen.getByRole("button", { name: "Emerald" }));
+    expect((screen.getByLabelText("Hex Colour") as HTMLInputElement).value).toBe("#10b981");
   });
 });

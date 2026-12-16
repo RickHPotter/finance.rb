@@ -71,7 +71,7 @@ export function ConversationsPage() {
     friendshipsQuery.data?.friendships.filter((f) => f.state === "accepted") ?? [];
 
   return (
-    <main className="mx-auto grid max-w-5xl gap-6 px-4 py-8 md:grid-cols-3">
+    <div className="grid w-full gap-6 md:grid-cols-3">
       <Card className="md:col-span-1">
         <CardHeader className="space-y-3">
           <div className="flex items-center justify-between">
@@ -245,6 +245,6 @@ export function ConversationsPage() {
           )}
         </CardContent>
       </Card>
-    </main>
+    </div>
   );
 }

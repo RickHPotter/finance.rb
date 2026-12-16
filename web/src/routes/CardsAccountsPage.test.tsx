@@ -104,7 +104,22 @@ describe("CardsAccountsPage", () => {
       expect(screen.getByText("Main Checking")).toBeInTheDocument();
       expect(screen.getByText("Nu Platinum")).toBeInTheDocument();
       expect(screen.getByText("02/2027")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "New bank account" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "New card" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Add bank account" })).not.toBeInTheDocument();
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <CardsAccountsPage section="cards" view="new" />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
       expect(document.getElementById("card-credit-limit")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Add card" })).toBeInTheDocument();
     });
   });
 });

@@ -296,7 +296,7 @@ export function CardTransactionsPage({
   };
 
   return (
-    <main className="mx-auto w-full max-w-5xl space-y-4 px-2 py-4 sm:px-4">
+    <div className="w-full space-y-4">
       {errorText && (
         <Badge variant="destructive" className="w-full justify-start py-1.5">
           {errorText}
@@ -602,6 +602,6 @@ export function CardTransactionsPage({
           </div>
         </form>
       </ModalDialog>
-    </main>
+    </div>
   );
 }

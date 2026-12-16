@@ -1,15 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import { FormScreenShell, IndexActionLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { ApiClientError, createEntityApi, listEntities } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
 
-export function EntitiesPage() {
+export function EntitiesPage({ view = "index" }: { view?: "index" | "new" } = {}) {
   const queryClient = useQueryClient();
+  const navigate = useSafeNavigate();
   const { locale } = useAuth();
   const t = getTranslations(locale);
 
@@ -27,6 +30,7 @@ export function EntitiesPage() {
       setErrorText(null);
       setEntityName("");
       await queryClient.invalidateQueries({ queryKey: ["entities"] });
+      if (view === "new") navigate("/entities");
     },
     onError: (err) => {
       setErrorText(
@@ -47,8 +51,30 @@ export function EntitiesPage() {
     ? entitiesQuery.data.entities
     : [];
 
+  if (view === "new") {
+    return (
+      <FormScreenShell title={t.addEntity} backTo="/entities" errorText={errorText}>
+        <form className="flex flex-wrap items-end gap-3" onSubmit={handleSubmit}>
+          <div className="min-w-[240px] flex-1 space-y-1">
+            <Label htmlFor="entity-name-input">{t.entityNamePlaceholder}</Label>
+            <Input
+              id="entity-name-input"
+              placeholder={t.entityNamePlaceholder}
+              value={entityName}
+              onChange={(e) => setEntityName(e.target.value)}
+              required
+            />
+          </div>
+          <Button type="submit" disabled={createMutation.isPending}>
+            {t.addEntity}
+          </Button>
+        </form>
+      </FormScreenShell>
+    );
+  }
+
   return (
-    <main className="mx-auto max-w-4xl space-y-6 px-4 py-8">
+    <div className="w-full space-y-6">
       {errorText && (
         <Badge variant="destructive" className="w-full justify-start py-1.5">
           {errorText}
@@ -56,23 +82,11 @@ export function EntitiesPage() {
       )}
 
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <CardTitle>{t.entitiesTitle}</CardTitle>
+          <IndexActionLink to="/entities/new" label={t.newEntity} />
         </CardHeader>
-        <CardContent className="space-y-4">
-          <form className="flex flex-wrap gap-2" onSubmit={handleSubmit}>
-            <Input
-              className="max-w-xs"
-              placeholder={t.entityNamePlaceholder}
-              value={entityName}
-              onChange={(e) => setEntityName(e.target.value)}
-              required
-            />
-            <Button type="submit" disabled={createMutation.isPending}>
-              {t.addEntity}
-            </Button>
-          </form>
-
+        <CardContent>
           <ul className="divide-y divide-border rounded-md border border-border text-sm">
             {entities.map((ent) => (
               <li
@@ -94,6 +108,6 @@ export function EntitiesPage() {
           </ul>
         </CardContent>
       </Card>
-    </main>
+    </div>
   );
 }

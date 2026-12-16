@@ -79,7 +79,7 @@ export function MonthlyAnalysisPage() {
   const data = analysisQuery.data;
 
   return (
-    <main className="mx-auto w-full max-w-5xl space-y-5 px-2 py-4 sm:px-4">
+    <div className="w-full space-y-5">
       <div
         role="tablist"
         aria-label={t.subBalance}
@@ -338,6 +338,6 @@ export function MonthlyAnalysisPage() {
           </Card>
         </section>
       )}
-    </main>
+    </div>
   );
 }

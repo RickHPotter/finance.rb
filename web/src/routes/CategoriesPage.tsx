@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ColourPickerField } from "@/components/ColourPickerField";
 import { ModalDialog } from "@/components/ModalDialog";
+import { FormScreenShell, IndexActionLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,10 +23,11 @@ import { formatCents } from "@/lib/money";
 import type { CategoryMergePlanDto } from "@/types/generated/CategoryMergePlanDto";
 import type { TextColourMode } from "@/types/generated/TextColourMode";
 
-export function CategoriesPage() {
+export function CategoriesPage({ view = "index" }: { view?: "index" | "new" } = {}) {
   const { locale } = useAuth();
   const t = getTranslations(locale);
   const queryClient = useQueryClient();
+  const navigate = useSafeNavigate();
 
   const [name, setName] = useState("");
   const [colour, setColour] = useState("#0f172a");
@@ -69,6 +71,7 @@ export function CategoriesPage() {
       setName("");
       setNotice(null);
       void queryClient.invalidateQueries({ queryKey: ["categories"] });
+      if (view === "new") navigate("/categories");
     },
     onError: onErr,
   });
@@ -123,18 +126,10 @@ export function CategoriesPage() {
     onError: onErr,
   });
 
-  return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>{t.categoriesHierarchyTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {notice && (
-            <p className="text-sm text-destructive" role="status">
-              {notice}
-            </p>
-          )}
+  if (view === "new") {
+    return (
+      <FormScreenShell title={t.addCategory} backTo="/categories" errorText={notice}>
+        <div className="space-y-4">
           <div className="grid gap-3 md:grid-cols-3">
             <div className="space-y-1">
               <Label htmlFor="cat-name">Category Name</Label>
@@ -176,6 +171,36 @@ export function CategoriesPage() {
             manualTextColour={manualTextColour}
             onChangeManualTextColour={setManualTextColour}
           />
+        </div>
+      </FormScreenShell>
+    );
+  }
+
+  return (
+    <div className="w-full space-y-6">
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>{t.categoriesHierarchyTitle}</CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setMergePlan(null);
+                setMergeModalOpen(true);
+              }}
+            >
+              {t.categoryMergeTitle}
+            </Button>
+            <IndexActionLink to="/categories/new" label={t.newCategory} />
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {notice && (
+            <p className="text-sm text-destructive" role="status">
+              {notice}
+            </p>
+          )}
 
           <div className="space-y-2">
             {categories.map((cat) => (
@@ -223,12 +248,13 @@ export function CategoriesPage() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t.categoryMergeTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid gap-3 md:grid-cols-3">
+      <ModalDialog
+        open={mergeModalOpen}
+        title={t.categoryMergeTitle}
+        onClose={() => setMergeModalOpen(false)}
+      >
+        <div className="space-y-4 text-sm">
+          <div className="grid gap-3 md:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor="merge-source">Source Category</Label>
               <select
@@ -265,62 +291,55 @@ export function CategoriesPage() {
                   ))}
               </select>
             </div>
-            <div className="flex items-end gap-2">
-              <Button
-                variant="secondary"
-                disabled={!mergeSourceId || !mergeDestId}
-                onClick={() => previewMergeMutation.mutate()}
-              >
-                Preview Merge
-              </Button>
-            </div>
           </div>
-        </CardContent>
-      </Card>
 
-      <ModalDialog
-        open={mergeModalOpen && mergePlan !== null}
-        title={t.categoryMergeTitle}
-        onClose={() => setMergeModalOpen(false)}
-      >
-        {mergePlan && (
-          <div className="space-y-4 text-sm">
-            <div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-muted/30 p-3 text-xs sm:grid-cols-4">
-              <div>
-                <div className="text-muted-foreground">Outcome</div>
-                <div className="font-semibold">{mergePlan.outcome}</div>
+          {mergePlan && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-muted/30 p-3 text-xs sm:grid-cols-4">
+                <div>
+                  <div className="text-muted-foreground">Outcome</div>
+                  <div className="font-semibold">{mergePlan.outcome}</div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Transfers</div>
+                  <div className="font-mono font-semibold">{mergePlan.transfer_count}</div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Collapses</div>
+                  <div className="font-mono font-semibold">{mergePlan.collapse_count}</div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Conflicts</div>
+                  <div className="font-mono font-semibold">{mergePlan.conflict_count}</div>
+                </div>
               </div>
-              <div>
-                <div className="text-muted-foreground">Transfers</div>
-                <div className="font-mono font-semibold">{mergePlan.transfer_count}</div>
-              </div>
-              <div>
-                <div className="text-muted-foreground">Collapses</div>
-                <div className="font-mono font-semibold">{mergePlan.collapse_count}</div>
-              </div>
-              <div>
-                <div className="text-muted-foreground">Conflicts</div>
-                <div className="font-mono font-semibold">{mergePlan.conflict_count}</div>
-              </div>
-            </div>
-            {mergePlan.reason_code && (
-              <Badge variant="destructive">{mergePlan.reason_code}</Badge>
-            )}
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setMergeModalOpen(false)}>
-                {t.closeLabel}
-              </Button>
-              {mergePlan.outcome === "eligible" && (
-                <Button
-                  disabled={applyMergeMutation.isPending}
-                  onClick={() => applyMergeMutation.mutate()}
-                >
-                  Confirm Merge
-                </Button>
+              {mergePlan.reason_code && (
+                <Badge variant="destructive">{mergePlan.reason_code}</Badge>
               )}
             </div>
+          )}
+
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" onClick={() => setMergeModalOpen(false)}>
+              {t.closeLabel}
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={!mergeSourceId || !mergeDestId || previewMergeMutation.isPending}
+              onClick={() => previewMergeMutation.mutate()}
+            >
+              Preview Merge
+            </Button>
+            {mergePlan?.outcome === "eligible" && (
+              <Button
+                disabled={applyMergeMutation.isPending}
+                onClick={() => applyMergeMutation.mutate()}
+              >
+                Confirm Merge
+              </Button>
+            )}
           </div>
-        )}
+        </div>
       </ModalDialog>
     </div>
   );

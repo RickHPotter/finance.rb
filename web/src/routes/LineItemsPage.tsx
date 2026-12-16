@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { FormScreenShell, IndexActionLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,10 +29,11 @@ interface DraftItem {
   intent: "" | FriendNotificationIntent;
 }
 
-export function LineItemsPage() {
+export function LineItemsPage({ view = "index" }: { view?: "index" | "new" } = {}) {
   const { locale } = useAuth();
   const t = getTranslations(locale);
   const queryClient = useQueryClient();
+  const navigate = useSafeNavigate();
 
   const [selectedCashId, setSelectedCashId] = useState("");
   const [drafts, setDrafts] = useState<DraftItem[]>([
@@ -69,24 +71,17 @@ export function LineItemsPage() {
       void queryClient.invalidateQueries({
         queryKey: ["line-items", "CashTransaction", activeCashId],
       });
+      if (view === "new") navigate("/line-items");
     },
     onError: (err) => {
       setNotice(err instanceof ApiClientError ? translateErrorKey(locale, err.body.error_key) : t.errors.generic);
     },
   });
 
-  return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>{t.lineItemsTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {notice && (
-            <p className="text-sm text-muted-foreground" role="status">
-              {notice}
-            </p>
-          )}
+  if (view === "new") {
+    return (
+      <FormScreenShell title={t.newLineItems} backTo="/line-items" errorText={notice}>
+        <div className="space-y-4">
           <div className="space-y-1">
             <Label htmlFor="li-cash-select">Cash Transaction</Label>
             <select
@@ -209,14 +204,43 @@ export function LineItemsPage() {
               Save Line Items
             </Button>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </FormScreenShell>
+    );
+  }
 
+  return (
+    <div className="w-full space-y-6">
       <Card>
-        <CardHeader>
-          <CardTitle>Persisted Lines ({lineItemsQuery.data?.line_items.length ?? 0})</CardTitle>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>
+            {t.lineItemsTitle}{" "}
+            <span className="text-xs font-normal text-muted-foreground">
+              ({lineItemsQuery.data?.line_items.length ?? 0})
+            </span>
+          </CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Cash Transaction"
+              className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
+              value={activeCashId || ""}
+              onChange={(e) => setSelectedCashId(e.target.value)}
+            >
+              {(cashQuery.data?.transactions ?? []).map((tx) => (
+                <option key={tx.id} value={tx.id}>
+                  {tx.description} ({formatCents(tx.price)})
+                </option>
+              ))}
+            </select>
+            <IndexActionLink to="/line-items/new" label={t.newLineItems} />
+          </div>
         </CardHeader>
         <CardContent className="space-y-2">
+          {notice && (
+            <p className="text-sm text-muted-foreground" role="status">
+              {notice}
+            </p>
+          )}
           {(lineItemsQuery.data?.line_items ?? []).map((li) => (
             <div key={li.id} className="flex items-center justify-between rounded border border-border p-3 text-sm">
               <div className="flex items-center gap-2">

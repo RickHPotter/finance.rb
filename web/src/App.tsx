@@ -12,6 +12,7 @@ import {
 } from "@tanstack/react-router";
 import { AppShell } from "@/components/AppShell";
 import { AppTabs } from "@/components/AppTabs";
+import { RouteNavProvider } from "@/components/ScreenChrome";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { NotificationProvider } from "@/lib/notifications";
 import { AuditsPage } from "@/routes/AuditsPage";
@@ -55,6 +56,7 @@ function resolveLandingPath(landingPage?: string | null): string {
 
 function ShellLayout() {
   const { isAuthenticated, isLoading } = useAuth();
+  const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   const isAuthScreen =
@@ -65,12 +67,14 @@ function ShellLayout() {
       pathname !== "/donate");
 
   return (
-    <AppShell
-      isAuthScreen={isAuthScreen}
-      navSlot={isAuthenticated ? <AppTabs /> : undefined}
-    >
-      <Outlet />
-    </AppShell>
+    <RouteNavProvider onNavigate={(to) => void navigate({ to })}>
+      <AppShell
+        isAuthScreen={isAuthScreen}
+        navSlot={isAuthenticated ? <AppTabs /> : undefined}
+      >
+        <Outlet />
+      </AppShell>
+    </RouteNavProvider>
   );
 }
 
@@ -147,6 +151,16 @@ const contextsRoute = createRoute({
   ),
 });
 
+const contextsNewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/contexts/new",
+  component: () => (
+    <ProtectedRoute>
+      <SettingsPage section="contexts" view="new" />
+    </ProtectedRoute>
+  ),
+});
+
 const friendsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/friends",
@@ -197,12 +211,32 @@ const accountsRoute = createRoute({
   ),
 });
 
+const accountsNewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/accounts/new",
+  component: () => (
+    <ProtectedRoute>
+      <CardsAccountsPage section="accounts" view="new" />
+    </ProtectedRoute>
+  ),
+});
+
 const cardsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/cards",
   component: () => (
     <ProtectedRoute>
       <CardsAccountsPage section="cards" />
+    </ProtectedRoute>
+  ),
+});
+
+const cardsNewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/cards/new",
+  component: () => (
+    <ProtectedRoute>
+      <CardsAccountsPage section="cards" view="new" />
     </ProtectedRoute>
   ),
 });
@@ -217,12 +251,32 @@ const entitiesRoute = createRoute({
   ),
 });
 
+const entitiesNewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/entities/new",
+  component: () => (
+    <ProtectedRoute>
+      <EntitiesPage view="new" />
+    </ProtectedRoute>
+  ),
+});
+
 const budgetsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/budgets",
   component: () => (
     <ProtectedRoute>
       <BudgetsPage />
+    </ProtectedRoute>
+  ),
+});
+
+const budgetsNewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/budgets/new",
+  component: () => (
+    <ProtectedRoute>
+      <BudgetsPage view="new" />
     </ProtectedRoute>
   ),
 });
@@ -247,12 +301,32 @@ const exchangesRoute = createRoute({
   ),
 });
 
+const exchangesNewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/exchanges/new",
+  component: () => (
+    <ProtectedRoute>
+      <ExchangesPage view="new" />
+    </ProtectedRoute>
+  ),
+});
+
 const piggyBanksRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/piggy-banks",
   component: () => (
     <ProtectedRoute>
       <PiggyBanksPage />
+    </ProtectedRoute>
+  ),
+});
+
+const piggyBanksNewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/piggy-banks/new",
+  component: () => (
+    <ProtectedRoute>
+      <PiggyBanksPage view="new" />
     </ProtectedRoute>
   ),
 });
@@ -277,12 +351,32 @@ const categoriesRoute = createRoute({
   ),
 });
 
+const categoriesNewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/categories/new",
+  component: () => (
+    <ProtectedRoute>
+      <CategoriesPage view="new" />
+    </ProtectedRoute>
+  ),
+});
+
 const lineItemsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/line-items",
   component: () => (
     <ProtectedRoute>
       <LineItemsPage />
+    </ProtectedRoute>
+  ),
+});
+
+const lineItemsNewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/line-items/new",
+  component: () => (
+    <ProtectedRoute>
+      <LineItemsPage view="new" />
     </ProtectedRoute>
   ),
 });
@@ -297,12 +391,32 @@ const subscriptionsRoute = createRoute({
   ),
 });
 
+const subscriptionsNewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/subscriptions/new",
+  component: () => (
+    <ProtectedRoute>
+      <SubscriptionsPage view="new" />
+    </ProtectedRoute>
+  ),
+});
+
 const fiscalImportsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/fiscal-imports",
   component: () => (
     <ProtectedRoute>
       <FiscalImportsPage />
+    </ProtectedRoute>
+  ),
+});
+
+const fiscalImportsNewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/fiscal-imports/new",
+  component: () => (
+    <ProtectedRoute>
+      <FiscalImportsPage view="new" />
     </ProtectedRoute>
   ),
 });
@@ -319,22 +433,33 @@ const routeTree = rootRoute.addChildren([
   healthcheckRoute,
   settingsRoute,
   contextsRoute,
+  contextsNewRoute,
   friendsRoute,
   conversationsRoute,
   cashRoute,
   cardTransactionsRoute,
   accountsRoute,
+  accountsNewRoute,
   cardsRoute,
+  cardsNewRoute,
   entitiesRoute,
+  entitiesNewRoute,
   budgetsRoute,
+  budgetsNewRoute,
   analysisRoute,
   exchangesRoute,
+  exchangesNewRoute,
   piggyBanksRoute,
+  piggyBanksNewRoute,
   auditsRoute,
   categoriesRoute,
+  categoriesNewRoute,
   lineItemsRoute,
+  lineItemsNewRoute,
   subscriptionsRoute,
+  subscriptionsNewRoute,
   fiscalImportsRoute,
+  fiscalImportsNewRoute,
   donateRoute,
 ]);
 

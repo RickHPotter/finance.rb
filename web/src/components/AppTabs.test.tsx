@@ -166,7 +166,16 @@ describe("AppTabs 2-tier navigation parity", () => {
       expect(screen.getByRole("tab", { name: /Cash/ })).toBeInTheDocument();
       expect(screen.getByRole("tab", { name: /Hub/ })).toBeInTheDocument();
       expect(screen.getByRole("tab", { name: /Profile/ })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Pix" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Budget" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Investment" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Subscriptions" })).toBeInTheDocument();
     });
+
+    // Cash menu only exposes the 4 Rails sub-tabs (no Line Items / Fiscal Import / Exchanges)
+    expect(screen.queryByRole("tab", { name: "Line Items" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Fiscal Import" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Exchanges" })).not.toBeInTheDocument();
 
     // Non-admin user on Hub does not see Health Check / Audit tabs
     expect(screen.queryByRole("tab", { name: /Audit/ })).not.toBeInTheDocument();

@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { CurrencyInput } from "@/components/CurrencyInput";
+import { ModalDialog } from "@/components/ModalDialog";
+import { FormScreenShell, IndexActionLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,12 +27,15 @@ import type { ReferenceMergeMode } from "@/types/generated/ReferenceMergeMode";
 
 export function CardsAccountsPage({
   section = "all",
+  view = "index",
 }: {
   section?: "all" | "accounts" | "cards";
+  view?: "index" | "new";
 } = {}) {
   const showAccounts = section === "all" || section === "accounts";
   const showCards = section === "all" || section === "cards";
   const queryClient = useQueryClient();
+  const navigate = useSafeNavigate();
   const { locale } = useAuth();
   const t = getTranslations(locale);
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
@@ -48,6 +53,7 @@ export function CardsAccountsPage({
   const [srcMonthYear, setSrcMonthYear] = useState("2027-02");
   const [dstMonthYear, setDstMonthYear] = useState("2027-03");
   const [mergeMode, setMergeMode] = useState<ReferenceMergeMode>("combine_into_target");
+  const [mergeModalOpen, setMergeModalOpen] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const banksQuery = useQuery({ queryKey: ["banks"], queryFn: listBanks });
@@ -92,6 +98,7 @@ export function CardsAccountsPage({
       setErrorText(null);
       setAccName("");
       await queryClient.invalidateQueries({ queryKey: ["user_bank_accounts"] });
+      if (view === "new") navigate("/accounts");
     },
     onError: handleApiError,
   });
@@ -113,6 +120,7 @@ export function CardsAccountsPage({
       setErrorText(null);
       setCardName("");
       await queryClient.invalidateQueries({ queryKey: ["user_cards"] });
+      if (view === "new") navigate("/cards");
     },
     onError: handleApiError,
   });
@@ -131,6 +139,7 @@ export function CardsAccountsPage({
     },
     onSuccess: async () => {
       setErrorText(null);
+      setMergeModalOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["card_references", effectiveRefCardId] });
     },
     onError: handleApiError,
@@ -146,8 +155,145 @@ export function CardsAccountsPage({
     createCardMutation.mutate();
   };
 
+  if (view === "new" && section === "accounts") {
+    return (
+      <FormScreenShell title={t.createAccount} backTo="/accounts" errorText={errorText}>
+        <form className="grid gap-4 sm:grid-cols-2" onSubmit={handleCreateAcc}>
+          <div className="space-y-1">
+            <Label htmlFor="acc-bank">{t.bankAccountsTitle}</Label>
+            <select
+              id="acc-bank"
+              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+              value={accBankId || banks[0]?.id || ""}
+              onChange={(e) => setAccBankId(e.target.value)}
+            >
+              {banks.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.bank_name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="acc-name">{t.bankAccountLabel}</Label>
+            <Input
+              id="acc-name"
+              placeholder={t.bankAccountLabel}
+              value={accName}
+              onChange={(e) => setAccName(e.target.value)}
+              required
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <Button type="submit" disabled={createAccMutation.isPending}>
+              {t.createAccount}
+            </Button>
+          </div>
+        </form>
+      </FormScreenShell>
+    );
+  }
+
+  if (view === "new") {
+    return (
+      <FormScreenShell title={t.createCard} backTo="/cards" errorText={errorText}>
+        <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" onSubmit={handleCreateCard}>
+          <div className="space-y-1">
+            <Label htmlFor="card-catalog">{t.userCardsTitle}</Label>
+            <select
+              id="card-catalog"
+              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+              value={cardId || cardsCatalog[0]?.id || ""}
+              onChange={(e) => setCardId(e.target.value)}
+            >
+              {cardsCatalog.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.card_name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="card-name">{t.cardLabel}</Label>
+            <Input
+              id="card-name"
+              placeholder={t.cardLabel}
+              value={cardName}
+              onChange={(e) => setCardName(e.target.value)}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="card-kind">{t.cardKindLabel}</Label>
+            <select
+              id="card-kind"
+              aria-label={t.cardKindLabel}
+              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+              value={cardKind}
+              onChange={(e) => setCardKind(e.target.value as "credit" | "prepaid" | "debit")}
+            >
+              <option value="credit">credit</option>
+              <option value="prepaid">prepaid</option>
+              <option value="debit">debit</option>
+            </select>
+          </div>
+          {cardKind === "credit" && (
+            <>
+              <div className="space-y-1">
+                <Label htmlFor="card-due-day">Due day</Label>
+                <Input
+                  id="card-due-day"
+                  type="number"
+                  value={dueDay}
+                  onChange={(e) => setDueDay(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="card-closing-days">Days until closing</Label>
+                <Input
+                  id="card-closing-days"
+                  type="number"
+                  value={closingDays}
+                  onChange={(e) => setClosingDays(e.target.value)}
+                />
+              </div>
+              <CurrencyInput
+                id="card-credit-limit"
+                label={t.amountLabel}
+                valueCents={creditLimitCents}
+                onChangeCents={setCreditLimitCents}
+              />
+            </>
+          )}
+          {cardKind === "debit" && (
+            <div className="space-y-1">
+              <Label htmlFor="card-debit-acc">{t.bankAccountLabel}</Label>
+              <select
+                id="card-debit-acc"
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                value={debitBankAccId}
+                onChange={(e) => setDebitBankAccId(e.target.value)}
+              >
+                <option value="">{t.bankAccountLabel}</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name ?? `#${a.id}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className="sm:col-span-2 lg:col-span-3">
+            <Button type="submit" disabled={createCardMutation.isPending}>
+              {t.createCard}
+            </Button>
+          </div>
+        </form>
+      </FormScreenShell>
+    );
+  }
+
   return (
-    <main className="mx-auto max-w-5xl space-y-6 px-4 py-8">
+    <div className="w-full space-y-6">
       {errorText && (
         <Badge variant="destructive" className="w-full justify-start py-1.5">
           {errorText}
@@ -156,32 +302,11 @@ export function CardsAccountsPage({
 
       {showAccounts && (
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
             <CardTitle>{t.bankAccountsTitle}</CardTitle>
+            <IndexActionLink to="/accounts/new" label={t.newAccount} />
           </CardHeader>
-          <CardContent className="space-y-4">
-            <form className="flex flex-wrap gap-2" onSubmit={handleCreateAcc}>
-              <select
-                className="flex h-9 rounded-md border border-input bg-background px-3 py-1 text-sm"
-                value={accBankId || banks[0]?.id || ""}
-                onChange={(e) => setAccBankId(e.target.value)}
-              >
-                {banks.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.bank_name}
-                  </option>
-                ))}
-              </select>
-              <Input
-                className="max-w-xs"
-                placeholder={t.bankAccountLabel}
-                value={accName}
-                onChange={(e) => setAccName(e.target.value)}
-                required
-              />
-              <Button type="submit">{t.createAccount}</Button>
-            </form>
-
+          <CardContent>
             <ul className="divide-y divide-border rounded-md border border-border text-sm">
               {accounts.map((acc) => (
                 <li key={acc.id} className="flex items-center justify-between p-3">
@@ -213,122 +338,39 @@ export function CardsAccountsPage({
 
       {showCards && (
         <Card>
-        <CardHeader>
-          <CardTitle>{t.userCardsTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <form className="grid gap-3 sm:grid-cols-4" onSubmit={handleCreateCard}>
-            <select
-              className="flex h-9 rounded-md border border-input bg-background px-3 py-1 text-sm"
-              value={cardId || cardsCatalog[0]?.id || ""}
-              onChange={(e) => setCardId(e.target.value)}
-            >
-              {cardsCatalog.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.card_name}
-                </option>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+            <CardTitle>{t.userCardsTitle}</CardTitle>
+            <IndexActionLink to="/cards/new" label={t.newCard} />
+          </CardHeader>
+          <CardContent>
+            <ul className="divide-y divide-border rounded-md border border-border text-sm">
+              {userCards.map((card) => (
+                <li key={card.id} className="flex items-center justify-between p-3">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">{card.name}</span>
+                    <Badge variant="outline">{card.card_kind}</Badge>
+                  </div>
+                  {card.card_kind === "credit" && (
+                    <Button size="sm" variant="outline" onClick={() => setRefCardId(card.id)}>
+                      {t.referencesTitle}
+                    </Button>
+                  )}
+                </li>
               ))}
-            </select>
-            <Input
-              placeholder={t.cardLabel}
-              value={cardName}
-              onChange={(e) => setCardName(e.target.value)}
-            />
-            <select
-              aria-label={t.cardKindLabel}
-              className="flex h-9 rounded-md border border-input bg-background px-3 py-1 text-sm"
-              value={cardKind}
-              onChange={(e) => setCardKind(e.target.value as "credit" | "prepaid" | "debit")}
-            >
-              <option value="credit">credit</option>
-              <option value="prepaid">prepaid</option>
-              <option value="debit">debit</option>
-            </select>
-            {cardKind === "credit" && (
-              <>
-                <Input type="number" value={dueDay} onChange={(e) => setDueDay(e.target.value)} />
-                <Input
-                  type="number"
-                  value={closingDays}
-                  onChange={(e) => setClosingDays(e.target.value)}
-                />
-                <CurrencyInput
-                  id="card-credit-limit"
-                  label={t.amountLabel}
-                  valueCents={creditLimitCents}
-                  onChangeCents={setCreditLimitCents}
-                />
-              </>
-            )}
-            {cardKind === "debit" && (
-              <select
-                className="flex h-9 rounded-md border border-input bg-background px-3 py-1 text-sm"
-                value={debitBankAccId}
-                onChange={(e) => setDebitBankAccId(e.target.value)}
-              >
-                <option value="">{t.bankAccountLabel}</option>
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name ?? `#${a.id}`}
-                  </option>
-                ))}
-              </select>
-            )}
-            <Button type="submit">{t.createCard}</Button>
-          </form>
-
-          <ul className="divide-y divide-border rounded-md border border-border text-sm">
-            {userCards.map((card) => (
-              <li key={card.id} className="flex items-center justify-between p-3">
-                <div className="flex items-center gap-2">
-                  <span className="font-medium">{card.name}</span>
-                  <Badge variant="outline">{card.card_kind}</Badge>
-                </div>
-                {card.card_kind === "credit" && (
-                  <Button size="sm" variant="outline" onClick={() => setRefCardId(card.id)}>
-                    {t.referencesTitle}
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
+            </ul>
+          </CardContent>
+        </Card>
       )}
 
       {showCards && effectiveRefCardId !== null && (
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
             <CardTitle>{t.referencesTitle}</CardTitle>
+            <Button size="sm" variant="outline" onClick={() => setMergeModalOpen(true)}>
+              {t.mergeReferences}
+            </Button>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-wrap items-end gap-2">
-              <div className="space-y-1">
-                <Label htmlFor="ref-src">Source</Label>
-                <Input
-                  id="ref-src"
-                  value={srcMonthYear}
-                  onChange={(e) => setSrcMonthYear(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="ref-dst">Target</Label>
-                <Input
-                  id="ref-dst"
-                  value={dstMonthYear}
-                  onChange={(e) => setDstMonthYear(e.target.value)}
-                />
-              </div>
-              <select
-                className="flex h-9 rounded-md border border-input bg-background px-3 py-1 text-sm"
-                value={mergeMode}
-                onChange={(e) => setMergeMode(e.target.value as ReferenceMergeMode)}
-              >
-                <option value="combine_into_target">combine_into_target</option>
-                <option value="reallocate_installments">reallocate_installments</option>
-              </select>
-              <Button onClick={() => mergeMutation.mutate()}>{t.mergeReferences}</Button>
-            </div>
+          <CardContent>
             <ul className="divide-y divide-border rounded-md border border-border text-xs">
               {references.map((r) => (
                 <li key={r.id} className="flex items-center justify-between p-2">
@@ -344,6 +386,51 @@ export function CardsAccountsPage({
           </CardContent>
         </Card>
       )}
-    </main>
+
+      <ModalDialog
+        open={mergeModalOpen}
+        title={t.mergeReferences}
+        onClose={() => setMergeModalOpen(false)}
+      >
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label htmlFor="ref-src">Source</Label>
+              <Input
+                id="ref-src"
+                value={srcMonthYear}
+                onChange={(e) => setSrcMonthYear(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="ref-dst">Target</Label>
+              <Input
+                id="ref-dst"
+                value={dstMonthYear}
+                onChange={(e) => setDstMonthYear(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1 sm:col-span-2">
+              <Label htmlFor="ref-mode">Mode</Label>
+              <select
+                id="ref-mode"
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                value={mergeMode}
+                onChange={(e) => setMergeMode(e.target.value as ReferenceMergeMode)}
+              >
+                <option value="combine_into_target">combine_into_target</option>
+                <option value="reallocate_installments">reallocate_installments</option>
+              </select>
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setMergeModalOpen(false)}>
+              {t.closeLabel}
+            </Button>
+            <Button onClick={() => mergeMutation.mutate()}>{t.mergeReferences}</Button>
+          </div>
+        </div>
+      </ModalDialog>
+    </div>
   );
 }

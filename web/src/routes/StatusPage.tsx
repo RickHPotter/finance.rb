@@ -28,7 +28,7 @@ export function StatusPage() {
   };
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center gap-6 px-4 py-12">
+    <div className="flex w-full flex-col justify-center gap-6 py-4">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Finance — Orochimaru Core</h1>
@@ -105,6 +105,6 @@ export function StatusPage() {
           </CardContent>
         </Card>
       )}
-    </main>
+    </div>
   );
 }

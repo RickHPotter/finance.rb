@@ -53,7 +53,7 @@ export function FriendsPage() {
   };
 
   return (
-    <main className="mx-auto max-w-3xl space-y-6 px-4 py-8">
+    <div className="w-full space-y-6">
       {errorText && (
         <Badge variant="destructive" className="w-full justify-start py-1.5">
           {errorText}
@@ -181,6 +181,6 @@ export function FriendsPage() {
           </ul>
         </CardContent>
       </Card>
-    </main>
+    </div>
   );
 }

@@ -5,7 +5,6 @@ import {
   Building2,
   ClipboardCheck,
   CreditCard,
-  FileSpreadsheet,
   HeartPulse,
   Lightbulb,
   MessageSquare,
@@ -213,7 +212,7 @@ export function AppTabs() {
           {
             key: "new-card",
             label: t.subNewCard,
-            to: "/cards",
+            to: "/cards/new",
             icon: CreditCard,
             active: pathname.startsWith("/cards"),
           },
@@ -248,27 +247,6 @@ export function AppTabs() {
       to: "/subscriptions",
       icon: RefreshCw,
       active: pathname.startsWith("/subscriptions"),
-    },
-    {
-      key: "line-items",
-      label: t.navLineItems,
-      to: "/line-items",
-      icon: FileSpreadsheet,
-      active: pathname.startsWith("/line-items"),
-    },
-    {
-      key: "fiscal-imports",
-      label: t.navFiscalImports,
-      to: "/fiscal-imports",
-      icon: FileSpreadsheet,
-      active: pathname.startsWith("/fiscal-imports"),
-    },
-    {
-      key: "exchanges",
-      label: t.navExchanges,
-      to: "/exchanges",
-      icon: ArrowLeftRight,
-      active: pathname.startsWith("/exchanges"),
     },
   ];
 

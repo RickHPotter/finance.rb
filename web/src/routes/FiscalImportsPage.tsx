@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { FormScreenShell, IndexActionLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -27,11 +28,12 @@ import { formatCents } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
 import type { FiscalParseResponse } from "@/types/generated/FiscalParseResponse";
 
-export function FiscalImportsPage() {
+export function FiscalImportsPage({ view = "index" }: { view?: "index" | "new" } = {}) {
   const { locale } = useAuth();
   const t = getTranslations(locale);
   const { notifyError, notifySuccess } = useNotifications();
   const queryClient = useQueryClient();
+  const navigate = useSafeNavigate();
 
   const [sourceInput, setSourceInput] = useState("");
   const [parseResult, setParseResult] = useState<FiscalParseResponse | null>(null);
@@ -119,6 +121,7 @@ export function FiscalImportsPage() {
       setDuplicateConfirmNeeded(false);
       setNotice("Saved fiscal receipt draft.");
       void queryClient.invalidateQueries({ queryKey: ["fiscal-drafts"] });
+      if (view === "new") navigate("/fiscal-imports");
     },
     onError: onErr,
   });
@@ -175,18 +178,10 @@ export function FiscalImportsPage() {
 
   const parsedDraft = parseResult?.draft ?? null;
 
-  return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>{t.fiscalImportsTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {notice && (
-            <p className="text-sm text-muted-foreground" role="status">
-              {notice}
-            </p>
-          )}
+  if (view === "new") {
+    return (
+      <FormScreenShell title={t.newFiscalImport} backTo="/fiscal-imports" errorText={notice}>
+        <div className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor="fiscal-file-upload">Upload NF-e XML, PDF, or Receipt Image</Label>
@@ -275,14 +270,27 @@ export function FiscalImportsPage() {
               </div>
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </FormScreenShell>
+    );
+  }
 
+  return (
+    <div className="w-full space-y-6">
       <Card>
-        <CardHeader>
-          <CardTitle>{t.fiscalDraftsTitle}</CardTitle>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <div>
+            <CardTitle>{t.fiscalImportsTitle}</CardTitle>
+            <p className="text-xs text-muted-foreground">{t.fiscalDraftsTitle}</p>
+          </div>
+          <IndexActionLink to="/fiscal-imports/new" label={t.newFiscalImport} />
         </CardHeader>
         <CardContent className="space-y-4">
+          {notice && (
+            <p className="text-sm text-muted-foreground" role="status">
+              {notice}
+            </p>
+          )}
           <div className="grid gap-3 md:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor="draft-convert-cat">Conversion Leaf Category</Label>

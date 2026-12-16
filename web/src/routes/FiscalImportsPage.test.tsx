@@ -137,10 +137,23 @@ describe("FiscalImportsPage", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Fiscal Imports & OCR Receipts")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "New fiscal import" })).toBeInTheDocument();
       expect(screen.getByText("SUPERMERCADO EXEMPLO")).toBeInTheDocument();
       expect(screen.getByText("Retry OCR")).toBeInTheDocument();
       expect(screen.getByText("Convert to Cash")).toBeInTheDocument();
       expect(screen.getByText("cupom.xml")).toBeInTheDocument();
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <FiscalImportsPage view="new" />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Upload NF-e XML, PDF, or Receipt Image")).toBeInTheDocument();
     });
   });
 });

@@ -99,8 +99,20 @@ describe("LineItemsPage", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Composite Line Items")).toBeInTheDocument();
-      expect(screen.getByText("Persisted Lines (1)")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "New line items" })).toBeInTheDocument();
       expect(screen.getByText("Friend shared appetizer")).toBeInTheDocument();
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <LineItemsPage view="new" />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Save Line Items" })).toBeInTheDocument();
     });
   });
 });

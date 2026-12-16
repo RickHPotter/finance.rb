@@ -113,18 +113,34 @@ describe("Landing redirect & split Data/Hub/Profile routes", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Data/ }));
     await waitFor(() => {
       expect(screen.getByText("Bank Accounts")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "New bank account" })).toBeInTheDocument();
+      expect(screen.queryByPlaceholderText("Bank account")).not.toBeInTheDocument();
       expect(screen.queryByText("Add card")).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("link", { name: "New bank account" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Add bank account" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Back" })).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole("tab", { name: "Cards" }));
     await waitFor(() => {
-      expect(screen.getByText("Add card")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "New card" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Add card" })).not.toBeInTheDocument();
       expect(screen.queryByText("Bank Accounts")).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("link", { name: "New card" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Add card" })).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole("tab", { name: "Entities" }));
     await waitFor(() => {
       expect(screen.getByText("Supermarket")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "New entity" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Add entity" })).not.toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole("tab", { name: /Hub/ }));
@@ -134,8 +150,14 @@ describe("Landing redirect & split Data/Hub/Profile routes", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Contexts" }));
     await waitFor(() => {
-      expect(screen.getByPlaceholderText("New scenario name")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "New context" })).toBeInTheDocument();
+      expect(screen.queryByPlaceholderText("New scenario name")).not.toBeInTheDocument();
       expect(screen.queryByText("Profile & Preferences")).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("link", { name: "New context" }));
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText("New scenario name")).toBeInTheDocument();
     });
   });
 });
