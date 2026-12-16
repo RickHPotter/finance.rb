@@ -390,7 +390,7 @@ function EntityItemRow({
     <div
       className={
         compact
-          ? "inline-flex items-center gap-1.5 rounded-md border border-border bg-background/95 px-2 py-0.5 text-xs font-medium text-foreground shadow-2xs"
+          ? "inline-flex items-center gap-1.5 rounded-md border border-current/40 bg-transparent px-2 py-0.5 text-xs font-medium text-inherit"
           : "flex items-center justify-between gap-2 rounded-sm px-1.5 py-1 text-xs font-medium text-foreground hover:bg-accent"
       }
     >
@@ -463,7 +463,7 @@ export function EntityPopoverCell({
       <button
         type="button"
         onClick={toggleMenu}
-        className="inline-flex items-center gap-1 rounded-md border border-border bg-background/95 px-2 py-0.5 text-xs font-medium text-foreground shadow-2xs hover:bg-accent"
+        className="inline-flex items-center gap-1 rounded-md border border-current/40 bg-transparent px-2 py-0.5 text-xs font-medium text-inherit transition-colors hover:bg-current/10"
       >
         <div className="flex -space-x-1.5">
           {entities.slice(0, 2).map((ent) => (
