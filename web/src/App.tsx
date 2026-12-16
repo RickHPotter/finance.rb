@@ -313,6 +313,32 @@ const entitiesNewRoute = createRoute({
   ),
 });
 
+const entitiesShowRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/entities/$entityId",
+  component: () => {
+    const { entityId } = entitiesShowRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <EntitiesPage view="show" entityId={Number(entityId)} />
+      </ProtectedRoute>
+    );
+  },
+});
+
+const entitiesEditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/entities/$entityId/edit",
+  component: () => {
+    const { entityId } = entitiesEditRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <EntitiesPage view="edit" entityId={Number(entityId)} />
+      </ProtectedRoute>
+    );
+  },
+});
+
 const budgetsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/budgets",
@@ -413,6 +439,32 @@ const categoriesNewRoute = createRoute({
   ),
 });
 
+const categoriesShowRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/categories/$categoryId",
+  component: () => {
+    const { categoryId } = categoriesShowRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <CategoriesPage view="show" categoryId={Number(categoryId)} />
+      </ProtectedRoute>
+    );
+  },
+});
+
+const categoriesEditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/categories/$categoryId/edit",
+  component: () => {
+    const { categoryId } = categoriesEditRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <CategoriesPage view="edit" categoryId={Number(categoryId)} />
+      </ProtectedRoute>
+    );
+  },
+});
+
 const lineItemsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/line-items",
@@ -500,6 +552,8 @@ const routeTree = rootRoute.addChildren([
   cardsEditRoute,
   entitiesRoute,
   entitiesNewRoute,
+  entitiesShowRoute,
+  entitiesEditRoute,
   budgetsRoute,
   budgetsNewRoute,
   analysisRoute,
@@ -510,6 +564,8 @@ const routeTree = rootRoute.addChildren([
   auditsRoute,
   categoriesRoute,
   categoriesNewRoute,
+  categoriesShowRoute,
+  categoriesEditRoute,
   lineItemsRoute,
   lineItemsNewRoute,
   subscriptionsRoute,

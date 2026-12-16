@@ -1,11 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { FolderPlus, GitMerge, Pencil, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ColourPickerField } from "@/components/ColourPickerField";
+import {
+  ConfirmDeleteDialog,
+  DataIndexShell,
+  StatusBadge,
+  TableRowActions,
+  type ResourceStatusFilter,
+} from "@/components/DataResourceTable";
 import { ModalDialog } from "@/components/ModalDialog";
-import { FormScreenShell, IndexActionLink, useSafeNavigate } from "@/components/ScreenChrome";
+import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -20,41 +27,78 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
+import type { CategoryDto } from "@/types/generated/CategoryDto";
 import type { CategoryMergePlanDto } from "@/types/generated/CategoryMergePlanDto";
 import type { TextColourMode } from "@/types/generated/TextColourMode";
 
-export function CategoriesPage({ view = "index" }: { view?: "index" | "new" } = {}) {
+export function CategoriesPage({
+  view = "index",
+  categoryId,
+}: {
+  view?: "index" | "new" | "show" | "edit";
+  categoryId?: number;
+} = {}) {
   const { locale } = useAuth();
   const t = getTranslations(locale);
+  const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
+  const isPt = locale === "pt-BR";
   const queryClient = useQueryClient();
   const navigate = useSafeNavigate();
+
+  const readParentQuery = () => {
+    if (typeof window === "undefined") return "";
+    return new URLSearchParams(window.location.search).get("parent_category_id") ?? "";
+  };
+
+  const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState<ResourceStatusFilter>("all");
+  const [deleteTarget, setDeleteTarget] = useState<CategoryDto | null>(null);
 
   const [name, setName] = useState("");
   const [colour, setColour] = useState("#0f172a");
   const [textColourMode, setTextColourMode] = useState<TextColourMode>("automatic");
   const [manualTextColour, setManualTextColour] = useState("#ffffff");
-  const [parentId, setParentId] = useState("");
+  const [parentId, setParentId] = useState(readParentQuery);
+  const [active, setActive] = useState(true);
+
   const [mergeSourceId, setMergeSourceId] = useState("");
   const [mergeDestId, setMergeDestId] = useState("");
   const [mergePlan, setMergePlan] = useState<CategoryMergePlanDto | null>(null);
   const [mergeModalOpen, setMergeModalOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (view === "new") {
+      const next = readParentQuery();
+      if (next) setParentId(next);
+    }
+  }, [view, typeof window !== "undefined" ? window.location.search : ""]);
+
   const catQuery = useQuery({
     queryKey: ["categories"],
     queryFn: () => listCategories(),
   });
 
-  const categories = Array.isArray(catQuery.data?.categories)
-    ? catQuery.data.categories
-    : [];
-  const topLevelParents = categories.filter((c) => c.parent_category_id === null);
+  const categories = Array.isArray(catQuery.data?.categories) ? catQuery.data.categories : [];
+  const topLevelParents = categories.filter(
+    (c) => c.parent_category_id === null && c.id !== categoryId,
+  );
+  const detail = categoryId !== undefined ? categories.find((c) => c.id === categoryId) : undefined;
+
+  useEffect(() => {
+    if (view === "edit" && detail) {
+      setName(detail.category_name);
+      setColour(detail.colour);
+      setTextColourMode(detail.text_colour_mode === "manual" ? "manual" : "automatic");
+      setManualTextColour(detail.text_colour ?? detail.resolved_text_colour);
+      setParentId(detail.parent_category_id !== null ? String(detail.parent_category_id) : "");
+      setActive(detail.active);
+    }
+  }, [view, detail]);
 
   const onErr = (err: unknown) => {
     setNotice(
-      err instanceof ApiClientError
-        ? translateErrorKey(locale, err.body.error_key)
-        : t.errors.generic,
+      err instanceof ApiClientError ? translateErrorKey(locale, err.body.error_key) : t.errors.generic,
     );
   };
 
@@ -71,17 +115,25 @@ export function CategoriesPage({ view = "index" }: { view?: "index" | "new" } = 
       setName("");
       setNotice(null);
       void queryClient.invalidateQueries({ queryKey: ["categories"] });
-      if (view === "new") navigate("/categories");
+      navigate("/categories");
     },
     onError: onErr,
   });
 
-  const toggleActiveMutation = useMutation({
-    mutationFn: (item: { id: number; active: boolean }) =>
-      updateCategoryApi(item.id, { active: !item.active }),
+  const updateMutation = useMutation({
+    mutationFn: () =>
+      updateCategoryApi(categoryId!, {
+        category_name: name.trim(),
+        colour,
+        text_colour_mode: textColourMode,
+        text_colour: textColourMode === "manual" ? manualTextColour : null,
+        parent_category_id: parentId ? Number(parentId) : null,
+        active,
+      }),
     onSuccess: () => {
       setNotice(null);
       void queryClient.invalidateQueries({ queryKey: ["categories"] });
+      navigate("/categories");
     },
     onError: onErr,
   });
@@ -90,9 +142,14 @@ export function CategoriesPage({ view = "index" }: { view?: "index" | "new" } = 
     mutationFn: (id: number) => deleteCategoryApi(id),
     onSuccess: () => {
       setNotice(null);
+      setDeleteTarget(null);
       void queryClient.invalidateQueries({ queryKey: ["categories"] });
+      if (view === "show") navigate("/categories");
     },
-    onError: onErr,
+    onError: (err) => {
+      setDeleteTarget(null);
+      onErr(err);
+    },
   });
 
   const previewMergeMutation = useMutation({
@@ -126,14 +183,43 @@ export function CategoriesPage({ view = "index" }: { view?: "index" | "new" } = 
     onError: onErr,
   });
 
-  if (view === "new") {
+  const openMergeModal = (sourceId?: number) => {
+    setMergePlan(null);
+    setMergeSourceId(sourceId ? String(sourceId) : "");
+    setMergeDestId("");
+    setMergeModalOpen(true);
+  };
+
+  const filteredCategories = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return categories.filter((cat) => {
+      if (statusFilter === "active" && !cat.active) return false;
+      if (statusFilter === "inactive" && cat.active) return false;
+      if (q && !cat.category_name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [categories, searchTerm, statusFilter]);
+
+  if (view === "new" || view === "edit") {
+    const isEdit = view === "edit";
+    const handleSubmit = (e: FormEvent) => {
+      e.preventDefault();
+      if (!name.trim()) return;
+      if (isEdit) updateMutation.mutate();
+      else createMutation.mutate();
+    };
+
     return (
-      <FormScreenShell title={t.addCategory} backTo="/categories" errorText={notice}>
-        <div className="space-y-4">
+      <FormScreenShell
+        title={isEdit ? `${t.editLabel}: ${detail?.category_name ?? `#${categoryId}`}` : t.addCategory}
+        backTo="/categories"
+        errorText={notice}
+      >
+        <form className="space-y-4" onSubmit={handleSubmit}>
           <div className="grid gap-3 md:grid-cols-3">
             <div className="space-y-1">
               <Label htmlFor="cat-name">Category Name</Label>
-              <Input id="cat-name" value={name} onChange={(e) => setName(e.target.value)} />
+              <Input id="cat-name" value={name} onChange={(e) => setName(e.target.value)} required />
             </div>
             <div className="space-y-1">
               <Label htmlFor="cat-parent">Parent (optional)</Label>
@@ -151,14 +237,18 @@ export function CategoriesPage({ view = "index" }: { view?: "index" | "new" } = 
                 ))}
               </select>
             </div>
-            <div className="flex items-end">
-              <Button
-                disabled={!name.trim() || createMutation.isPending}
-                onClick={() => createMutation.mutate()}
-              >
-                {t.addCategory}
-              </Button>
-            </div>
+            {isEdit && (
+              <div className="flex items-end pb-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={active}
+                    onChange={(e) => setActive(e.target.checked)}
+                  />
+                  <span>{isPt ? "Ativo" : "Active"}</span>
+                </label>
+              </div>
+            )}
           </div>
 
           <ColourPickerField
@@ -171,82 +261,223 @@ export function CategoriesPage({ view = "index" }: { view?: "index" | "new" } = 
             manualTextColour={manualTextColour}
             onChangeManualTextColour={setManualTextColour}
           />
-        </div>
+
+          <Button
+            type="submit"
+            disabled={!name.trim() || createMutation.isPending || updateMutation.isPending}
+          >
+            {isEdit ? t.saveChanges : t.addCategory}
+          </Button>
+        </form>
+      </FormScreenShell>
+    );
+  }
+
+  if (view === "show") {
+    return (
+      <FormScreenShell
+        title={detail?.category_name ?? t.categoriesHierarchyTitle}
+        backTo="/categories"
+        errorText={notice}
+      >
+        {detail ? (
+          <div className="space-y-5 text-sm">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <div className="text-xs text-muted-foreground">Category</div>
+                <span
+                  className="mt-1 inline-block rounded px-2.5 py-0.5 text-xs font-medium"
+                  style={{ backgroundColor: detail.colour, color: detail.resolved_text_colour }}
+                >
+                  {detail.category_name}
+                </span>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">Status</div>
+                <div className="mt-1">
+                  <StatusBadge active={detail.active} />
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">WCAG Contrast</div>
+                <div className="font-mono">{detail.colour_contrast_ratio.toFixed(1)}:1</div>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">Card Count / Spent</div>
+                <div className="flex items-center gap-2 font-mono">
+                  {detail.rollup_card_transactions_count > 0 ? (
+                    <SafeLink
+                      to={`/card-transactions?category_id=${detail.id}`}
+                      className="font-semibold text-indigo-600 hover:underline dark:text-sky-400"
+                    >
+                      {detail.rollup_card_transactions_count}
+                    </SafeLink>
+                  ) : (
+                    <span>0</span>
+                  )}
+                  <span className="text-muted-foreground">
+                    ({formatCents(Number(detail.rollup_card_transactions_total), intlLocale)})
+                  </span>
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">Cash Count / Spent</div>
+                <div className="flex items-center gap-2 font-mono">
+                  {detail.rollup_cash_transactions_count > 0 ? (
+                    <SafeLink
+                      to={`/cash?category_id=${detail.id}`}
+                      className="font-semibold text-indigo-600 hover:underline dark:text-sky-400"
+                    >
+                      {detail.rollup_cash_transactions_count}
+                    </SafeLink>
+                  ) : (
+                    <span>0</span>
+                  )}
+                  <span className="text-muted-foreground">
+                    ({formatCents(Number(detail.rollup_cash_transactions_total), intlLocale)})
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+              {!detail.built_in && (
+                <SafeLink
+                  to={`/categories/${detail.id}/edit`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-accent"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  {t.editLabel}
+                </SafeLink>
+              )}
+              {detail.parent_category_id === null && (
+                <SafeLink
+                  to={`/categories/new?parent_category_id=${detail.id}`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-accent"
+                >
+                  <FolderPlus className="h-3.5 w-3.5" />
+                  {isPt ? "Subcategoria" : "Add subcategory"}
+                </SafeLink>
+              )}
+              {!detail.built_in && (
+                <>
+                  <Button type="button" variant="outline" size="sm" onClick={() => openMergeModal(detail.id)}>
+                    <GitMerge className="h-3.5 w-3.5" />
+                    {t.categoryMergeTitle}
+                  </Button>
+                  <Button type="button" variant="destructive" size="sm" onClick={() => setDeleteTarget(detail)}>
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {t.deleteItem}
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">Loading...</p>
+        )}
       </FormScreenShell>
     );
   }
 
   return (
-    <div className="w-full space-y-6">
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-          <CardTitle>{t.categoriesHierarchyTitle}</CardTitle>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setMergePlan(null);
-                setMergeModalOpen(true);
-              }}
-            >
-              {t.categoryMergeTitle}
-            </Button>
-            <IndexActionLink to="/categories/new" label={t.newCategory} />
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {notice && (
-            <p className="text-sm text-destructive" role="status">
-              {notice}
-            </p>
-          )}
-
-          <div className="space-y-2">
-            {categories.map((cat) => (
-              <div
-                key={cat.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
-              >
-                <div className="flex items-center gap-3">
+    <>
+      <DataIndexShell
+        title={t.categoriesHierarchyTitle}
+        newTo="/categories/new"
+        newLabel={t.newCategory}
+        searchTerm={searchTerm}
+        onSearchChange={setSearchTerm}
+        searchPlaceholder={isPt ? "Filtrar por categoria..." : "Filter by category..."}
+        statusFilter={statusFilter}
+        onStatusFilterChange={setStatusFilter}
+        extraHeaderActions={
+          <Button variant="outline" size="sm" onClick={() => openMergeModal()}>
+            <GitMerge className="h-3.5 w-3.5" />
+            {t.categoryMergeTitle}
+          </Button>
+        }
+        errorText={notice}
+        empty={filteredCategories.length === 0}
+        headers={[
+          { key: "name", label: isPt ? "Categoria" : "Category" },
+          { key: "status", label: "Status", align: "center" },
+          { key: "card_count", label: isPt ? "Qtd. Cartão" : "Card Count", align: "right" },
+          { key: "card_spent", label: isPt ? "Gasto Cartão" : "Card Spent", align: "right" },
+          { key: "cash_count", label: isPt ? "Qtd. Pix" : "Cash Count", align: "right" },
+          { key: "cash_spent", label: isPt ? "Gasto Pix" : "Cash Spent", align: "right" },
+          { key: "actions", label: "", align: "right" },
+        ]}
+      >
+        {filteredCategories.map((cat) => (
+          <tr key={cat.id} className="hover:bg-muted/30">
+            <td className="px-3 py-2.5 font-medium">
+              <div className="flex flex-wrap items-center gap-2">
+                <SafeLink to={`/categories/${cat.id}`} className="hover:opacity-90">
                   <span
                     className="rounded px-2 py-0.5 text-xs font-medium"
                     style={{ backgroundColor: cat.colour, color: cat.resolved_text_colour }}
                   >
                     {cat.category_name}
                   </span>
-                  {cat.parent_category_id && (
-                    <Badge variant="secondary">Child #{cat.parent_category_id}</Badge>
-                  )}
-                  {!cat.active && <Badge variant="destructive">Inactive</Badge>}
-                  <span className="text-xs text-muted-foreground">
-                    Contrast {cat.colour_contrast_ratio.toFixed(1)}:1 | Cash rollup{" "}
-                    {formatCents(Number(cat.rollup_cash_transactions_total))}
-                  </span>
-                </div>
-                {!cat.built_in && (
-                  <div className="flex gap-2">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => toggleActiveMutation.mutate(cat)}
-                    >
-                      {cat.active ? "Deactivate" : "Activate"}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => deleteMutation.mutate(cat.id)}
-                    >
-                      {t.deleteItem}
-                    </Button>
-                  </div>
+                </SafeLink>
+                {cat.parent_category_id !== null && (
+                  <Badge variant="outline">Child #{cat.parent_category_id}</Badge>
                 )}
+                <span className="text-[11px] text-muted-foreground">
+                  {cat.colour_contrast_ratio.toFixed(1)}:1
+                </span>
               </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+            </td>
+            <td className="px-3 py-2.5 text-center">
+              <StatusBadge active={cat.active} />
+            </td>
+            <td className="px-3 py-2.5 text-right font-mono">
+              {cat.rollup_card_transactions_count > 0 ? (
+                <SafeLink
+                  to={`/card-transactions?category_id=${cat.id}`}
+                  className="font-semibold text-indigo-600 hover:underline dark:text-sky-400"
+                >
+                  {cat.rollup_card_transactions_count}
+                </SafeLink>
+              ) : (
+                <span className="text-muted-foreground">0</span>
+              )}
+            </td>
+            <td className="px-3 py-2.5 text-right font-mono">
+              {formatCents(Number(cat.rollup_card_transactions_total), intlLocale)}
+            </td>
+            <td className="px-3 py-2.5 text-right font-mono">
+              {cat.rollup_cash_transactions_count > 0 ? (
+                <SafeLink
+                  to={`/cash?category_id=${cat.id}`}
+                  className="font-semibold text-indigo-600 hover:underline dark:text-sky-400"
+                >
+                  {cat.rollup_cash_transactions_count}
+                </SafeLink>
+              ) : (
+                <span className="text-muted-foreground">0</span>
+              )}
+            </td>
+            <td className="px-3 py-2.5 text-right font-mono">
+              {formatCents(Number(cat.rollup_cash_transactions_total), intlLocale)}
+            </td>
+            <td className="px-3 py-2.5 text-right">
+              <TableRowActions
+                showTo={`/categories/${cat.id}`}
+                editTo={!cat.built_in ? `/categories/${cat.id}/edit` : undefined}
+                addSubcategoryTo={
+                  cat.parent_category_id === null
+                    ? `/categories/new?parent_category_id=${cat.id}`
+                    : undefined
+                }
+                onMerge={!cat.built_in ? () => openMergeModal(cat.id) : undefined}
+                onDelete={!cat.built_in ? () => setDeleteTarget(cat) : undefined}
+                itemLabel={cat.category_name}
+              />
+            </td>
+          </tr>
+        ))}
+      </DataIndexShell>
 
       <ModalDialog
         open={mergeModalOpen}
@@ -313,9 +544,7 @@ export function CategoriesPage({ view = "index" }: { view?: "index" | "new" } = 
                   <div className="font-mono font-semibold">{mergePlan.conflict_count}</div>
                 </div>
               </div>
-              {mergePlan.reason_code && (
-                <Badge variant="destructive">{mergePlan.reason_code}</Badge>
-              )}
+              {mergePlan.reason_code && <Badge variant="destructive">{mergePlan.reason_code}</Badge>}
             </div>
           )}
 
@@ -331,16 +560,21 @@ export function CategoriesPage({ view = "index" }: { view?: "index" | "new" } = 
               Preview Merge
             </Button>
             {mergePlan?.outcome === "eligible" && (
-              <Button
-                disabled={applyMergeMutation.isPending}
-                onClick={() => applyMergeMutation.mutate()}
-              >
+              <Button disabled={applyMergeMutation.isPending} onClick={() => applyMergeMutation.mutate()}>
                 Confirm Merge
               </Button>
             )}
           </div>
         </div>
       </ModalDialog>
-    </div>
+
+      <ConfirmDeleteDialog
+        open={deleteTarget !== null}
+        targetName={deleteTarget?.category_name ?? null}
+        pending={deleteMutation.isPending}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+      />
+    </>
   );
 }

@@ -1,28 +1,102 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
-import { FormScreenShell, IndexActionLink, useSafeNavigate } from "@/components/ScreenChrome";
+import { GitMerge, Pencil, Trash2, User } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  ConfirmDeleteDialog,
+  DataIndexShell,
+  StatusBadge,
+  TableRowActions,
+  type ResourceStatusFilter,
+} from "@/components/DataResourceTable";
+import { ModalDialog } from "@/components/ModalDialog";
+import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ApiClientError, createEntityApi, listEntities } from "@/lib/api";
+import {
+  ApiClientError,
+  applyEntityMergeApi,
+  createEntityApi,
+  deleteEntityApi,
+  getEntity,
+  listEntities,
+  previewEntityMergeApi,
+  updateEntityApi,
+} from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
+import { formatCents } from "@/lib/money";
+import type { EntityDto } from "@/types/generated/EntityDto";
+import type { EntityMergePlanDto } from "@/types/generated/EntityMergePlanDto";
 
-export function EntitiesPage({ view = "index" }: { view?: "index" | "new" } = {}) {
+function EntityIconBadge({ entity }: { entity: EntityDto }) {
+  return (
+    <span
+      title={entity.avatar_name}
+      className="inline-flex size-7 items-center justify-center rounded-full border border-border bg-muted text-xs font-semibold text-foreground"
+    >
+      <User className="h-3.5 w-3.5 text-muted-foreground" />
+    </span>
+  );
+}
+
+export function EntitiesPage({
+  view = "index",
+  entityId,
+}: {
+  view?: "index" | "new" | "show" | "edit";
+  entityId?: number;
+} = {}) {
   const queryClient = useQueryClient();
   const navigate = useSafeNavigate();
   const { locale } = useAuth();
   const t = getTranslations(locale);
+  const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
+  const isPt = locale === "pt-BR";
+
+  const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState<ResourceStatusFilter>("all");
+  const [deleteTarget, setDeleteTarget] = useState<EntityDto | null>(null);
 
   const [entityName, setEntityName] = useState("");
+  const [active, setActive] = useState(true);
   const [errorText, setErrorText] = useState<string | null>(null);
+
+  const [mergeSourceId, setMergeSourceId] = useState("");
+  const [mergeDestId, setMergeDestId] = useState("");
+  const [mergePlan, setMergePlan] = useState<EntityMergePlanDto | null>(null);
+  const [mergeModalOpen, setMergeModalOpen] = useState(false);
 
   const entitiesQuery = useQuery({
     queryKey: ["entities"],
     queryFn: listEntities,
   });
+  const detailQuery = useQuery({
+    queryKey: ["entity", entityId],
+    queryFn: () => getEntity(entityId!),
+    enabled: (view === "show" || view === "edit") && entityId !== undefined,
+  });
+
+  const entities = Array.isArray(entitiesQuery.data?.entities)
+    ? entitiesQuery.data.entities
+    : [];
+  const detail = detailQuery.data ?? entities.find((e) => e.id === entityId);
+
+  useEffect(() => {
+    if (view === "edit" && detail) {
+      setEntityName(detail.entity_name);
+      setActive(detail.active);
+    }
+  }, [view, detail]);
+
+  const handleErr = (err: unknown) => {
+    setErrorText(
+      err instanceof ApiClientError
+        ? translateErrorKey(locale, err.body.error_key)
+        : translateErrorKey(locale),
+    );
+  };
 
   const createMutation = useMutation({
     mutationFn: () => createEntityApi({ entity_name: entityName.trim() }),
@@ -30,31 +104,104 @@ export function EntitiesPage({ view = "index" }: { view?: "index" | "new" } = {}
       setErrorText(null);
       setEntityName("");
       await queryClient.invalidateQueries({ queryKey: ["entities"] });
-      if (view === "new") navigate("/entities");
+      navigate("/entities");
+    },
+    onError: handleErr,
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: () =>
+      updateEntityApi(entityId!, {
+        entity_name: entityName.trim(),
+        active,
+      }),
+    onSuccess: async () => {
+      setErrorText(null);
+      await queryClient.invalidateQueries({ queryKey: ["entities"] });
+      await queryClient.invalidateQueries({ queryKey: ["entity", entityId] });
+      navigate("/entities");
+    },
+    onError: handleErr,
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => deleteEntityApi(id),
+    onSuccess: async () => {
+      setErrorText(null);
+      setDeleteTarget(null);
+      await queryClient.invalidateQueries({ queryKey: ["entities"] });
+      if (view === "show") navigate("/entities");
     },
     onError: (err) => {
-      setErrorText(
-        err instanceof ApiClientError
-          ? translateErrorKey(locale, err.body.error_key)
-          : translateErrorKey(locale),
-      );
+      setDeleteTarget(null);
+      handleErr(err);
     },
   });
 
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!entityName.trim()) return;
-    createMutation.mutate();
+  const previewMergeMutation = useMutation({
+    mutationFn: () =>
+      previewEntityMergeApi(Number(mergeSourceId), {
+        destination_id: Number(mergeDestId),
+      }),
+    onSuccess: (plan) => {
+      setMergePlan(plan);
+      setMergeModalOpen(true);
+      setErrorText(plan.reason_code ?? null);
+    },
+    onError: handleErr,
+  });
+
+  const applyMergeMutation = useMutation({
+    mutationFn: () => {
+      if (!mergePlan) throw new Error("missing plan");
+      return applyEntityMergeApi(mergePlan.source_id, {
+        destination_id: mergePlan.destination_id,
+        digest: mergePlan.digest,
+        confirmed: true,
+      });
+    },
+    onSuccess: async () => {
+      setMergePlan(null);
+      setMergeModalOpen(false);
+      setErrorText(null);
+      await queryClient.invalidateQueries({ queryKey: ["entities"] });
+    },
+    onError: handleErr,
+  });
+
+  const openMergeModal = (sourceId?: number) => {
+    setMergePlan(null);
+    setMergeSourceId(sourceId ? String(sourceId) : "");
+    setMergeDestId("");
+    setMergeModalOpen(true);
   };
 
-  const entities = Array.isArray(entitiesQuery.data?.entities)
-    ? entitiesQuery.data.entities
-    : [];
+  const filteredEntities = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return entities.filter((ent) => {
+      if (statusFilter === "active" && !ent.active) return false;
+      if (statusFilter === "inactive" && ent.active) return false;
+      if (q && !ent.entity_name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [entities, searchTerm, statusFilter]);
 
-  if (view === "new") {
+  if (view === "new" || view === "edit") {
+    const isEdit = view === "edit";
+    const handleSubmit = (event: FormEvent) => {
+      event.preventDefault();
+      if (!entityName.trim()) return;
+      if (isEdit) updateMutation.mutate();
+      else createMutation.mutate();
+    };
+
     return (
-      <FormScreenShell title={t.addEntity} backTo="/entities" errorText={errorText}>
-        <form className="flex flex-wrap items-end gap-3" onSubmit={handleSubmit}>
+      <FormScreenShell
+        title={isEdit ? `${t.editLabel}: ${detail?.entity_name ?? `#${entityId}`}` : t.addEntity}
+        backTo="/entities"
+        errorText={errorText}
+      >
+        <form className="flex flex-wrap items-end gap-4" onSubmit={handleSubmit}>
           <div className="min-w-[240px] flex-1 space-y-1">
             <Label htmlFor="entity-name-input">{t.entityNamePlaceholder}</Label>
             <Input
@@ -65,49 +212,297 @@ export function EntitiesPage({ view = "index" }: { view?: "index" | "new" } = {}
               required
             />
           </div>
-          <Button type="submit" disabled={createMutation.isPending}>
-            {t.addEntity}
+          {isEdit && (
+            <label className="flex h-9 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={active}
+                onChange={(e) => setActive(e.target.checked)}
+              />
+              <span>{isPt ? "Ativo" : "Active"}</span>
+            </label>
+          )}
+          <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
+            {isEdit ? t.saveChanges : t.addEntity}
           </Button>
         </form>
       </FormScreenShell>
     );
   }
 
-  return (
-    <div className="w-full space-y-6">
-      {errorText && (
-        <Badge variant="destructive" className="w-full justify-start py-1.5">
-          {errorText}
-        </Badge>
-      )}
-
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-          <CardTitle>{t.entitiesTitle}</CardTitle>
-          <IndexActionLink to="/entities/new" label={t.newEntity} />
-        </CardHeader>
-        <CardContent>
-          <ul className="divide-y divide-border rounded-md border border-border text-sm">
-            {entities.map((ent) => (
-              <li
-                key={ent.id}
-                className="flex flex-wrap items-center justify-between gap-2 p-3"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="font-medium">{ent.entity_name}</span>
-                  {ent.built_in && <Badge variant="secondary">Built-in</Badge>}
-                  <Badge variant={ent.active ? "secondary" : "outline"}>
-                    {ent.active ? "Active" : "Inactive"}
-                  </Badge>
+  if (view === "show") {
+    return (
+      <FormScreenShell
+        title={detail?.entity_name ?? t.entitiesTitle}
+        backTo="/entities"
+        errorText={errorText}
+      >
+        {detail ? (
+          <div className="space-y-5 text-sm">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="flex items-center gap-2.5">
+                <EntityIconBadge entity={detail} />
+                <div>
+                  <div className="text-xs text-muted-foreground">{t.entitiesTitle}</div>
+                  <div className="font-medium">{detail.entity_name}</div>
                 </div>
-                <span className="text-xs text-muted-foreground">
-                  {ent.friendship_id ? "Shared friend" : `#${ent.id}`}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
-    </div>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">Status</div>
+                <div className="mt-1">
+                  <StatusBadge active={detail.active} />
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">Card Count / Spent</div>
+                <div className="flex items-center gap-2 font-mono">
+                  {detail.card_transactions_count > 0 ? (
+                    <SafeLink
+                      to={`/card-transactions?entity_id=${detail.id}`}
+                      className="font-semibold text-indigo-600 hover:underline dark:text-sky-400"
+                    >
+                      {detail.card_transactions_count}
+                    </SafeLink>
+                  ) : (
+                    <span>0</span>
+                  )}
+                  <span className="text-muted-foreground">
+                    ({formatCents(detail.card_transactions_total, intlLocale)})
+                  </span>
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">Cash Count / Spent</div>
+                <div className="flex items-center gap-2 font-mono">
+                  {detail.cash_transactions_count > 0 ? (
+                    <SafeLink
+                      to={`/cash?entity_id=${detail.id}`}
+                      className="font-semibold text-indigo-600 hover:underline dark:text-sky-400"
+                    >
+                      {detail.cash_transactions_count}
+                    </SafeLink>
+                  ) : (
+                    <span>0</span>
+                  )}
+                  <span className="text-muted-foreground">
+                    ({formatCents(detail.cash_transactions_total, intlLocale)})
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+              {!detail.built_in && (
+                <SafeLink
+                  to={`/entities/${detail.id}/edit`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-accent"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  {t.editLabel}
+                </SafeLink>
+              )}
+              {!detail.built_in && !detail.friendship_id && (
+                <>
+                  <Button type="button" variant="outline" size="sm" onClick={() => openMergeModal(detail.id)}>
+                    <GitMerge className="h-3.5 w-3.5" />
+                    Merge
+                  </Button>
+                  <Button type="button" variant="destructive" size="sm" onClick={() => setDeleteTarget(detail)}>
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {t.deleteItem}
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">Loading...</p>
+        )}
+      </FormScreenShell>
+    );
+  }
+
+  const mergeableEntities = entities.filter((e) => !e.built_in && !e.friendship_id);
+
+  return (
+    <>
+      <DataIndexShell
+        title={t.entitiesTitle}
+        newTo="/entities/new"
+        newLabel={t.newEntity}
+        searchTerm={searchTerm}
+        onSearchChange={setSearchTerm}
+        searchPlaceholder={isPt ? "Filtrar por entidade..." : "Filter by entity..."}
+        statusFilter={statusFilter}
+        onStatusFilterChange={setStatusFilter}
+        errorText={errorText}
+        empty={filteredEntities.length === 0}
+        headers={[
+          { key: "icon", label: isPt ? "Ícone" : "Icon", align: "center" },
+          { key: "name", label: isPt ? "Entidade" : "Entity" },
+          { key: "status", label: "Status", align: "center" },
+          { key: "card_count", label: isPt ? "Qtd. Cartão" : "Card Count", align: "right" },
+          { key: "card_spent", label: isPt ? "Gasto Cartão" : "Card Spent", align: "right" },
+          { key: "cash_count", label: isPt ? "Qtd. Pix" : "Cash Count", align: "right" },
+          { key: "cash_spent", label: isPt ? "Gasto Pix" : "Cash Spent", align: "right" },
+          { key: "actions", label: "", align: "right" },
+        ]}
+      >
+        {filteredEntities.map((ent) => {
+          const canMutate = !ent.built_in;
+          const canDestroyOrMerge = !ent.built_in && !ent.friendship_id;
+          return (
+            <tr key={ent.id} className="hover:bg-muted/30">
+              <td className="px-3 py-2.5 text-center">
+                <EntityIconBadge entity={ent} />
+              </td>
+              <td className="px-3 py-2.5 font-medium">
+                <div className="flex flex-wrap items-center gap-2">
+                  <SafeLink to={`/entities/${ent.id}`} className="hover:underline">
+                    {ent.entity_name}
+                  </SafeLink>
+                  {ent.built_in && <Badge variant="secondary">Built-in</Badge>}
+                  {ent.friendship_id && <Badge variant="outline">Shared friend</Badge>}
+                </div>
+              </td>
+              <td className="px-3 py-2.5 text-center">
+                <StatusBadge active={ent.active} />
+              </td>
+              <td className="px-3 py-2.5 text-right font-mono">
+                {ent.card_transactions_count > 0 ? (
+                  <SafeLink
+                    to={`/card-transactions?entity_id=${ent.id}`}
+                    className="font-semibold text-indigo-600 hover:underline dark:text-sky-400"
+                  >
+                    {ent.card_transactions_count}
+                  </SafeLink>
+                ) : (
+                  <span className="text-muted-foreground">0</span>
+                )}
+              </td>
+              <td className="px-3 py-2.5 text-right font-mono">
+                {formatCents(ent.card_transactions_total, intlLocale)}
+              </td>
+              <td className="px-3 py-2.5 text-right font-mono">
+                {ent.cash_transactions_count > 0 ? (
+                  <SafeLink
+                    to={`/cash?entity_id=${ent.id}`}
+                    className="font-semibold text-indigo-600 hover:underline dark:text-sky-400"
+                  >
+                    {ent.cash_transactions_count}
+                  </SafeLink>
+                ) : (
+                  <span className="text-muted-foreground">0</span>
+                )}
+              </td>
+              <td className="px-3 py-2.5 text-right font-mono">
+                {formatCents(ent.cash_transactions_total, intlLocale)}
+              </td>
+              <td className="px-3 py-2.5 text-right">
+                <TableRowActions
+                  showTo={`/entities/${ent.id}`}
+                  editTo={canMutate ? `/entities/${ent.id}/edit` : undefined}
+                  onMerge={canDestroyOrMerge ? () => openMergeModal(ent.id) : undefined}
+                  onDelete={canDestroyOrMerge ? () => setDeleteTarget(ent) : undefined}
+                  itemLabel={ent.entity_name}
+                />
+              </td>
+            </tr>
+          );
+        })}
+      </DataIndexShell>
+
+      <ModalDialog
+        open={mergeModalOpen}
+        title={isPt ? "Mesclar Entidade" : "Merge Entity"}
+        onClose={() => setMergeModalOpen(false)}
+      >
+        <div className="space-y-4 text-sm">
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="space-y-1">
+              <Label htmlFor="ent-merge-source">Source Entity</Label>
+              <select
+                id="ent-merge-source"
+                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+                value={mergeSourceId}
+                onChange={(e) => setMergeSourceId(e.target.value)}
+              >
+                <option value="">Select source...</option>
+                {mergeableEntities.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.entity_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="ent-merge-dest">Destination Entity</Label>
+              <select
+                id="ent-merge-dest"
+                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+                value={mergeDestId}
+                onChange={(e) => setMergeDestId(e.target.value)}
+              >
+                <option value="">Select destination...</option>
+                {mergeableEntities.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.entity_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {mergePlan && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-muted/30 p-3 text-xs sm:grid-cols-4">
+                <div>
+                  <div className="text-muted-foreground">Outcome</div>
+                  <div className="font-semibold">{mergePlan.outcome}</div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Transfers</div>
+                  <div className="font-mono font-semibold">{mergePlan.transfer_count}</div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Collapses</div>
+                  <div className="font-mono font-semibold">{mergePlan.collapse_count}</div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Conflicts</div>
+                  <div className="font-mono font-semibold">{mergePlan.conflict_count}</div>
+                </div>
+              </div>
+              {mergePlan.reason_code && <Badge variant="destructive">{mergePlan.reason_code}</Badge>}
+            </div>
+          )}
+
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" onClick={() => setMergeModalOpen(false)}>
+              {t.closeLabel}
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={!mergeSourceId || !mergeDestId || previewMergeMutation.isPending}
+              onClick={() => previewMergeMutation.mutate()}
+            >
+              Preview Merge
+            </Button>
+            {mergePlan?.outcome === "eligible" && (
+              <Button disabled={applyMergeMutation.isPending} onClick={() => applyMergeMutation.mutate()}>
+                Confirm Merge
+              </Button>
+            )}
+          </div>
+        </div>
+      </ModalDialog>
+
+      <ConfirmDeleteDialog
+        open={deleteTarget !== null}
+        targetName={deleteTarget?.entity_name ?? null}
+        pending={deleteMutation.isPending}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+      />
+    </>
   );
 }

@@ -68,8 +68,8 @@ describe("CategoriesPage", () => {
               parent_category_id: null,
               subtree_ids: [10, 11],
               subcategories_count: 1,
-              rollup_card_transactions_count: 0,
-              rollup_card_transactions_total: 0,
+              rollup_card_transactions_count: 2,
+              rollup_card_transactions_total: -12000,
               rollup_cash_transactions_count: 1,
               rollup_cash_transactions_total: -4500,
             },
@@ -86,8 +86,8 @@ describe("CategoriesPage", () => {
               parent_category_id: 10,
               subtree_ids: [11],
               subcategories_count: 0,
-              rollup_card_transactions_count: 0,
-              rollup_card_transactions_total: 0,
+              rollup_card_transactions_count: 2,
+              rollup_card_transactions_total: -12000,
               rollup_cash_transactions_count: 1,
               rollup_cash_transactions_total: -4500,
             },
@@ -109,18 +109,25 @@ describe("CategoriesPage", () => {
     await waitFor(() => {
       expect(screen.getByText("Categories & Hierarchy")).toBeInTheDocument();
       expect(screen.getByText("Child #10")).toBeInTheDocument();
-      expect(screen.getByText(/Contrast 17\.4:1/)).toBeInTheDocument();
+      expect(screen.getByText("17.4:1")).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "New category" })).toBeInTheDocument();
+      expect(screen.getAllByRole("link", { name: "2" })[0]).toHaveAttribute(
+        "href",
+        "/card-transactions?category_id=10",
+      );
+      expect(screen.getByRole("link", { name: "Add subcategory to Groceries" })).toHaveAttribute(
+        "href",
+        "/categories/new?parent_category_id=10",
+      );
       expect(screen.getByRole("button", { name: "Strict Category Merge" })).toBeInTheDocument();
     });
 
-    // Trigger strict merge modal from header action
-    fireEvent.click(screen.getByRole("button", { name: "Strict Category Merge" }));
+    // Trigger strict merge modal from row action (preselected source 11)
+    fireEvent.click(screen.getByRole("button", { name: "Merge Organic" }));
     await waitFor(() => {
       expect(screen.getByRole("dialog", { name: "Strict Category Merge" })).toBeInTheDocument();
     });
 
-    fireEvent.change(screen.getByLabelText("Source Category"), { target: { value: "11" } });
     fireEvent.change(screen.getByLabelText("Destination Category"), { target: { value: "10" } });
     fireEvent.click(screen.getByRole("button", { name: "Preview Merge" }));
 

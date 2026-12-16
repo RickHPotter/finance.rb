@@ -1,0 +1,128 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setAccessToken } from "@/lib/api";
+import { AuthProvider } from "@/lib/auth-context";
+import { EntitiesPage } from "@/routes/EntitiesPage";
+
+function jsonResp(payload: unknown) {
+  return Promise.resolve(
+    new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }),
+  );
+}
+
+describe("EntitiesPage (A4 DataTable, filters, count links & Entity Merge)", () => {
+  afterEach(() => {
+    window.localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it("renders A4 DataTable columns, transaction drill-down links, and strict entity merge modal", async () => {
+    setAccessToken("test-token");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/auth/me")) {
+        return jsonResp({
+          user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
+          profile: {
+            display_name: "Alice",
+            first_name: "Alice",
+            last_name: null,
+            locale: "en",
+            timezone: "UTC",
+            sex: "not_specified",
+          },
+          preference: null,
+          active_context: null,
+        });
+      }
+      if (url.includes("/merge/preview") && init?.method === "POST") {
+        return jsonResp({
+          source_id: 21,
+          destination_id: 20,
+          outcome: "eligible",
+          reason_code: null,
+          transfer_count: 2,
+          collapse_count: 0,
+          conflict_count: 0,
+          rows: [],
+          digest: "ent-merge-digest",
+        });
+      }
+      return jsonResp({
+        entities: [
+          {
+            id: 20,
+            entity_name: "Supermarket",
+            built_in: false,
+            active: true,
+            friendship_id: null,
+            avatar_name: "people/0.png",
+            card_transactions_count: 5,
+            card_transactions_total: -32000,
+            cash_transactions_count: 2,
+            cash_transactions_total: -8000,
+          },
+          {
+            id: 21,
+            entity_name: "Corner Market",
+            built_in: false,
+            active: false,
+            friendship_id: null,
+            avatar_name: "people/1.png",
+            card_transactions_count: 0,
+            card_transactions_total: 0,
+            cash_transactions_count: 0,
+            cash_transactions_total: 0,
+          },
+        ],
+      });
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <EntitiesPage />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Entities")).toBeInTheDocument();
+      expect(screen.getByText("Supermarket")).toBeInTheDocument();
+      expect(screen.getByText("Corner Market")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "5" })).toHaveAttribute(
+        "href",
+        "/card-transactions?entity_id=20",
+      );
+      expect(screen.getByRole("link", { name: "2" })).toHaveAttribute(
+        "href",
+        "/cash?entity_id=20",
+      );
+      expect(screen.getByRole("link", { name: "New entity" })).toBeInTheDocument();
+    });
+
+    // Status filter works
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "inactive" } });
+    expect(screen.queryByText("Supermarket")).not.toBeInTheDocument();
+    expect(screen.getByText("Corner Market")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "all" } });
+
+    // Open merge modal from row action (preselected source 21)
+    fireEvent.click(screen.getByRole("button", { name: "Merge Corner Market" }));
+    await waitFor(() => {
+      expect(screen.getByRole("dialog", { name: "Merge Entity" })).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText("Destination Entity"), { target: { value: "20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview Merge" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Confirm Merge" })).toBeInTheDocument();
+    });
+  });
+});
