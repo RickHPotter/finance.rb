@@ -1267,7 +1267,7 @@ export function CardTransactionsPage({
                                   </SafeLink>
                                 </div>
                                 <span
-                                  className={`ml-auto shrink-0 rounded-sm border px-1.5 py-0.5 font-mono text-xs font-semibold ${
+                                  className={`ml-auto inline-flex shrink-0 items-center rounded-sm border px-2 py-1 font-mono text-xs font-semibold leading-none ${
                                     isColoured
                                       ? "border-black/30 bg-white text-black"
                                       : "border-border bg-background text-foreground"

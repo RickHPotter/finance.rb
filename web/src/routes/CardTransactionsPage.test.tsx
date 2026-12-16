@@ -472,6 +472,26 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
                   parent_category_name: null,
                   parent_built_in: false,
                 },
+                {
+                  id: 10,
+                  category_name: "Food",
+                  built_in: false,
+                  colour: "#b45309",
+                  resolved_text_colour: "#ffffff",
+                  parent_category_id: null,
+                  parent_category_name: null,
+                  parent_built_in: false,
+                },
+                {
+                  id: 11,
+                  category_name: "Travel",
+                  built_in: false,
+                  colour: "#0369a1",
+                  resolved_text_colour: "#ffffff",
+                  parent_category_id: null,
+                  parent_category_name: null,
+                  parent_built_in: false,
+                },
               ],
               entities: [
                 {
@@ -559,6 +579,12 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
 
     await waitFor(() => {
       expect(screen.getByText("PEDIDO EMPRÉSTIMO")).toBeInTheDocument();
+      // Multi-category cell (+2) opens via hover in a document.body portal showing all categories
+      const multiCatTrigger = screen.getByRole("button", { name: /\+2/i });
+      fireEvent.mouseEnter(multiCatTrigger);
+      expect(screen.getByText("Food")).toBeInTheDocument();
+      expect(screen.getByText("Travel")).toBeInTheDocument();
+
       // Multi-entity cell opens via hover in a document.body portal (z-[90]) without row stacking bleed or /exchanges links
       const multiTrigger = screen.getByRole("button", { name: /\+1/i });
       fireEvent.mouseEnter(multiTrigger);

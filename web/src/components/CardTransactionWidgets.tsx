@@ -15,7 +15,6 @@ import { CurrencyInput } from "@/components/CurrencyInput";
 import { DatetimePickerInput } from "@/components/DatetimePickerInput";
 import { ModalDialog } from "@/components/ModalDialog";
 import { SafeLink } from "@/components/ScreenChrome";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -154,14 +153,24 @@ export function FiscalImportPeriodMenu({ isPt }: { isPt: boolean }) {
   );
 }
 
-function CategoryChip({ cat, locale }: { cat: TxCategoryChipDto; locale: Locale }) {
+function CategoryChip({
+  cat,
+  locale,
+  fullWidth = false,
+}: {
+  cat: TxCategoryChipDto;
+  locale: Locale;
+  fullWidth?: boolean;
+}) {
   const displayName = translateCategoryName(cat.category_name, cat.built_in, locale);
   const displayParentName = cat.parent_category_name
     ? translateCategoryName(cat.parent_category_name, cat.parent_built_in, locale)
     : null;
   return (
     <span
-      className="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium whitespace-nowrap"
+      className={`inline-flex items-center justify-center rounded-sm border border-current/25 px-2.5 py-1 text-xs font-medium leading-none whitespace-nowrap ${
+        fullWidth ? "w-full" : ""
+      }`}
       style={{ backgroundColor: cat.colour, color: cat.resolved_text_colour }}
     >
       {displayParentName ? (
@@ -312,10 +321,12 @@ export function CategoryPopoverCell({ categories }: { categories: TxCategoryChip
       <button
         type="button"
         onClick={toggleMenu}
-        className="inline-flex items-center gap-1 rounded hover:opacity-90"
+        className="inline-flex items-center gap-1 rounded-sm transition-opacity hover:opacity-90"
       >
         <CategoryChip cat={categories[0]} locale={locale} />
-        <Badge variant="outline">+{categories.length - 1}</Badge>
+        <span className="inline-flex items-center justify-center rounded-sm border border-current/40 bg-transparent px-2 py-1 text-xs font-semibold leading-none text-inherit">
+          +{categories.length - 1}
+        </span>
       </button>
       {open &&
         createPortal(
@@ -324,10 +335,10 @@ export function CategoryPopoverCell({ categories }: { categories: TxCategoryChip
             onMouseEnter={openMenu}
             onMouseLeave={scheduleClose}
             style={portalStyle}
-            className="fixed z-[90] flex flex-col gap-1.5 rounded-md border border-border bg-card p-2 shadow-lg"
+            className="fixed z-[90] flex min-w-48 flex-col gap-1.5 rounded-md border border-border bg-card p-2 shadow-lg"
           >
-            {categories.slice(1).map((cat) => (
-              <CategoryChip key={cat.id} cat={cat} locale={locale} />
+            {categories.map((cat) => (
+              <CategoryChip key={cat.id} cat={cat} locale={locale} fullWidth />
             ))}
           </div>,
           document.body,
