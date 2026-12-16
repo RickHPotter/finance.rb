@@ -401,32 +401,36 @@ function EntityItemRow({
     <div
       className={
         compact
-          ? "inline-flex items-center gap-1.5 rounded-md border border-current/40 bg-transparent px-2 py-0.5 text-xs font-medium text-inherit"
-          : "flex items-center justify-between gap-2 rounded-sm px-1.5 py-1 text-xs font-medium text-foreground hover:bg-accent"
+          ? "inline-flex items-center gap-1.5 rounded-md border border-current/40 bg-transparent px-2 py-0.5 text-xs font-normal text-inherit"
+          : "flex items-center justify-between gap-2 rounded-sm px-1.5 py-1 text-xs font-normal text-foreground hover:bg-accent"
       }
     >
       <SafeLink
         to={newTxHref}
         onClick={onNavigate}
-        className="inline-flex min-w-0 items-center gap-1.5 hover:underline"
+        className="inline-flex min-w-0 items-center gap-1.5 leading-none hover:underline"
       >
         <EntityAvatar entity={ent} />
-        <span className={compact ? "max-w-28 truncate" : "truncate"}>{ent.entity_name}</span>
+        <span className={compact ? "max-w-28 truncate leading-none" : "truncate leading-none"}>
+          {ent.entity_name}
+        </span>
       </SafeLink>
       {ent.exchanges_count > 0 && (
         <span
           title={boundLabel}
           aria-label={boundLabel}
-          className={`inline-flex shrink-0 items-center gap-1 font-mono text-[11px] font-semibold ${
+          className={`inline-flex shrink-0 items-center gap-1 text-xs font-normal leading-none ${
             compact ? "text-inherit" : "text-muted-foreground"
           }`}
         >
-          {isCardBound ? (
-            <CreditCard className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          ) : (
-            <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          )}
-          <span>
+          <span className="inline-flex shrink-0 items-center justify-center">
+            {isCardBound ? (
+              <CreditCard className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            )}
+          </span>
+          <span className="leading-none">
             [{formatCents(ent.price_to_be_returned, intlLocale)}] ({ent.exchanges_count})
           </span>
         </span>
