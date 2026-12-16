@@ -86,6 +86,25 @@ describe("OROCHIMARU-10 Slice 1 financial inputs & chrome", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "All" }));
     expect(onAll).toHaveBeenCalled();
+
+    const onOnly = vi.fn();
+    render(
+      wrap(
+        <MonthYearSelector
+          year={2027}
+          month={null}
+          selectedMonthYears={[202703, 202704]}
+          years={[2027]}
+          countsByMonth={{ 3: 5, 4: 8 }}
+          onChangeYear={vi.fn()}
+          onSelectMonth={vi.fn()}
+          onSelectOnlyMonthYear={onOnly}
+          onSelectAll={vi.fn()}
+        />,
+      ),
+    );
+    fireEvent.click(screen.getByTitle("March: 5"), { shiftKey: true });
+    expect(onOnly).toHaveBeenCalledWith(202703);
   });
 
   it("evaluates calculator expressions and shows selection sum bar", () => {

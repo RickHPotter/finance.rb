@@ -456,6 +456,8 @@ export function CashTransactionsPage({
               return (
                 <li
                   key={tx.id}
+                  data-tx-row
+                  data-paid={String(tx.paid)}
                   className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"
                 >
                   <div className="flex items-start gap-2.5">
@@ -468,7 +470,7 @@ export function CashTransactionsPage({
                     />
                     <div>
                       <div className="flex flex-wrap items-center gap-2 font-medium">
-                        <span>{tx.description}</span>
+                        <span className="cash_transaction_description">{tx.description}</span>
                         <Badge variant={tx.paid ? "secondary" : "outline"}>
                           {tx.paid ? t.paidBadge : t.unpaidBadge}
                         </Badge>

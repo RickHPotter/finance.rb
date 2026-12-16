@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
@@ -51,6 +51,8 @@ export function MonthYearSelector({
   onChangeYear,
   onSelectMonth,
   onToggleMonthYear,
+  onSelectOnlyMonthYear,
+  onToggleMonthYearRange,
   onSelectAll,
 }: {
   year: number;
@@ -62,11 +64,15 @@ export function MonthYearSelector({
   onChangeYear: (nextYear: number) => void;
   onSelectMonth: (nextMonth: number | null) => void;
   onToggleMonthYear?: (monthYear: number) => void;
+  onSelectOnlyMonthYear?: (monthYear: number) => void;
+  onToggleMonthYearRange?: (fromMonthYear: number, toMonthYear: number) => void;
   onSelectAll: () => void;
 }) {
   const { locale } = useAuth();
   const t = getTranslations(locale);
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
+  const dragStartRef = useRef<number | null>(null);
+  const [dragEndHandled, setDragEndHandled] = useState(false);
 
   const availableYears =
     years && years.length > 0 ? years : [year - 1, year, year + 1];
@@ -79,18 +85,18 @@ export function MonthYearSelector({
 
   return (
     <div className="w-full space-y-3 rounded-lg border border-border bg-card p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
           <button
             type="button"
             aria-label="Previous year"
             disabled={year <= minYear}
             onClick={() => onChangeYear(year - 1)}
-            className="rounded-sm p-1.5 text-base font-bold text-slate-900 ring-1 ring-purple-600 transition-colors hover:bg-gray-100 disabled:pointer-events-none disabled:opacity-20 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+            className="rounded-sm p-1 text-lg font-bold leading-none text-slate-900 shadow-sm ring-1 ring-purple-600 transition-colors hover:bg-gray-100 disabled:pointer-events-none disabled:opacity-15 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
           >
             ←
           </button>
-          <span className="rounded-sm px-2.5 py-1 text-base font-bold text-slate-900 ring-1 ring-zinc-200 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700">
+          <span className="rounded-sm p-1 text-lg font-bold leading-none text-slate-900 shadow-sm ring-1 ring-zinc-200 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700">
             {year}
           </span>
           <button
@@ -98,17 +104,17 @@ export function MonthYearSelector({
             aria-label="Next year"
             disabled={year >= maxYear}
             onClick={() => onChangeYear(year + 1)}
-            className="rounded-sm p-1.5 text-base font-bold text-slate-900 ring-1 ring-purple-600 transition-colors hover:bg-gray-100 disabled:pointer-events-none disabled:opacity-20 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+            className="rounded-sm p-1 text-lg font-bold leading-none text-slate-900 shadow-sm ring-1 ring-purple-600 transition-colors hover:bg-gray-100 disabled:pointer-events-none disabled:opacity-15 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
           >
             →
           </button>
           <button
             type="button"
             onClick={onSelectAll}
-            className={`rounded-sm px-2.5 py-1 text-sm font-medium ring-1 transition-colors ${
+            className={`rounded-sm p-1 text-lg leading-none shadow-sm ring-1 transition-colors ${
               isAllActive
-                ? "bg-sky-500 text-white ring-sky-500"
-                : "text-slate-900 ring-purple-600 hover:bg-gray-100 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+                ? "bg-blue-200 font-semibold text-blue-900 ring-purple-600 dark:bg-sky-900 dark:text-sky-100 dark:ring-slate-500"
+                : "text-slate-900 ring-purple-600 hover:bg-gray-100 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
             }`}
           >
             {t.allMonths}
@@ -133,26 +139,46 @@ export function MonthYearSelector({
               type="button"
               title={`${longName}: ${count}`}
               aria-pressed={active}
-              onClick={() => {
+              onMouseDown={() => {
+                dragStartRef.current = my;
+                setDragEndHandled(false);
+              }}
+              onMouseUp={(e) => {
+                const start = dragStartRef.current;
+                dragStartRef.current = null;
+                if (start !== null && start !== my && !e.shiftKey && onToggleMonthYearRange) {
+                  setDragEndHandled(true);
+                  onToggleMonthYearRange(Math.min(start, my), Math.max(start, my));
+                }
+              }}
+              onClick={(e) => {
+                if (dragEndHandled) {
+                  setDragEndHandled(false);
+                  return;
+                }
+                if (e.shiftKey && onSelectOnlyMonthYear) {
+                  onSelectOnlyMonthYear(my);
+                  return;
+                }
                 if (onToggleMonthYear) {
                   onToggleMonthYear(my);
                 } else {
                   onSelectMonth(active ? null : m);
                 }
               }}
-              className={`relative rounded-lg border px-2 py-1.5 text-center text-xs font-medium shadow-xs transition-colors ${
+              className={`relative rounded-sm border border-transparent p-1.5 text-center text-sm font-medium shadow-sm transition-colors select-none ${
                 active
-                  ? "border-sky-500 bg-sky-500/15 text-sky-900 dark:bg-sky-500/25 dark:text-sky-100"
-                  : "border-border bg-background text-foreground hover:bg-blue-100/70 dark:hover:bg-slate-800"
+                  ? "bg-blue-200 text-blue-900 dark:bg-sky-900 dark:text-sky-100"
+                  : "bg-slate-100 text-slate-900 hover:bg-blue-100 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
               }`}
             >
-              <span className="pointer-events-none absolute top-1 bottom-1 left-1.5 flex w-1">
+              <span className="pointer-events-none absolute top-1 bottom-1 left-2 flex w-1">
                 <span
-                  className={`h-full w-full rounded-full ${intensityColour(count)} opacity-80`}
+                  className={`relative inline-flex h-full w-full rounded-full ${intensityColour(count)} opacity-80`}
                 />
               </span>
-              <span className="sm:hidden">{shortName}</span>
-              <span className="hidden sm:inline">{longName}</span>
+              <span className="pointer-events-none pl-2 sm:hidden">{shortName}</span>
+              <span className="pointer-events-none hidden pl-2 sm:inline">{longName}</span>
             </button>
           );
         })}

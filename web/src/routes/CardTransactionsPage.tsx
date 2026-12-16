@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Copy, Filter, Pencil, Plus, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import {
   CardAdvancedFilterModal,
@@ -154,8 +154,30 @@ export function CardTransactionsPage({
   const [showMonthGrid, setShowMonthGrid] = useState(true);
 
   const [checkedTxIds, setCheckedTxIds] = useState<number[]>([]);
+  const lastAnchorInstallmentIdRef = useRef<number | null>(null);
+  const shiftPressedRef = useRef(false);
   const [deleteTarget, setDeleteTarget] = useState<CardInstallmentIndexItemDto | null>(null);
   const [advanceWindow, setAdvanceWindow] = useState<PayInAdvanceWindowDto | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Shift") shiftPressedRef.current = true;
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === "Shift") shiftPressedRef.current = false;
+    };
+    const onBlur = () => {
+      shiftPressedRef.current = false;
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
 
   // Form state (#new / #edit / #duplicate)
   const [formCardId, setFormCardId] = useState(initialParams.cardId);
@@ -502,10 +524,42 @@ export function CardTransactionsPage({
     return total;
   }, [installmentRows, checkedTxIds]);
 
-  const toggleCheckedTx = (txId: number) => {
-    setCheckedTxIds((prev) =>
-      prev.includes(txId) ? prev.filter((id) => id !== txId) : [...prev, txId],
-    );
+  const toggleCheckedRow = (
+    row: CardInstallmentIndexItemDto,
+    checked: boolean,
+    shiftHeld: boolean,
+  ) => {
+    const visibleIds = groupedByPeriod.flatMap((g) => g.rows);
+    const currentIdx = visibleIds.findIndex((r) => r.installment_id === row.installment_id);
+    const anchorIdx =
+      lastAnchorInstallmentIdRef.current !== null
+        ? visibleIds.findIndex((r) => r.installment_id === lastAnchorInstallmentIdRef.current)
+        : -1;
+
+    if ((shiftHeld || shiftPressedRef.current) && currentIdx !== -1 && anchorIdx !== -1) {
+      const start = Math.min(anchorIdx, currentIdx);
+      const end = Math.max(anchorIdx, currentIdx);
+      const rangeTxIds = visibleIds
+        .slice(start, end + 1)
+        .map((r) => r.card_transaction_id);
+      setCheckedTxIds((prev) => {
+        const next = new Set(prev);
+        for (const id of rangeTxIds) {
+          if (checked) next.add(id);
+          else next.delete(id);
+        }
+        return Array.from(next);
+      });
+    } else {
+      setCheckedTxIds((prev) =>
+        checked
+          ? prev.includes(row.card_transaction_id)
+            ? prev
+            : [...prev, row.card_transaction_id]
+          : prev.filter((id) => id !== row.card_transaction_id),
+      );
+    }
+    lastAnchorInstallmentIdRef.current = row.installment_id;
   };
 
   // --- Dedicated #new & #edit screen ---
@@ -815,6 +869,14 @@ export function CardTransactionsPage({
     year: "numeric",
   });
 
+  const queryErrorText =
+    indexQuery.error instanceof ApiClientError
+      ? translateErrorKey(locale, indexQuery.error.body.error_key)
+      : indexQuery.isError
+        ? t.errors.generic
+        : null;
+  const activeErrorText = errorText ?? queryErrorText;
+
   return (
     <div className="w-full">
       {/* 1. Floating top-right bookmark displaying sum of everything filtered */}
@@ -827,17 +889,17 @@ export function CardTransactionsPage({
       {/* 0. No "Card Transactions" page title heading */}
       <Card>
         <CardContent className="space-y-4 pt-5">
-          {errorText && (
+          {activeErrorText && (
             <div
               role="alert"
               className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
             >
-              {errorText}
+              {activeErrorText}
             </div>
           )}
 
-          {/* 2. Period Grid (open by default, toggleable) hosting New + Fiscal Import buttons */}
-          <div className="flex items-center justify-between gap-2">
+          {/* 2 & 3. Toggle Period Grid anchored left alongside permanent Fiscal Import + New Transaction buttons on right */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <Button
               type="button"
               variant="outline"
@@ -854,9 +916,7 @@ export function CardTransactionsPage({
                   : "Show period grid"}
             </Button>
 
-            {!showMonthGrid && (
-              <div className="flex flex-wrap items-center gap-2">{periodGridRightButtons}</div>
-            )}
+            <div className="flex flex-wrap items-center gap-2">{periodGridRightButtons}</div>
           </div>
 
           {showMonthGrid && (
@@ -866,7 +926,6 @@ export function CardTransactionsPage({
               selectedMonthYears={selectedMonthYears}
               years={availableYears}
               countsByMonth={countsByMonthForYear}
-              rightSlot={periodGridRightButtons}
               onChangeYear={(y) => {
                 setFilterYear(y);
               }}
@@ -876,13 +935,32 @@ export function CardTransactionsPage({
                   prev.includes(my) ? prev.filter((item) => item !== my) : [...prev, my],
                 )
               }
+              onSelectOnlyMonthYear={(my) => setSelectedMonthYears([my])}
+              onToggleMonthYearRange={(fromMy, toMy) => {
+                const startM = Math.max(1, fromMy % 100);
+                const endM = Math.min(12, toMy % 100);
+                const yr = Math.floor(fromMy / 100);
+                const range = Array.from(
+                  { length: endM - startM + 1 },
+                  (_, idx) => yr * 100 + startM + idx,
+                );
+                setSelectedMonthYears((prev) => {
+                  const next = new Set(prev);
+                  for (const item of range) {
+                    if (next.has(item)) next.delete(item);
+                    else next.add(item);
+                  }
+                  return Array.from(next);
+                });
+              }}
               onSelectAll={() => setSelectedMonthYears([])}
             />
           )}
 
-          {/* 4. Filter bar: search_term (desc/comment), categories MultiSelect, entities MultiSelect, Advanced filter modal */}
+          {/* 4. Filter bar: search_term (desc/comment), categories MultiSelect, entities MultiSelect, permanent Clear + Advanced Filter */}
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 p-3">
             <Input
+              id="search_term"
               aria-label={t.searchPlaceholder}
               className="min-w-48 flex-1 bg-background sm:max-w-xs"
               placeholder={
@@ -918,6 +996,18 @@ export function CardTransactionsPage({
               type="button"
               variant="outline"
               size="sm"
+              className="h-9"
+              disabled={!hasActiveFilters}
+              onClick={clearAllFilters}
+            >
+              <X className="h-3.5 w-3.5" />
+              {isPt ? "Limpar" : "Clear"}
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
               className="h-9 w-9 p-0"
               aria-label={isPt ? "Filtros avançados" : "Advanced filters"}
               title={isPt ? "Filtros avançados" : "Advanced filters"}
@@ -928,18 +1018,6 @@ export function CardTransactionsPage({
             >
               <Filter className="h-4 w-4" />
             </Button>
-
-            {hasActiveFilters && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={clearAllFilters}
-              >
-                <X className="h-3.5 w-3.5" />
-                {isPt ? "Limpar" : "Clear"}
-              </Button>
-            )}
           </div>
 
           {/* 5. Order strip with stylized Selects */}
@@ -1059,15 +1137,27 @@ export function CardTransactionsPage({
                           {group.rows.map((row) => {
                             const checked = checkedTxIds.includes(row.card_transaction_id);
                             return (
-                              <tr key={row.installment_id} className="hover:bg-muted/30">
+                              <tr
+                                key={row.installment_id}
+                                onMouseDown={(e) => {
+                                  if (e.shiftKey || shiftPressedRef.current) e.preventDefault();
+                                }}
+                                className="hover:bg-muted/30"
+                              >
                                 {/* <checkbox and date/time> */}
                                 <td className="px-3 py-2.5 whitespace-nowrap">
                                   <div className="flex items-center gap-2">
                                     <input
                                       type="checkbox"
-                                      aria-label={`Select ${row.description}`}
+                                      aria-label={`Select ${row.description} ${row.number}/${row.card_installments_count}`}
                                       checked={checked}
-                                      onChange={() => toggleCheckedTx(row.card_transaction_id)}
+                                      onChange={(e) =>
+                                        toggleCheckedRow(
+                                          row,
+                                          e.target.checked,
+                                          (e.nativeEvent as MouseEvent).shiftKey ?? false,
+                                        )
+                                      }
                                       className="h-4 w-4 rounded border-border"
                                     />
                                     <div className="leading-tight">

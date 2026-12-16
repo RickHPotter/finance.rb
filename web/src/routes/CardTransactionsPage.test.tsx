@@ -273,6 +273,31 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
     expect(screen.getAllByRole("button", { name: "Delete Bookstore" }).length).toBe(2);
     expect(screen.queryByRole("link", { name: "Edit Bookstore" })).not.toBeInTheDocument();
 
+    // Bulk action bar MUST be hidden when 0 items are selected
+    expect(screen.queryByRole("button", { name: "Toggle paid" })).not.toBeInTheDocument();
+
+    // Clear button is permanently visible BEFORE Advanced filters and disabled when empty
+    const clearBtn = screen.getByRole("button", { name: "Clear" });
+    expect(clearBtn).toBeDisabled();
+
+    // Toggling Period Grid keeps Fiscal Import & New Transaction buttons visible
+    fireEvent.click(screen.getByRole("button", { name: "Hide period grid" }));
+    expect(screen.queryByLabelText("Next year")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Fiscal Import/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /New transaction/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show period grid" }));
+
+    // Typing enables Clear
+    const searchInput = document.getElementById("search_term") as HTMLInputElement;
+    fireEvent.change(searchInput, { target: { value: "Book" } });
+    expect(clearBtn).toBeEnabled();
+    fireEvent.click(clearBtn);
+    expect(searchInput.value).toBe("");
+
+    // Checking a transaction reveals floating BulkActionBar
+    fireEvent.click(screen.getByLabelText("Select Bookstore 1/2"));
+    expect(screen.getByRole("button", { name: "Toggle paid" })).toBeInTheDocument();
+
     // Advanced Filter modal opens
     fireEvent.click(screen.getByRole("button", { name: "Advanced filters" }));
     expect(screen.getByRole("dialog", { name: "Advanced Filters" })).toBeInTheDocument();

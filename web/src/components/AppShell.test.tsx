@@ -127,4 +127,60 @@ describe("AppShell, Theme & Rails Auth Layout", () => {
       expect(screen.getByRole("button", { name: "Entrar" })).toBeInTheDocument();
     });
   });
+
+  it("handles global keyboard shortcuts f, p, and n outside inputs", async () => {
+    window.localStorage.setItem("finance.access_token", "tok-1");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/auth/me")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: { id: 1, public_id: "u1", email: "user@example.com", admin: false },
+              profile: {
+                display_name: "Alice",
+                first_name: "Alice",
+                last_name: null,
+                locale: "en",
+                timezone: "UTC",
+                sex: "unspecified",
+              },
+              preference: null,
+              active_context: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ rows: [], month_year_counts: [], available_years: [], pay_in_advance_windows: [], total_filtered_cents: 0, transactions: [], categories: [], entities: [], subscriptions: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    });
+    window.history.pushState({}, "", "/card-transactions");
+    const scrollSpy = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      value: scrollSpy,
+    });
+    const winScrollSpy = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(document.getElementById("tabs")).toBeInTheDocument();
+      expect(document.getElementById("search_term")).toBeInTheDocument();
+    });
+
+    fireEvent.keyUp(document, { key: "p" });
+    expect(scrollSpy).toHaveBeenCalled();
+
+    fireEvent.keyUp(document, { key: "n" });
+    expect(winScrollSpy).toHaveBeenCalled();
+
+    fireEvent.keyUp(document, { key: "f" });
+    expect(document.activeElement).toBe(document.getElementById("search_term"));
+  });
 });

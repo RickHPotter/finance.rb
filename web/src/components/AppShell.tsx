@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Heart, LogIn, LogOut } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { AppFooter } from "@/components/AppFooter";
 import { CalculatorWidget } from "@/components/CalculatorWidget";
 import { useAuth } from "@/lib/auth-context";
@@ -28,6 +28,68 @@ export function AppShell({
   const { isAuthenticated, me, locale, logout } = useAuth();
   const navigate = useNavigate();
   const t = getTranslations(locale);
+
+  useEffect(() => {
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (!e.key) return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const tag = activeEl?.tagName ?? "";
+      const key = e.key.toLowerCase();
+      const inInput =
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        Boolean(activeEl?.isContentEditable);
+
+      if (inInput) {
+        if (key === "escape") activeEl?.blur();
+        return;
+      }
+
+      if (key === "f") {
+        e.preventDefault();
+        document.getElementById("search_term")?.focus();
+        return;
+      }
+
+      if (key === "p") {
+        e.preventDefault();
+        const tabsEl = document.getElementById("tabs");
+        if (tabsEl && typeof tabsEl.scrollIntoView === "function") {
+          tabsEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        } else {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+        return;
+      }
+
+      if (key === "n") {
+        e.preventDefault();
+        const isCashIndex = document.querySelector(".cash_transaction_description");
+        if (!isCashIndex) {
+          window.scrollTo({
+            top: document.documentElement.scrollHeight,
+            behavior: "smooth",
+          });
+          return;
+        }
+        const paidRows = Array.from(
+          document.querySelectorAll<HTMLElement>("[data-tx-row][data-paid='true']"),
+        );
+        const lastPaid = paidRows.at(-1);
+        if (!lastPaid) return;
+        const descEl = lastPaid.querySelector(".cash_transaction_description");
+        if (typeof lastPaid.scrollIntoView === "function") {
+          lastPaid.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+        descEl?.classList.add("animate-bounce");
+        window.setTimeout(() => descEl?.classList.remove("animate-bounce"), 3000);
+      }
+    };
+
+    document.addEventListener("keyup", handleKeyUp);
+    return () => document.removeEventListener("keyup", handleKeyUp);
+  }, []);
 
   if (isAuthScreen) {
     return (
@@ -96,7 +158,7 @@ export function AppShell({
 
       <main className="mx-auto flex w-full max-w-[1420px] flex-1 flex-col pt-4 antialiased md:pt-6">
         {navSlot && (
-          <div className="mb-5 flex shrink-0 justify-center px-2">
+          <div id="tabs" className="mb-5 flex shrink-0 justify-center px-2">
             {navSlot}
           </div>
         )}
