@@ -15,12 +15,16 @@ export function CurrencyInput({
   valueCents,
   onChangeCents,
   forceExpense = false,
+  autoFocus = false,
+  focusTrigger = 0,
 }: {
   id: string;
   label: string;
   valueCents: number;
   onChangeCents: (next: number) => void;
   forceExpense?: boolean;
+  autoFocus?: boolean;
+  focusTrigger?: number;
 }) {
   const { locale } = useAuth();
   const t = getTranslations(locale);
@@ -28,6 +32,13 @@ export function CurrencyInput({
 
   const [isExpense, setIsExpense] = useState(forceExpense || valueCents <= 0);
   const [text, setText] = useState(() => formatAbsoluteCentsInput(valueCents));
+
+  useEffect(() => {
+    if (!autoFocus) return;
+    const el = document.getElementById(id) as HTMLInputElement | null;
+    el?.focus();
+    el?.select();
+  }, [autoFocus, focusTrigger, id]);
 
   useEffect(() => {
     const parsedCurrent = parseCurrencyToCents(text);
@@ -87,6 +98,7 @@ export function CurrencyInput({
             id={id}
             inputMode="decimal"
             value={text}
+            onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => {
               const next = e.target.value;
               setText(next);

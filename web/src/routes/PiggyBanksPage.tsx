@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Copy, Eye, Pencil, Plus, Scale, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   buildAvailableYears,
   buildCountsByMonthForYear,
@@ -42,10 +42,48 @@ import { useNotifications } from "@/lib/notifications";
 import type { InvestmentDto } from "@/types/generated/InvestmentDto";
 import type { ReconciliationPlanDto } from "@/types/generated/ReconciliationPlanDto";
 
-function readDuplicateInvestmentId(): number | undefined {
-  if (typeof window === "undefined") return undefined;
-  const raw = new URLSearchParams(window.location.search).get("duplicate_from");
-  return raw && Number.isFinite(Number(raw)) ? Number(raw) : undefined;
+function addDaysIso(isoDate: string, days: number): string {
+  const parts = isoDate.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return isoDate;
+  const [year, month, day] = parts;
+  const dt = new Date(Date.UTC(year, month - 1, day + days));
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+interface NewInvestmentQueryParams {
+  duplicateFrom?: number;
+  nextDay: boolean;
+  chainMode?: string;
+  continueChain: boolean;
+  userBankAccountId?: number;
+  investmentTypeId?: number;
+}
+
+function readPositiveIntParam(params: URLSearchParams, key: string): number | undefined {
+  const raw = params.get(key);
+  if (!raw) return undefined;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function readNewInvestmentParams(): NewInvestmentQueryParams {
+  if (typeof window === "undefined") {
+    return { nextDay: false, continueChain: false };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const nextDayRaw = params.get("next_day");
+  const continueRaw = params.get("continue_chain");
+  return {
+    duplicateFrom: readPositiveIntParam(params, "duplicate_from"),
+    nextDay: nextDayRaw === "1" || nextDayRaw === "true",
+    chainMode: params.get("chain_mode") || undefined,
+    continueChain: continueRaw === "1" || continueRaw === "true",
+    userBankAccountId: readPositiveIntParam(params, "user_bank_account_id"),
+    investmentTypeId: readPositiveIntParam(params, "investment_type_id"),
+  };
 }
 
 const ACTION_ICON_BTN =
@@ -66,7 +104,12 @@ export function PiggyBanksPage({
   const queryClient = useQueryClient();
   const navigate = useSafeNavigate();
   const { notifyError, notifySuccess } = useNotifications();
-  const duplicateFrom = view === "new" ? readDuplicateInvestmentId() : undefined;
+  const newParams = useMemo<NewInvestmentQueryParams>(
+    () =>
+      view === "new" ? readNewInvestmentParams() : { nextDay: false, continueChain: false },
+    [view],
+  );
+  const duplicateFrom = newParams.duplicateFrom;
 
   // #index filters & period grid
   const [search, setSearch] = useState("");
@@ -92,12 +135,25 @@ export function PiggyBanksPage({
   const [notice, setNotice] = useState<string | null>(null);
 
   // Investment #new / #edit form state
-  const [description, setDescription] = useState("");
+  const [description, setDescription] = useState(() =>
+    view === "new" && newParams.nextDay ? (isPt ? "RENDIMENTO" : "INVESTMENT") : "",
+  );
   const [date, setDate] = useState(() => todayIsoDate());
-  const [priceCents, setPriceCents] = useState(10000);
-  const [formBankId, setFormBankId] = useState("");
-  const [formTypeId, setFormTypeId] = useState("");
+  const [priceCents, setPriceCents] = useState(() =>
+    view === "new" && (newParams.nextDay || newParams.duplicateFrom !== undefined) ? 0 : 10000,
+  );
+  const [formBankId, setFormBankId] = useState(() =>
+    view === "new" && newParams.userBankAccountId ? String(newParams.userBankAccountId) : "",
+  );
+  const [formTypeId, setFormTypeId] = useState(() =>
+    view === "new" && newParams.investmentTypeId ? String(newParams.investmentTypeId) : "",
+  );
+  const [continueChain, setContinueChain] = useState(() =>
+    view === "new" ? newParams.continueChain : false,
+  );
+  const [focusTrigger, setFocusTrigger] = useState(0);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const latestAppliedRef = useRef(false);
 
   const accountsQuery = useQuery({
     queryKey: ["user_bank_accounts"],
@@ -115,13 +171,44 @@ export function PiggyBanksPage({
     enabled: detailTargetId !== undefined,
   });
 
+  const latestForPairQuery = useQuery({
+    queryKey: [
+      "investments",
+      "latest-pair",
+      newParams.userBankAccountId,
+      newParams.investmentTypeId,
+    ],
+    queryFn: () =>
+      listInvestments({
+        all_month_years: true,
+        user_bank_account_ids: [newParams.userBankAccountId!],
+        investment_type_ids: [newParams.investmentTypeId!],
+      }),
+    enabled:
+      view === "new" &&
+      newParams.userBankAccountId !== undefined &&
+      newParams.investmentTypeId !== undefined,
+  });
+
+  useEffect(() => {
+    if (latestAppliedRef.current) return;
+    const rows = latestForPairQuery.data?.investments;
+    if (!rows) return;
+    latestAppliedRef.current = true;
+    const maxDate = rows.reduce(
+      (max, row) => (row.date > max ? row.date : max),
+      rows[0]?.date ?? todayIsoDate(),
+    );
+    setDate(newParams.nextDay ? addDaysIso(maxDate, 1) : maxDate);
+  }, [latestForPairQuery.data, newParams.nextDay]);
+
   useEffect(() => {
     const inv = detailQuery.data;
     if (!inv) return;
     if (view === "edit" || (view === "new" && duplicateFrom !== undefined)) {
       setDescription(inv.description ?? "");
-      setDate(view === "edit" ? inv.date : todayIsoDate());
-      setPriceCents(inv.price);
+      setDate(inv.date);
+      setPriceCents(view === "new" ? 0 : inv.price);
       setFormBankId(String(inv.user_bank_account_id));
       setFormTypeId(String(inv.investment_type_id));
     }
@@ -269,7 +356,7 @@ export function PiggyBanksPage({
   };
 
   const saveInvestmentMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (_vars?: { finishChain?: boolean }) => {
       if (view === "edit" && investmentId !== undefined) {
         return updateInvestmentApi(investmentId, {
           description: description.trim(),
@@ -287,10 +374,18 @@ export function PiggyBanksPage({
         investment_type_id: activeFormTypeId,
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (_created, vars) => {
       setErrorText(null);
       notifySuccess(t.savedNotice);
       await invalidateInvestmentQueries();
+      if (view === "new" && continueChain && !vars?.finishChain) {
+        if (newParams.nextDay) {
+          setDate((prev) => addDaysIso(prev, 1));
+        }
+        setPriceCents(0);
+        setFocusTrigger((n) => n + 1);
+        return;
+      }
       navigate("/piggy-banks");
     },
     onError: handleApiError,
@@ -371,18 +466,24 @@ export function PiggyBanksPage({
   // --- Dedicated #new / #edit view ---
   if (view === "new" || view === "edit") {
     const isEdit = view === "edit";
+    const isChainMode =
+      !isEdit && (continueChain || newParams.chainMode === "duplicate" || newParams.nextDay);
     return (
       <FormScreenShell
         title={
           isEdit
             ? `${t.editLabel}: ${detailQuery.data?.description ?? `#${investmentId}`}`
-            : duplicateFrom
+            : newParams.nextDay
               ? isPt
-                ? "Duplicar Investimento"
-                : "Duplicate Investment"
-              : isPt
-                ? "Novo Investimento"
-                : "New Investment"
+                ? "Duplicar Investimento (Próximo Dia)"
+                : "Next-Day Duplicate Investment"
+              : duplicateFrom
+                ? isPt
+                  ? "Duplicar Investimento"
+                  : "Duplicate Investment"
+                : isPt
+                  ? "Novo Investimento"
+                  : "New Investment"
         }
         backTo="/piggy-banks"
         errorText={errorText}
@@ -418,6 +519,8 @@ export function PiggyBanksPage({
             label={t.amountLabel}
             valueCents={priceCents}
             onChangeCents={setPriceCents}
+            autoFocus={!isEdit && (newParams.nextDay || duplicateFrom !== undefined)}
+            focusTrigger={focusTrigger}
           />
 
           <div className="space-y-1">
@@ -442,13 +545,50 @@ export function PiggyBanksPage({
             />
           </div>
 
-          <div className="flex justify-end sm:col-span-2">
+          {!isEdit && (
+            <div className="flex items-center gap-2 sm:col-span-2">
+              <input
+                id="inv-continue-chain"
+                type="checkbox"
+                checked={continueChain}
+                onChange={(e) => setContinueChain(e.target.checked)}
+                className="h-4 w-4 rounded border-border"
+              />
+              <Label htmlFor="inv-continue-chain" className="cursor-pointer font-normal">
+                {isPt ? "Continuar duplicando/criando" : "Continue duplicating/creating"}
+              </Label>
+            </div>
+          )}
+
+          <div className="flex flex-wrap justify-end gap-2 sm:col-span-2">
             <Button
               type="submit"
               disabled={!activeFormBankId || !activeFormTypeId || saveInvestmentMutation.isPending}
             >
               {isEdit ? t.saveChanges : isPt ? "Salvar" : "Save"}
             </Button>
+            {isChainMode && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={
+                    !activeFormBankId || !activeFormTypeId || saveInvestmentMutation.isPending
+                  }
+                  onClick={() => saveInvestmentMutation.mutate({ finishChain: true })}
+                >
+                  {isPt ? "Salvar e finalizar" : "Finish"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={saveInvestmentMutation.isPending}
+                  onClick={() => navigate("/piggy-banks")}
+                >
+                  {isPt ? "Finalizar sem salvar" : "Finish without saving"}
+                </Button>
+              </>
+            )}
           </div>
         </form>
       </FormScreenShell>
@@ -773,7 +913,10 @@ export function PiggyBanksPage({
 
                             <td className="px-3 py-2.5 text-center">
                               <SafeLink
-                                to={`/cash?user_bank_account_id=${inv.user_bank_account_id}`}
+                                to={`/piggy-banks/new?next_day=1&chain_mode=duplicate&user_bank_account_id=${inv.user_bank_account_id}&investment_type_id=${inv.investment_type_id}`}
+                                title={
+                                  isPt ? "Duplicar para o próximo dia" : "Next-day duplicate"
+                                }
                                 className={`inline-flex items-center rounded border px-2 py-0.5 text-xs font-semibold ${
                                   isInvColoured
                                     ? "border-black/25 bg-white/85 text-black hover:bg-white"
