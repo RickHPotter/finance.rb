@@ -146,6 +146,14 @@ fn ledger_routes() -> Router<AppState> {
             get(cash_transactions::installments_index),
         )
         .route(
+            "/cash_installments/pay_multiple",
+            post(cash_transactions::pay_multiple),
+        )
+        .route(
+            "/cash_installments/transfer_multiple",
+            post(cash_transactions::transfer_multiple),
+        )
+        .route(
             "/cash_transactions/{id}",
             get(cash_transactions::show)
                 .patch(cash_transactions::update)

@@ -7,7 +7,8 @@ use finance_db::{
     CashTransactionRecord, CashTxError, CreateCashTransactionInput, UpdateCashTransactionInput,
     create_cash_transaction, delete_cash_transaction, fetch_allocations_for_tx_ids,
     find_cash_transaction_with_installments, list_cash_installment_index, list_cash_transactions,
-    toggle_cash_installment_paid, update_cash_transaction,
+    pay_multiple_cash_installments, toggle_cash_installment_paid,
+    transfer_multiple_cash_installments, update_cash_transaction,
 };
 use finance_domain::{Cents, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -275,6 +276,9 @@ fn map_cash_tx_error(err: CashTxError) -> ApiError {
                 CashTxError::PaidHistoryLocked => "paid_history_locked",
                 CashTxError::PaidHistoryDateInvalid => "paid_history_date_invalid",
                 CashTxError::PaidHistoryDestroyForbidden => "paid_history_destroy_forbidden",
+                CashTxError::InvalidBulkSelection => "invalid_bulk_selection",
+                CashTxError::InvalidBulkDate => "invalid_bulk_date",
+                CashTxError::InvalidBulkPartialPayment => "invalid_bulk_partial_payment",
                 CashTxError::BankAccountNotOwned
                 | CashTxError::CategoryNotOwned
                 | CashTxError::EntityNotOwned => {
@@ -558,6 +562,91 @@ pub async fn toggle_installment_paid(
             .ok_or_else(|| ApiError::not_found("cash_installment"))?;
 
     Ok(Json(detail_response(&state, parent, installments).await?))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PayMultipleCashInstallmentsRequest {
+    pub installment_ids: Vec<i64>,
+    pub date: String,
+    pub price_cents: Option<i64>,
+    pub split_installment_id: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TransferMultipleCashInstallmentsRequest {
+    pub installment_ids: Vec<i64>,
+    pub reference_date: String,
+    pub date: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BulkCashInstallmentUpdateResponse {
+    pub updated_count: usize,
+}
+
+pub async fn pay_multiple(
+    State(state): State<AppState>,
+    active: ActiveContext,
+    Json(body): Json<PayMultipleCashInstallmentsRequest>,
+) -> Result<Json<BulkCashInstallmentUpdateResponse>, ApiError> {
+    active.ensure_writable()?;
+    let payment_date = parse_date(&body.date)?;
+    let updated_count = pay_multiple_cash_installments(
+        &state.db,
+        active.user_id,
+        active.id(),
+        &body.installment_ids,
+        payment_date,
+        body.price_cents,
+        body.split_installment_id,
+    )
+    .await?
+    .map_err(map_cash_tx_error)?;
+    Ok(Json(BulkCashInstallmentUpdateResponse { updated_count }))
+}
+
+pub async fn transfer_multiple(
+    State(state): State<AppState>,
+    active: ActiveContext,
+    Json(body): Json<TransferMultipleCashInstallmentsRequest>,
+) -> Result<Json<BulkCashInstallmentUpdateResponse>, ApiError> {
+    active.ensure_writable()?;
+    let new_date = parse_date(&body.date)?;
+    let mut parts = body.reference_date.trim().split('-');
+    let reference_year: i32 = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                ErrorCode::Validation,
+                "invalid_reference_date",
+            )
+        })?;
+    let reference_month: i32 = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .filter(|m| (1..=12).contains(m))
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                ErrorCode::Validation,
+                "invalid_reference_date",
+            )
+        })?;
+
+    let updated_count = transfer_multiple_cash_installments(
+        &state.db,
+        active.user_id,
+        active.id(),
+        &body.installment_ids,
+        reference_year,
+        reference_month,
+        new_date,
+    )
+    .await?
+    .map_err(map_cash_tx_error)?;
+    Ok(Json(BulkCashInstallmentUpdateResponse { updated_count }))
 }
 
 pub async fn destroy(

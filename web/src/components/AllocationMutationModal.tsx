@@ -11,11 +11,13 @@ import {
   previewAllocationMutationApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { translateCategoryName, translateErrorKey } from "@/lib/i18n";
+import { getTranslations, translateCategoryName, translateErrorKey } from "@/lib/i18n";
 import { useNotifications } from "@/lib/notifications";
 import type { AllocationMutationPreviewDto } from "@/types/generated/AllocationMutationPreviewDto";
 import type { CategoryDto } from "@/types/generated/CategoryDto";
 import type { EntityDto } from "@/types/generated/EntityDto";
+import type { SubscriptionDto } from "@/types/generated/SubscriptionDto";
+import type { UserBankAccountDto } from "@/types/generated/UserBankAccountDto";
 
 type ActionKey =
   | "category_add"
@@ -23,7 +25,9 @@ type ActionKey =
   | "category_switch"
   | "entity_add"
   | "entity_remove"
-  | "entity_switch";
+  | "entity_switch"
+  | "subscription_attach"
+  | "bank_account_transfer";
 
 const ACTION_DEFS: Array<{
   key: ActionKey;
@@ -146,6 +150,10 @@ export function AllocationMutationModal({
   selectedRowCount,
   categories,
   entities,
+  subscriptions,
+  onAttachSubscription,
+  bankAccounts,
+  onTransferBankAccount,
   onClose,
   onApplied,
 }: {
@@ -155,27 +163,65 @@ export function AllocationMutationModal({
   selectedRowCount: number;
   categories: CategoryDto[];
   entities: EntityDto[];
+  subscriptions?: SubscriptionDto[];
+  onAttachSubscription?: (subscriptionId: number) => Promise<unknown> | void;
+  bankAccounts?: UserBankAccountDto[];
+  onTransferBankAccount?: (bankAccountId: number) => Promise<unknown> | void;
   onClose: () => void;
   onApplied: () => Promise<void> | void;
 }) {
   const { locale } = useAuth();
   const isPt = locale === "pt-BR";
+  const t = getTranslations(locale);
   const { notifyError, notifySuccess } = useNotifications();
 
   const [actionKey, setActionKey] = useState<ActionKey>("category_add");
   const [sourceId, setSourceId] = useState("");
   const [destinationId, setDestinationId] = useState("");
+  const [selectedSubId, setSelectedSubId] = useState("");
+  const [selectedBankId, setSelectedBankId] = useState("");
   const [preview, setPreview] = useState<AllocationMutationPreviewDto | null>(null);
   const [confirmed, setConfirmed] = useState(false);
 
+  const hasSubAction = Boolean(onAttachSubscription) && (subscriptions?.length ?? 0) > 0;
+  const hasBankAction = Boolean(onTransferBankAccount) && (bankAccounts?.length ?? 0) > 0;
   const activeDef = ACTION_DEFS.find((d) => d.key === actionKey) ?? ACTION_DEFS[0];
 
   useEffect(() => {
     if (open) {
       setPreview(null);
       setConfirmed(false);
+      setSelectedSubId("");
+      setSelectedBankId("");
     }
   }, [open]);
+
+  const directApplyMutation = useMutation({
+    mutationFn: async () => {
+      if (actionKey === "subscription_attach" && onAttachSubscription && selectedSubId) {
+        await onAttachSubscription(Number(selectedSubId));
+      } else if (
+        actionKey === "bank_account_transfer" &&
+        onTransferBankAccount &&
+        selectedBankId
+      ) {
+        await onTransferBankAccount(Number(selectedBankId));
+      }
+    },
+    onSuccess: async () => {
+      await onApplied();
+      onClose();
+    },
+    onError: (err) => {
+      const msg =
+        err instanceof ApiClientError
+          ? translateErrorKey(locale, err.body.error_key)
+          : isPt
+            ? "Erro ao aplicar alteração."
+            : "Failed to apply change.";
+      notifyError(msg);
+    },
+  });
 
   const targetOptions = useMemo<SelectOption[]>(() => {
     if (activeDef.allocationType === "category") {
@@ -304,67 +350,157 @@ export function AllocationMutationModal({
                     </Button>
                   );
                 })}
+                {hasSubAction && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={actionKey === "subscription_attach" ? "default" : "outline"}
+                    aria-pressed={actionKey === "subscription_attach"}
+                    onClick={() => {
+                      setActionKey("subscription_attach");
+                      setPreview(null);
+                    }}
+                  >
+                    {t.bulkAddToSubLabel}
+                  </Button>
+                )}
+                {hasBankAction && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={actionKey === "bank_account_transfer" ? "default" : "outline"}
+                    aria-pressed={actionKey === "bank_account_transfer"}
+                    onClick={() => {
+                      setActionKey("bank_account_transfer");
+                      setPreview(null);
+                    }}
+                  >
+                    {isPt ? "Transferir conta" : "Transfer bank account"}
+                  </Button>
+                )}
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              {needsSource && (
+            {actionKey === "subscription_attach" ? (
+              <>
                 <div className="space-y-1">
-                  <Label>{isPt ? "Origem" : "Source"}</Label>
+                  <Label>{t.chooseSubscription}</Label>
                   <Select
-                    ariaLabel={isPt ? "Origem" : "Source"}
-                    placeholder={
-                      activeDef.allocationType === "category"
-                        ? isPt
-                          ? "Escolha uma categoria"
-                          : "Choose a category"
-                        : isPt
-                          ? "Escolha uma entidade"
-                          : "Choose an entity"
-                    }
-                    value={sourceId}
-                    onValueChange={setSourceId}
+                    ariaLabel={t.chooseSubscription}
+                    placeholder={t.chooseSubscription}
+                    value={selectedSubId}
+                    onValueChange={setSelectedSubId}
                     portal
-                    options={targetOptions}
+                    options={(subscriptions ?? []).map((sub) => ({
+                      value: String(sub.id),
+                      label: sub.description,
+                    }))}
                   />
                 </div>
-              )}
-
-              {needsDest && (
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button type="button" variant="outline" onClick={onClose}>
+                    {isPt ? "Cancelar" : "Cancel"}
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={!selectedSubId || ownerIds.length === 0 || directApplyMutation.isPending}
+                    onClick={() => directApplyMutation.mutate()}
+                  >
+                    {t.bulkAddToSubLabel}
+                  </Button>
+                </div>
+              </>
+            ) : actionKey === "bank_account_transfer" ? (
+              <>
                 <div className="space-y-1">
-                  <Label>{isPt ? "Destino" : "Destination"}</Label>
+                  <Label>{t.chooseBankAccount}</Label>
                   <Select
-                    ariaLabel={isPt ? "Destino" : "Destination"}
-                    placeholder={
-                      activeDef.allocationType === "category"
-                        ? isPt
-                          ? "Escolha uma categoria"
-                          : "Choose a category"
-                        : isPt
-                          ? "Escolha uma entidade"
-                          : "Choose an entity"
-                    }
-                    value={destinationId}
-                    onValueChange={setDestinationId}
+                    ariaLabel={t.chooseBankAccount}
+                    placeholder={t.chooseBankAccount}
+                    value={selectedBankId}
+                    onValueChange={setSelectedBankId}
                     portal
-                    options={targetOptions}
+                    options={(bankAccounts ?? []).map((acc) => ({
+                      value: String(acc.id),
+                      label: acc.name ?? `#${acc.id}`,
+                    }))}
                   />
                 </div>
-              )}
-            </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button type="button" variant="outline" onClick={onClose}>
+                    {isPt ? "Cancelar" : "Cancel"}
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={!selectedBankId || ownerIds.length === 0 || directApplyMutation.isPending}
+                    onClick={() => directApplyMutation.mutate()}
+                  >
+                    {t.bulkTransferLabel}
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {needsSource && (
+                    <div className="space-y-1">
+                      <Label>{isPt ? "Origem" : "Source"}</Label>
+                      <Select
+                        ariaLabel={isPt ? "Origem" : "Source"}
+                        placeholder={
+                          activeDef.allocationType === "category"
+                            ? isPt
+                              ? "Escolha uma categoria"
+                              : "Choose a category"
+                            : isPt
+                              ? "Escolha uma entidade"
+                              : "Choose an entity"
+                        }
+                        value={sourceId}
+                        onValueChange={setSourceId}
+                        portal
+                        options={targetOptions}
+                      />
+                    </div>
+                  )}
 
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" onClick={onClose}>
-                {isPt ? "Cancelar" : "Cancel"}
-              </Button>
-              <Button
-                type="button"
-                disabled={!canPreview || previewMutation.isPending}
-                onClick={() => previewMutation.mutate()}
-              >
-                {isPt ? "Pré-visualizar alterações" : "Preview changes"}
-              </Button>
-            </div>
+                  {needsDest && (
+                    <div className="space-y-1">
+                      <Label>{isPt ? "Destino" : "Destination"}</Label>
+                      <Select
+                        ariaLabel={isPt ? "Destino" : "Destination"}
+                        placeholder={
+                          activeDef.allocationType === "category"
+                            ? isPt
+                              ? "Escolha uma categoria"
+                              : "Choose a category"
+                            : isPt
+                              ? "Escolha uma entidade"
+                              : "Choose an entity"
+                        }
+                        value={destinationId}
+                        onValueChange={setDestinationId}
+                        portal
+                        options={targetOptions}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button type="button" variant="outline" onClick={onClose}>
+                    {isPt ? "Cancelar" : "Cancel"}
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={!canPreview || previewMutation.isPending}
+                    onClick={() => previewMutation.mutate()}
+                  >
+                    {isPt ? "Pré-visualizar alterações" : "Preview changes"}
+                  </Button>
+                </div>
+              </>
+            )}
           </>
         ) : (
           <div className="space-y-3">

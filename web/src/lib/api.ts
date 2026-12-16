@@ -652,6 +652,29 @@ export function toggleCashInstallmentPaidApi(
   );
 }
 
+export function payMultipleCashInstallmentsApi(payload: {
+  installment_ids: number[];
+  date: string;
+  price_cents?: number;
+  split_installment_id?: number;
+}): Promise<{ updated_count: number }> {
+  return apiFetch<{ updated_count: number }>("/api/v1/cash_installments/pay_multiple", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function transferMultipleCashInstallmentsApi(payload: {
+  installment_ids: number[];
+  reference_date: string;
+  date: string;
+}): Promise<{ updated_count: number }> {
+  return apiFetch<{ updated_count: number }>("/api/v1/cash_installments/transfer_multiple", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function deleteCashTransactionApi(
   id: number,
   confirmHistory = false,

@@ -349,6 +349,7 @@ async fn jiraiya_04_paid_history_guards_and_unpaid_date_propagation() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn cash_installments_index_period_default_sort_and_filters() {
     let config = test_config();
     let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
@@ -439,6 +440,91 @@ async fn cash_installments_index_period_default_sort_and_filters() {
     assert_eq!(overdue_json["rows"].as_array().unwrap().len(), 1);
     assert_eq!(overdue_json["rows"][0]["description"], "Past Overdue Utility");
     assert_eq!(overdue_json["total_filtered_cents"], -7500);
+
+    // Bulk partial pay splits installment + increments cash_installments_count; transfer_multiple shifts period & date
+    let split_tx = send_authed(
+        &app,
+        "POST",
+        "/api/v1/cash_transactions",
+        &seeded.token,
+        None,
+        Some(serde_json::json!({
+            "description": "Split Target Pix",
+            "date": "2036-01-10",
+            "price": -10000,
+            "installments_count": 1,
+            "paid": false
+        })),
+    )
+    .await;
+    assert_eq!(split_tx.status(), StatusCode::CREATED);
+    let split_json = json_body(split_tx).await;
+    let split_tx_id = split_json["transaction"]["id"].as_i64().unwrap();
+    let split_inst_id = split_json["installments"][0]["id"].as_i64().unwrap();
+
+    let pay_res = send_authed(
+        &app,
+        "POST",
+        "/api/v1/cash_installments/pay_multiple",
+        &seeded.token,
+        None,
+        Some(serde_json::json!({
+            "installment_ids": [split_inst_id],
+            "date": "2036-01-10",
+            "price_cents": -4000
+        })),
+    )
+    .await;
+    assert_eq!(pay_res.status(), StatusCode::OK);
+
+    let after_split = send_authed(
+        &app,
+        "GET",
+        &format!("/api/v1/cash_transactions/{split_tx_id}"),
+        &seeded.token,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(after_split.status(), StatusCode::OK);
+    let after_split_json = json_body(after_split).await;
+    let insts = after_split_json["installments"].as_array().unwrap();
+    assert_eq!(insts.len(), 2);
+    assert_eq!(insts[0]["price"], -4000);
+    assert_eq!(insts[0]["paid"], true);
+    assert_eq!(insts[1]["price"], -6000);
+    assert_eq!(insts[1]["paid"], false);
+    assert_eq!(insts[1]["date"], "2036-01-11");
+
+    let rem_inst_id = insts[1]["id"].as_i64().unwrap();
+    let transfer_res = send_authed(
+        &app,
+        "POST",
+        "/api/v1/cash_installments/transfer_multiple",
+        &seeded.token,
+        None,
+        Some(serde_json::json!({
+            "installment_ids": [rem_inst_id],
+            "reference_date": "2036-03",
+            "date": "2036-03-05"
+        })),
+    )
+    .await;
+    assert_eq!(transfer_res.status(), StatusCode::OK);
+
+    let after_transfer = send_authed(
+        &app,
+        "GET",
+        &format!("/api/v1/cash_transactions/{split_tx_id}"),
+        &seeded.token,
+        None,
+        None,
+    )
+    .await;
+    let after_transfer_json = json_body(after_transfer).await;
+    assert_eq!(after_transfer_json["installments"][1]["month"], 3);
+    assert_eq!(after_transfer_json["installments"][1]["year"], 2036);
+    assert_eq!(after_transfer_json["installments"][1]["date"], "2036-03-05");
 
     cleanup(&pool, seeded.user_id).await;
 }

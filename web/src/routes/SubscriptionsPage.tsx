@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { BulkSelectionControls } from "@/components/BulkActionBar";
 import {
   buildCategoryOptions,
   CategoryPopoverCell,
@@ -676,32 +677,12 @@ export function SubscriptionsPage({
                   {formatCents(selectedSumCents, intlLocale)}
                 </span>
               </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    selectedIds.length === subscriptions.length
-                      ? setSelectedIds([])
-                      : setSelectedIds(subscriptions.map((s) => s.id))
-                  }
-                >
-                  {selectedIds.length === subscriptions.length
-                    ? t.clearSelectionLabel
-                    : t.selectAllLabel}
-                </Button>
-                {selectedIds.length < subscriptions.length && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setSelectedIds([])}
-                  >
-                    {t.clearSelectionLabel}
-                  </Button>
-                )}
-              </div>
+              <BulkSelectionControls
+                selectedCount={selectedIds.length}
+                totalRowCount={subscriptions.length}
+                onSelectAll={() => setSelectedIds(subscriptions.map((s) => s.id))}
+                onClearSelection={() => setSelectedIds([])}
+              />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">

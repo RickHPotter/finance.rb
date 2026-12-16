@@ -34,6 +34,7 @@ import { CurrencyInput } from "@/components/CurrencyInput";
 import { DatetimePickerInput } from "@/components/DatetimePickerInput";
 import { ConfirmDeleteDialog } from "@/components/DataResourceTable";
 import { MobileFloatingNav } from "@/components/MobileFloatingNav";
+import { ModalDialog } from "@/components/ModalDialog";
 import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelector";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
@@ -56,7 +57,9 @@ import {
   listLineItems,
   listSubscriptions,
   listUserBankAccounts,
+  payMultipleCashInstallmentsApi,
   toggleCashInstallmentPaidApi,
+  transferMultipleCashInstallmentsApi,
   updateCashTransactionApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -220,12 +223,22 @@ export function CashTransactionsPage({
   const [selectedMonthYears, setSelectedMonthYears] = useState<number[]>([]);
   const [showMonthGrid, setShowMonthGrid] = useState(true);
 
-  const [checkedTxIds, setCheckedTxIds] = useState<number[]>([]);
+  const [checkedInstallmentIds, setCheckedInstallmentIds] = useState<number[]>([]);
   const lastAnchorInstallmentIdRef = useRef<number | null>(null);
   const shiftPressedRef = useShiftKeyHeld();
   const [deleteTarget, setDeleteTarget] = useState<CashInstallmentIndexItemDto | null>(null);
   const [deleteBudgetTarget, setDeleteBudgetTarget] = useState<BudgetDto | null>(null);
   const [allocationsOpen, setAllocationsOpen] = useState(false);
+  const [payModalOpen, setPayModalOpen] = useState(false);
+  const [payDate, setPayDate] = useState(() => todayIsoDate());
+  const [payAmountCents, setPayAmountCents] = useState(0);
+  const [splitInstallmentId, setSplitInstallmentId] = useState("");
+  const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [transferReferenceDate, setTransferReferenceDate] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  });
+  const [transferDate, setTransferDate] = useState(() => todayIsoDate());
 
   // Form state (#new / #edit / #duplicate)
   const [formAccountId, setFormAccountId] = useState(initialParams.accountId);
@@ -250,7 +263,7 @@ export function CashTransactionsPage({
       if (prev !== next.accountId) {
         setPeriodMode("default");
         setSelectedMonthYears([]);
-        setCheckedTxIds([]);
+        setCheckedInstallmentIds([]);
       }
       return next.accountId;
     });
@@ -589,18 +602,62 @@ export function CashTransactionsPage({
     onError: handleApiError,
   });
 
+  const selectedRows = useMemo(
+    () => installmentRows.filter((r) => checkedInstallmentIds.includes(r.installment_id)),
+    [installmentRows, checkedInstallmentIds],
+  );
+  const checkedTxIds = useMemo(
+    () => Array.from(new Set(selectedRows.map((r) => r.cash_transaction_id))),
+    [selectedRows],
+  );
+
   const bulkTogglePaidMutation = useMutation({
     mutationFn: async () => {
-      const targetRows = installmentRows.filter((r) =>
-        checkedTxIds.includes(r.cash_transaction_id),
-      );
-      for (const row of targetRows) {
+      for (const row of selectedRows) {
         await toggleCashInstallmentPaidApi(row.cash_transaction_id, row.installment_id);
       }
     },
     onSuccess: async () => {
       setErrorText(null);
-      setCheckedTxIds([]);
+      setCheckedInstallmentIds([]);
+      notifySuccess(t.savedNotice);
+      await invalidateCashQueries();
+    },
+    onError: handleApiError,
+  });
+
+  const bulkPayMultipleMutation = useMutation({
+    mutationFn: () =>
+      payMultipleCashInstallmentsApi({
+        installment_ids: checkedInstallmentIds,
+        date: payDate,
+        price_cents: payAmountCents,
+        split_installment_id:
+          selectedRows.length > 1 && splitInstallmentId
+            ? Number(splitInstallmentId)
+            : undefined,
+      }),
+    onSuccess: async () => {
+      setErrorText(null);
+      setPayModalOpen(false);
+      setCheckedInstallmentIds([]);
+      notifySuccess(t.savedNotice);
+      await invalidateCashQueries();
+    },
+    onError: handleApiError,
+  });
+
+  const bulkTransferMultipleMutation = useMutation({
+    mutationFn: () =>
+      transferMultipleCashInstallmentsApi({
+        installment_ids: checkedInstallmentIds,
+        reference_date: transferReferenceDate,
+        date: transferDate,
+      }),
+    onSuccess: async () => {
+      setErrorText(null);
+      setTransferModalOpen(false);
+      setCheckedInstallmentIds([]);
       notifySuccess(t.savedNotice);
       await invalidateCashQueries();
     },
@@ -610,8 +667,8 @@ export function CashTransactionsPage({
   const bulkTransferBankMutation = useMutation({
     mutationFn: async (targetBankId: number) => {
       const seenTx = new Set<number>();
-      for (const row of installmentRows) {
-        if (!checkedTxIds.includes(row.cash_transaction_id) || seenTx.has(row.cash_transaction_id)) {
+      for (const row of selectedRows) {
+        if (seenTx.has(row.cash_transaction_id)) {
           continue;
         }
         seenTx.add(row.cash_transaction_id);
@@ -623,7 +680,7 @@ export function CashTransactionsPage({
     },
     onSuccess: async () => {
       setErrorText(null);
-      setCheckedTxIds([]);
+      setCheckedInstallmentIds([]);
       notifySuccess(t.savedNotice);
       await invalidateCashQueries();
     },
@@ -639,7 +696,7 @@ export function CashTransactionsPage({
         })),
       }),
     onSuccess: async () => {
-      setCheckedTxIds([]);
+      setCheckedInstallmentIds([]);
       await queryClient.invalidateQueries({ queryKey: ["subscriptions"] });
       notifySuccess(t.savedNotice);
     },
@@ -660,17 +717,10 @@ export function CashTransactionsPage({
     onError: handleApiError,
   });
 
-  const selectedSumCents = useMemo(() => {
-    const seen = new Set<number>();
-    let total = 0;
-    for (const row of installmentRows) {
-      if (checkedTxIds.includes(row.cash_transaction_id) && !seen.has(row.installment_id)) {
-        seen.add(row.installment_id);
-        total += row.price;
-      }
-    }
-    return total;
-  }, [installmentRows, checkedTxIds]);
+  const selectedSumCents = useMemo(
+    () => selectedRows.reduce((acc, row) => acc + row.price, 0),
+    [selectedRows],
+  );
 
   const toggleCheckedRow = (
     row: CashInstallmentIndexItemDto,
@@ -687,24 +737,22 @@ export function CashTransactionsPage({
     if ((shiftHeld || shiftPressedRef.current) && currentIdx !== -1 && anchorIdx !== -1) {
       const start = Math.min(anchorIdx, currentIdx);
       const end = Math.max(anchorIdx, currentIdx);
-      const rangeTxIds = visibleRows
-        .slice(start, end + 1)
-        .map((r) => r.cash_transaction_id);
-      setCheckedTxIds((prev) => {
+      const rangeIds = visibleRows.slice(start, end + 1).map((r) => r.installment_id);
+      setCheckedInstallmentIds((prev) => {
         const next = new Set(prev);
-        for (const id of rangeTxIds) {
+        for (const id of rangeIds) {
           if (checked) next.add(id);
           else next.delete(id);
         }
         return Array.from(next);
       });
     } else {
-      setCheckedTxIds((prev) =>
+      setCheckedInstallmentIds((prev) =>
         checked
-          ? prev.includes(row.cash_transaction_id)
+          ? prev.includes(row.installment_id)
             ? prev
-            : [...prev, row.cash_transaction_id]
-          : prev.filter((id) => id !== row.cash_transaction_id),
+            : [...prev, row.installment_id]
+          : prev.filter((id) => id !== row.installment_id),
       );
     }
     lastAnchorInstallmentIdRef.current = row.installment_id;
@@ -1129,8 +1177,23 @@ export function CashTransactionsPage({
   const activeErrorText = errorText ?? queryErrorText;
   const bulkPending =
     bulkTogglePaidMutation.isPending ||
+    bulkPayMultipleMutation.isPending ||
+    bulkTransferMultipleMutation.isPending ||
     bulkTransferBankMutation.isPending ||
     bulkSubscribeMutation.isPending;
+
+  const transferMonthOptions = useMemo<SelectOption[]>(() => {
+    const now = new Date();
+    return Array.from({ length: 13 }, (_, idx) => {
+      const d = new Date(now.getFullYear(), now.getMonth() + idx, 1);
+      const shortM = monthFmtShort.format(d).replace(/\.$/, "").toUpperCase();
+      const yy = String(d.getFullYear()).slice(-2);
+      return {
+        value: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`,
+        label: `${shortM} ${yy}`,
+      };
+    });
+  }, [monthFmtShort]);
 
   return (
     <div className="w-full space-y-6">
@@ -1326,23 +1389,31 @@ export function CashTransactionsPage({
       </div>
 
       <BulkActionBar
-        selectedIds={checkedTxIds}
+        selectedIds={checkedInstallmentIds}
         selectedSumCents={selectedSumCents}
         totalRowCount={installmentRows.length}
         pending={bulkPending}
-        bankAccounts={accounts}
-        subscriptions={subscriptions}
         onSelectAll={() =>
-          setCheckedTxIds(
-            Array.from(new Set(installmentRows.map((r) => r.cash_transaction_id))),
-          )
+          setCheckedInstallmentIds(installmentRows.map((r) => r.installment_id))
         }
-        onClearSelection={() => setCheckedTxIds([])}
+        onClearSelection={() => setCheckedInstallmentIds([])}
         onBulkPay={() => bulkTogglePaidMutation.mutate()}
-        onBulkTransferBankAccount={(bankAccountId) =>
-          bulkTransferBankMutation.mutate(bankAccountId)
-        }
-        onBulkAttachSubscription={(id) => bulkSubscribeMutation.mutate(id)}
+        onOpenPayModal={() => {
+          setPayDate(todayIsoDate());
+          setPayAmountCents(selectedSumCents);
+          setSplitInstallmentId(
+            selectedRows[0] ? String(selectedRows[0].installment_id) : "",
+          );
+          setPayModalOpen(true);
+        }}
+        onOpenTransferModal={() => {
+          const now = new Date();
+          setTransferReferenceDate(
+            `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`,
+          );
+          setTransferDate(todayIsoDate());
+          setTransferModalOpen(true);
+        }}
         onOpenAllocations={() => setAllocationsOpen(true)}
       />
 
@@ -1382,7 +1453,7 @@ export function CashTransactionsPage({
                     </thead>
                     <tbody>
                       {group.rows.map((row) => {
-                        const checked = checkedTxIds.includes(row.cash_transaction_id);
+                        const checked = checkedInstallmentIds.includes(row.installment_id);
                         const inlineRowStyle = rowColourStyle(row.categories, rowColorMode);
                         const isColoured = Boolean(inlineRowStyle);
                         const failedZeroed = isFailedZeroedReturn(row);
@@ -1612,15 +1683,131 @@ export function CashTransactionsPage({
         open={allocationsOpen}
         ownerType="CashTransaction"
         ownerIds={checkedTxIds}
-        selectedRowCount={checkedTxIds.length}
+        selectedRowCount={checkedInstallmentIds.length}
         categories={categories}
         entities={entities}
+        subscriptions={subscriptions}
+        onAttachSubscription={(id) => bulkSubscribeMutation.mutateAsync(id)}
+        bankAccounts={accounts}
+        onTransferBankAccount={(id) => bulkTransferBankMutation.mutateAsync(id)}
         onClose={() => setAllocationsOpen(false)}
         onApplied={async () => {
-          setCheckedTxIds([]);
+          setCheckedInstallmentIds([]);
           await invalidateCashQueries();
         }}
       />
+
+      <ModalDialog
+        open={payModalOpen}
+        title={isPt ? "Pagar selecionadas" : "Pay selected"}
+        onClose={() => setPayModalOpen(false)}
+      >
+        <form
+          className="space-y-4 text-sm"
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            bulkPayMultipleMutation.mutate();
+          }}
+        >
+          <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold">
+                {isPt ? "Total selecionado" : "Selected total"}
+              </span>
+              <span className="font-mono font-bold">
+                {formatCents(selectedSumCents, intlLocale)}
+              </span>
+            </div>
+          </div>
+
+          <CurrencyInput
+            id="bulk-pay-amount"
+            label={t.amountLabel}
+            valueCents={payAmountCents}
+            onChangeCents={setPayAmountCents}
+          />
+
+          {selectedRows.length > 1 && payAmountCents !== selectedSumCents && (
+            <div className="space-y-1">
+              <Label>{isPt ? "Parcela para dividir" : "Installment to split"}</Label>
+              <Select
+                ariaLabel={isPt ? "Parcela para dividir" : "Installment to split"}
+                value={splitInstallmentId}
+                onValueChange={setSplitInstallmentId}
+                portal
+                options={selectedRows.map((r) => ({
+                  value: String(r.installment_id),
+                  label: `${r.description} (${formatCents(r.price, intlLocale)})`,
+                }))}
+              />
+            </div>
+          )}
+
+          <DatetimePickerInput
+            id="bulk-pay-date"
+            label={isPt ? "Data de pagamento" : "Payment date"}
+            value={payDate}
+            onChange={setPayDate}
+            required
+          />
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={() => setPayModalOpen(false)}>
+              {isPt ? "Cancelar" : "Cancel"}
+            </Button>
+            <Button type="submit" disabled={bulkPayMultipleMutation.isPending}>
+              {isPt ? "Pagar" : "Pay"}
+            </Button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={transferModalOpen}
+        title={isPt ? "Transferir parcelas" : "Transfer installments"}
+        onClose={() => setTransferModalOpen(false)}
+      >
+        <form
+          className="space-y-4 text-sm"
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            bulkTransferMultipleMutation.mutate();
+          }}
+        >
+          <div className="space-y-1">
+            <Label>{isPt ? "Mês de referência" : "Reference month"}</Label>
+            <Select
+              ariaLabel={isPt ? "Mês de referência" : "Reference month"}
+              value={transferReferenceDate}
+              onValueChange={setTransferReferenceDate}
+              portal
+              searchable={false}
+              options={transferMonthOptions}
+            />
+          </div>
+
+          <DatetimePickerInput
+            id="bulk-transfer-date"
+            label={t.dateLabel}
+            value={transferDate}
+            onChange={setTransferDate}
+            required
+          />
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setTransferModalOpen(false)}
+            >
+              {isPt ? "Cancelar" : "Cancel"}
+            </Button>
+            <Button type="submit" disabled={bulkTransferMultipleMutation.isPending}>
+              {isPt ? "Confirmar" : "Confirm"}
+            </Button>
+          </div>
+        </form>
+      </ModalDialog>
 
       <ConfirmDeleteDialog
         open={deleteTarget !== null}

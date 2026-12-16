@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setAccessToken } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth-context";
@@ -390,18 +390,20 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
     fireEvent.click(screen.getByLabelText("Select Bookstore 1/2"));
     expect(screen.queryByText(/Selected sum/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Toggle paid" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Select all" })).toBeInTheDocument();
+    const bulkRegion = screen.getByRole("region", { name: "Selected" });
+    expect(within(bulkRegion).getByRole("button", { name: "Select all" })).toHaveClass(
+      "rounded-full",
+      "bg-sky-600",
+    );
+    expect(within(bulkRegion).getByRole("button", { name: "Clear" })).toHaveClass("rounded-full");
 
-    // Subscription select opens upward (bottom-full) so options are visible above bottom bar
-    const subCombo = screen.getByRole("combobox", { name: "Subscription..." });
-    fireEvent.click(subCombo);
-    const subListbox = screen.getByRole("listbox", { name: "Subscription..." });
-    expect(subListbox.parentElement?.className).toContain("bottom-full");
-    expect(screen.getByRole("option", { name: "Streaming Plan" })).toBeInTheDocument();
-
-    // Allocations button opens Edit allocations modal
+    // Allocations button opens Edit allocations modal, which houses Add to subscription
     fireEvent.click(screen.getByRole("button", { name: "Allocations" }));
     expect(screen.getByRole("dialog", { name: "Edit allocations" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add to subscription" }));
+    const subCombo = screen.getByRole("combobox", { name: "Subscription..." });
+    fireEvent.click(subCombo);
+    expect(screen.getByRole("option", { name: "Streaming Plan" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     // Advanced Filter modal opens

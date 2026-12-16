@@ -1,51 +1,81 @@
-import { CheckSquare, Landmark, RefreshCw, Tags } from "lucide-react";
-import { useState } from "react";
+import { ArrowRightLeft, Banknote, CheckCheck, CheckSquare, Tags, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/select";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
-import type { SubscriptionDto } from "@/types/generated/SubscriptionDto";
-import type { UserBankAccountDto } from "@/types/generated/UserBankAccountDto";
+
+export function BulkSelectionControls({
+  selectedCount,
+  totalRowCount,
+  onSelectAll,
+  onClearSelection,
+}: {
+  selectedCount: number;
+  totalRowCount: number;
+  onSelectAll: () => void;
+  onClearSelection: () => void;
+}) {
+  const { locale } = useAuth();
+  const t = getTranslations(locale);
+
+  if (totalRowCount <= 0) return null;
+
+  return (
+    <div className="flex items-center gap-2">
+      {selectedCount < totalRowCount && (
+        <Button
+          type="button"
+          size="sm"
+          onClick={onSelectAll}
+          className="h-7 rounded-full border border-sky-500/80 bg-sky-600 px-3 text-xs font-semibold text-white shadow-xs hover:bg-sky-700"
+        >
+          <CheckCheck className="h-3.5 w-3.5" />
+          {t.selectAllLabel}
+        </Button>
+      )}
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        onClick={onClearSelection}
+        className="h-7 rounded-full border border-rose-400/80 bg-rose-500/10 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-600 hover:text-white dark:border-rose-700/70 dark:text-rose-300"
+      >
+        <X className="h-3.5 w-3.5" />
+        {t.clearSelectionLabel}
+      </Button>
+    </div>
+  );
+}
 
 export function BulkActionBar({
   selectedIds,
   selectedSumCents,
   totalRowCount,
   pending,
-  bankAccounts,
-  subscriptions,
   onSelectAll,
   onClearSelection,
   onBulkPay,
-  onBulkTransferBankAccount,
-  onBulkAttachSubscription,
+  onOpenPayModal,
+  onOpenTransferModal,
   onOpenAllocations,
 }: {
   selectedIds: number[];
   selectedSumCents: number;
   totalRowCount: number;
   pending: boolean;
-  bankAccounts?: UserBankAccountDto[];
-  subscriptions?: SubscriptionDto[];
   onSelectAll: () => void;
   onClearSelection: () => void;
   onBulkPay?: () => void;
-  onBulkTransferBankAccount?: (bankAccountId: number) => void;
-  onBulkAttachSubscription: (subscriptionId: number) => void;
+  onOpenPayModal?: () => void;
+  onOpenTransferModal?: () => void;
   onOpenAllocations?: () => void;
 }) {
   const { locale } = useAuth();
+  const isPt = locale === "pt-BR";
   const t = getTranslations(locale);
-  const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
-  const [targetBankId, setTargetBankId] = useState("");
-  const [targetSubId, setTargetSubId] = useState("");
+  const intlLocale = isPt ? "pt-BR" : "en-US";
 
-  const hasSelection = selectedIds.length > 0;
-  const activeSubs = Array.isArray(subscriptions) ? subscriptions : [];
-  const activeBanks = Array.isArray(bankAccounts) ? bankAccounts : [];
-
-  if (!hasSelection) {
+  if (selectedIds.length === 0) {
     return null;
   }
 
@@ -66,32 +96,12 @@ export function BulkActionBar({
             </span>
           </div>
 
-          {totalRowCount > 0 && (
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={
-                  selectedIds.length === totalRowCount ? onClearSelection : onSelectAll
-                }
-              >
-                {selectedIds.length === totalRowCount
-                  ? t.clearSelectionLabel
-                  : t.selectAllLabel}
-              </Button>
-              {selectedIds.length < totalRowCount && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={onClearSelection}
-                >
-                  {t.clearSelectionLabel}
-                </Button>
-              )}
-            </div>
-          )}
+          <BulkSelectionControls
+            selectedCount={selectedIds.length}
+            totalRowCount={totalRowCount}
+            onSelectAll={onSelectAll}
+            onClearSelection={onClearSelection}
+          />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -108,62 +118,30 @@ export function BulkActionBar({
             </Button>
           )}
 
-          {onBulkTransferBankAccount && activeBanks.length > 0 && (
-            <div className="flex items-center gap-1.5">
-              <Select
-                ariaLabel={t.chooseBankAccount}
-                className="w-44"
-                placement="top"
-                value={targetBankId}
-                onValueChange={setTargetBankId}
-                options={[
-                  { value: "", label: t.chooseBankAccount },
-                  ...activeBanks.map((acc) => ({
-                    value: String(acc.id),
-                    label: acc.name ?? `#${acc.id}`,
-                  })),
-                ]}
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!targetBankId || pending}
-                onClick={() => onBulkTransferBankAccount(Number(targetBankId))}
-              >
-                <Landmark className="h-3.5 w-3.5" />
-                {t.bulkTransferLabel}
-              </Button>
-            </div>
+          {onOpenPayModal && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              onClick={onOpenPayModal}
+            >
+              <Banknote className="h-3.5 w-3.5" />
+              {isPt ? "Pagar" : "Pay"}
+            </Button>
           )}
 
-          {activeSubs.length > 0 && (
-            <div className="flex items-center gap-1.5">
-              <Select
-                ariaLabel={t.chooseSubscription}
-                className="w-44"
-                placement="top"
-                value={targetSubId}
-                onValueChange={setTargetSubId}
-                options={[
-                  { value: "", label: t.chooseSubscription },
-                  ...activeSubs.map((sub) => ({
-                    value: String(sub.id),
-                    label: sub.description,
-                  })),
-                ]}
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!targetSubId || pending}
-                onClick={() => onBulkAttachSubscription(Number(targetSubId))}
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                {t.bulkAddToSubLabel}
-              </Button>
-            </div>
+          {onOpenTransferModal && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              onClick={onOpenTransferModal}
+            >
+              <ArrowRightLeft className="h-3.5 w-3.5" />
+              {isPt ? "Transferir" : "Transfer"}
+            </Button>
           )}
 
           {onOpenAllocations && (

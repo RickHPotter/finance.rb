@@ -3,6 +3,7 @@ import { CalendarDays, Copy, Pencil, Plus, Tags, Trash2, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AllocationMutationModal } from "@/components/AllocationMutationModal";
 import { BudgetTableRowPair, computeBudgetMetrics } from "@/components/BudgetPerformanceCard";
+import { BulkSelectionControls } from "@/components/BulkActionBar";
 import {
   buildAvailableYears,
   buildCategoryOptions,
@@ -756,32 +757,12 @@ export function BudgetsPage({
                   {formatCents(selectedSumCents, intlLocale)}
                 </span>
               </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    checkedIds.length === budgets.length
-                      ? setCheckedIds([])
-                      : setCheckedIds(budgets.map((b) => b.id))
-                  }
-                >
-                  {checkedIds.length === budgets.length
-                    ? t.clearSelectionLabel
-                    : t.selectAllLabel}
-                </Button>
-                {checkedIds.length < budgets.length && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setCheckedIds([])}
-                  >
-                    {t.clearSelectionLabel}
-                  </Button>
-                )}
-              </div>
+              <BulkSelectionControls
+                selectedCount={checkedIds.length}
+                totalRowCount={budgets.length}
+                onSelectAll={() => setCheckedIds(budgets.map((b) => b.id))}
+                onClearSelection={() => setCheckedIds([])}
+              />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">

@@ -1138,14 +1138,12 @@ export function CardTransactionsPage({
         selectedSumCents={selectedSumCents}
         totalRowCount={installmentRows.length}
         pending={bulkSubscribeMutation.isPending}
-        subscriptions={subscriptions}
         onSelectAll={() =>
           setCheckedTxIds(
             Array.from(new Set(installmentRows.map((r) => r.card_transaction_id))),
           )
         }
         onClearSelection={() => setCheckedTxIds([])}
-        onBulkAttachSubscription={(id) => bulkSubscribeMutation.mutate(id)}
         onOpenAllocations={() => setAllocationsOpen(true)}
       />
 
@@ -1394,6 +1392,8 @@ export function CardTransactionsPage({
         selectedRowCount={checkedTxIds.length}
         categories={categories}
         entities={entities}
+        subscriptions={subscriptions}
+        onAttachSubscription={(id) => bulkSubscribeMutation.mutateAsync(id)}
         onClose={() => setAllocationsOpen(false)}
         onApplied={async () => {
           setCheckedTxIds([]);

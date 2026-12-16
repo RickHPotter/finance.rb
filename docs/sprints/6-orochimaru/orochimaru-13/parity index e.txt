@@ -32,3 +32,5 @@ All good.
 
 E3
 1. notification:create is the "messages". I guess the wrong db column is being used.
+2. The kind is not being considered. There are two kinds: human and assistant. There are different rules in each conversation. For example, not possible to send messages to assistants.
+3. The whole actionable_message needs to be completely on pair with the original in functionality.

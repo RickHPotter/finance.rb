@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setAccessToken } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth-context";
@@ -188,6 +188,12 @@ function buildMockFetch() {
         201,
       );
     }
+    if (url.includes("/api/v1/cash_installments/pay_multiple") && init?.method === "POST") {
+      return jsonResp({ updated_count: 1 });
+    }
+    if (url.includes("/api/v1/cash_installments/transfer_multiple") && init?.method === "POST") {
+      return jsonResp({ updated_count: 1 });
+    }
     if (url.match(/\/api\/v1\/cash_transactions\/\d+\/installments\/\d+\/toggle_paid$/)) {
       return jsonResp({
         transaction: {
@@ -276,7 +282,11 @@ function buildMockFetch() {
     }
     if (url.includes("/api/v1/line_items")) return jsonResp({ line_items: [] });
     if (url.includes("/api/v1/attachments")) return jsonResp({ attachments: [] });
-    if (url.includes("/api/v1/subscriptions")) return jsonResp({ subscriptions: [] });
+    if (url.includes("/api/v1/subscriptions")) {
+      return jsonResp({
+        subscriptions: [{ id: 5, description: "Streaming Plan", status: "active" }],
+      });
+    }
     if (url.includes("/api/v1/categories")) return jsonResp({ categories: [] });
     return jsonResp({ entities: [] });
   });
@@ -375,13 +385,49 @@ describe("CashTransactionsPage", () => {
     expect(budgetRow).toHaveTextContent("-R$300.00");
     expect(screen.getByRole("button", { name: "Actions for [ Housing ]" })).toBeInTheDocument();
 
-    // Check row -> BulkActionBar with Toggle paid + Allocations and single totalPriceSum bookmark
+    // Check row -> BulkActionBar with standout Select all / Clear + Toggle paid, Pay, Transfer, Allocations
     fireEvent.click(screen.getByLabelText("Select Monthly Rent 1/2"));
     const bulkRegion = screen.getByRole("region", { name: "Selected" });
     expect(bulkRegion).toHaveTextContent("1 Selected");
+    expect(within(bulkRegion).getByRole("button", { name: "Select all" })).toHaveClass(
+      "rounded-full",
+      "bg-sky-600",
+    );
+    expect(within(bulkRegion).getByRole("button", { name: "Clear" })).toHaveClass("rounded-full");
     expect(screen.getByRole("button", { name: "Toggle paid" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pay" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Transfer" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Allocations" })).toBeInTheDocument();
     expect(document.querySelectorAll("#totalPriceSum")).toHaveLength(1);
+
+    // Pay button opens Pay selected modal (date + amount) and posts to /api/v1/cash_installments/pay_multiple
+    fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+    const payDialog = screen.getByRole("dialog", { name: "Pay selected" });
+    expect(payDialog).toBeInTheDocument();
+    fireEvent.change(document.getElementById("bulk-pay-amount") as HTMLInputElement, {
+      target: { value: "500.00" },
+    });
+    fireEvent.click(payDialog.querySelector('button[type="submit"]') as HTMLButtonElement);
+    await waitFor(() => {
+      const payCall = fetchSpy.mock.calls.find(
+        ([u, i]) =>
+          String(u).includes("/api/v1/cash_installments/pay_multiple") && i?.method === "POST",
+      );
+      expect(payCall).toBeTruthy();
+      expect(String(payCall?.[1]?.body)).toContain('"price_cents":-50000');
+    });
+
+    // Re-select row -> Transfer modal opens
+    fireEvent.click(screen.getByLabelText("Select Monthly Rent 1/2"));
+    fireEvent.click(screen.getByRole("button", { name: "Transfer" }));
+    expect(screen.getByRole("dialog", { name: "Transfer installments" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    // Allocations modal includes Transfer bank account & Add to subscription
+    fireEvent.click(screen.getByRole("button", { name: "Allocations" }));
+    expect(screen.getByRole("dialog", { name: "Edit allocations" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Transfer bank account" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add to subscription" })).toBeInTheDocument();
   });
 
   it("creates a cash transaction via dedicated #new view and CurrencyInput", async () => {

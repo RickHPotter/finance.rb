@@ -36,8 +36,7 @@ C1
    - Instead of an opaque `"Default"` option hiding behind `UserPreference.default_cash_transaction_date_order`, load the page using the user's preferred sort field on first paint and visually distinguish that preference-default option inside the selector whether active or inactive.
 4. No Pay Card In Advance header button on period containers (`MonthYearHeader` keeps the left period + sum badges cleanly).
 5. Bulk Selection Action Bar:
-   - Same single centered floating bottom bar as `BX` (hidden when `0` rows selected, no duplicate `Selected sum` bar): **Select all**, **Clear**, upward-opening (`placement="top"`) **Subscription** selector + **Add to subscription**, and **Allocations** modal (with portaled `Select`s).
-   - **Cash-only bulk actions**: **Toggle paid** / Pay (plus Partial Pay where supported) and upward-opening **Bank Account** selector + **Transfer account**.
+   - Same single centered floating bottom bar as `BX` (hidden when `0` rows selected, no duplicate `Selected sum` bar): standout pill **Select all** & **Clear** controls, **Toggle paid**, **Pay** (modal with date + amount, splitting remainder into a new unpaid installment when partial), **Transfer** (modal with Reference Month + Date), and **Allocations** modal (category/entity mutations, **Add to subscription**, and **Transfer bank account**, with portaled `Select`s).
 6. Datatable Columns, Pulsing State, Composite Breakdown, Popovers & Vertical Action Menu:
    - Container & colouring: grouped per-`ref_month_year` tables honouring `row_color_mode` (`row_coloured` default vs `badges_only`), with subtle pulsing highlight (`animate-pulse`) on unpaid active cash rows matching Rails (excluding failed zeroed returns).
    - **Checkbox + Date/Time**: `<input type="checkbox">` + `:shorter` date/time (compact `%b %y` e.g. `Dec 26` for investments); **do not** place the action menu between checkbox and date — move it to the trailing actions cell.
@@ -65,7 +64,7 @@ C2
      - **Row 1**: `<input type="checkbox">` + compact `%b %y` date (`Dec 26`), centered `BUDGET: <value>` link to `#edit` (`/budgets/:id/edit`) + crisp `INC`/`EXC` and `1/N`/`N/N` rule chips, localized coloured `CategoryPopoverCell` + `row_color_mode` (`row_coloured` default vs `badges_only`), `EntityPopoverCell` with real avatars, `remaining_value` (pulsing when tight), bordered `balance` pill, and trailing `MoreVertical` dropdown menu (`Show`, `Edit`, `Duplicate`, `Delete`).
      - **Row 2**: full-width (`colSpan={7}`) slim colour-coded progress bar (`role="progressbar"`) with `{utilizationPct}%` on the right and `Limit · Actual · Remaining` hover tooltip.
 4. Bulk Selection Action Bar:
-   - Single centered floating bottom `BulkActionBar` (hidden when `0` rows selected, no duplicate `Selected sum` bar): **Select all**, **Clear**, bulk **Exclusivity** (`Make inclusive` / `Make exclusive`), bulk **Installments** (`First installment only` / `All installments`), **Allocations** modal (`Budget` with portaled `Select`s), and bulk **Destroy**.
+   - Single centered floating bottom `BulkActionBar` (hidden when `0` rows selected, no duplicate `Selected sum` bar): standout pill **Select all** & **Clear** controls, bulk **Exclusivity** (`Make inclusive` / `Make exclusive`), bulk **Installments** (`First installment only` / `All installments`), **Allocations** modal (`Budget` with portaled `Select`s), and bulk **Destroy**.
 
 C3
 `C1` / `C2` is the period-grid/chrome base layout, and records are reworked along the `C2` Budgets card/performance style rather than the raw Rails table. Based on `parity index c.txt`, the `C3` (`Cash - Investments`, `/investments` & `/piggy-banks`) parity specification is:
@@ -91,7 +90,7 @@ C4
    - Clean top header with `New Subscription` action link (`/subscriptions/new`).
    - Second-row filter toolbar: `#search_term` (`f` shortcut), localized parent->child `Categories` `MultiSelect`, `Entities` `MultiSelect` with real `/avatars/<avatar_name>` icons, stylized **Status** `<Select>` (`All`, `Active`, `Paused`, `Finished`), and always-visible **Clear** button (disabled until filters are active).
 2. Category Colours, DataTable & Bulk Selection:
-   - Structured DataTable with selection checkboxes (Shift-click contiguous range selection) + single floating `BulkActionBar` (hidden when `0` selected: `Select all`, `Clear`, bulk lifecycle transitions `Pause` / `Resume` / `Finish`).
+   - Structured DataTable with selection checkboxes (Shift-click contiguous range selection) + single floating `BulkActionBar` (hidden when `0` selected: standout pill **Select all** & **Clear** controls, bulk lifecycle transitions `Pause` / `Resume` / `Finish`).
    - Honour `row_color_mode` (`row_coloured` default vs `badges_only`) and render `main_category` + deduplicated `CategoryPopoverCell` chips on a single horizontal row alongside `EntityPopoverCell` (real avatars), refined tinted status/kind pills (`Active`/`Paused`/`Finished` with status dots; `Income`/`Expense` with directional icons), transaction count, and price.
 3. Icon Action Links (no text buttons):
    - Replace text buttons (`Details`, `Pause`, `Resume`, `Finish`, `Delete`) with compact `h-7 w-7` icon buttons (`Eye` Show, `Pencil` Edit, `Pause`/`Play`/`CheckCircle2` lifecycle transitions, `Trash2` Delete when `can_be_destroyed`) with tooltips and `aria-label`; description links to `#show` (`/subscriptions/:id`).

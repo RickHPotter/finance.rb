@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use finance_domain::{
@@ -161,6 +161,9 @@ pub enum CashTxError {
     PaidHistoryLocked,
     PaidHistoryDateInvalid,
     PaidHistoryDestroyForbidden,
+    InvalidBulkSelection,
+    InvalidBulkDate,
+    InvalidBulkPartialPayment,
 }
 
 #[must_use]
@@ -821,6 +824,306 @@ pub async fn toggle_cash_installment_paid(
     tx.commit().await?;
 
     find_cash_transaction_with_installments(pool, user_id, context_id, cash_transaction_id).await
+}
+
+#[derive(Debug, FromRow)]
+struct BulkCashInstallmentRow {
+    id: i64,
+    cash_transaction_id: i64,
+    number: i32,
+    date: NaiveDateTime,
+    price: i32,
+    cash_installments_count: Option<i32>,
+    cash_transaction_type: Option<String>,
+}
+
+async fn sync_cash_tx_paid_state_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    cash_transaction_id: i64,
+    cash_transaction_type: Option<&str>,
+) -> Result<(), DbError> {
+    let unpaid_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM installments \
+         WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $1 AND COALESCE(paid, false) = false",
+    )
+    .bind(cash_transaction_id)
+    .fetch_one(&mut **tx)
+    .await?;
+
+    let all_paid = unpaid_count == 0;
+    sqlx::query("UPDATE cash_transactions SET paid = $1, updated_at = NOW() WHERE id = $2")
+        .bind(all_paid)
+        .bind(cash_transaction_id)
+        .execute(&mut **tx)
+        .await?;
+
+    if cash_transaction_type == Some("CardInstallment") {
+        sqlx::query(
+            "UPDATE installments SET paid = $1, updated_at = NOW() \
+             WHERE installment_type = 'CardInstallment' AND cash_transaction_id = $2",
+        )
+        .bind(all_paid)
+        .bind(cash_transaction_id)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
+async fn split_cash_installment_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    target: &BulkCashInstallmentRow,
+    payment_date: NaiveDate,
+    remainder: i32,
+) -> Result<(), DbError> {
+    let new_date = if target.date.date() > payment_date {
+        target.date.date()
+    } else {
+        target.date.date() + chrono::Duration::days(1)
+    };
+    let new_ts = new_date.and_hms_opt(0, 0, 0).unwrap_or(target.date);
+    let new_month = i32::try_from(new_date.month()).unwrap_or(1);
+    let new_year = new_date.year();
+
+    sqlx::query(
+        "UPDATE installments SET number = number + 1, updated_at = NOW() \
+         WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $1 AND number > $2",
+    )
+    .bind(target.cash_transaction_id)
+    .bind(target.number)
+    .execute(&mut **tx)
+    .await?;
+
+    let next_count = target.cash_installments_count.unwrap_or(1) + 1;
+    sqlx::query(
+        "INSERT INTO installments \
+            (installment_type, cash_transaction_id, number, date, month, year, \
+             starting_price, price, paid, cash_installments_count, created_at, updated_at) \
+         VALUES \
+            ('CashInstallment', $1, $2, $3, $4, $5, $6, $6, false, $7, NOW(), NOW())",
+    )
+    .bind(target.cash_transaction_id)
+    .bind(target.number + 1)
+    .bind(new_ts)
+    .bind(new_month)
+    .bind(new_year)
+    .bind(remainder)
+    .bind(next_count)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "UPDATE installments SET cash_installments_count = $1, updated_at = NOW() \
+         WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $2",
+    )
+    .bind(next_count)
+    .bind(target.cash_transaction_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query("UPDATE cash_transactions SET cash_installments_count = $1, updated_at = NOW() WHERE id = $2")
+        .bind(next_count)
+        .bind(target.cash_transaction_id)
+        .execute(&mut **tx)
+        .await?;
+
+    Ok(())
+}
+
+async fn apply_partial_pay_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    rows: &[BulkCashInstallmentRow],
+    owned_ids: &[i64],
+    total_cents: i64,
+    paid_total: i64,
+    payment_date: NaiveDate,
+    split_installment_id: Option<i64>,
+) -> Result<Result<(), CashTxError>, DbError> {
+    let Some(payment_ts) = payment_date.and_hms_opt(0, 0, 0) else {
+        return Ok(Err(CashTxError::InvalidBulkDate));
+    };
+    let pay_year = payment_date.year();
+    let pay_month = i32::try_from(payment_date.month()).unwrap_or(1);
+    let target_id = split_installment_id.unwrap_or(rows[0].id);
+    let Some(target) = rows.iter().find(|r| r.id == target_id) else {
+        return Ok(Err(CashTxError::InvalidBulkSelection));
+    };
+    let target_price = i64::from(target.price);
+    let other_sum = total_cents - target_price;
+    let paid_part = paid_total - other_sum;
+    let remainder = target_price - paid_part;
+    if paid_part == 0
+        || remainder == 0
+        || paid_part.signum() != target_price.signum()
+        || remainder.signum() != target_price.signum()
+    {
+        return Ok(Err(CashTxError::InvalidBulkPartialPayment));
+    }
+    let Ok(paid_part_i32) = i32::try_from(paid_part) else {
+        return Ok(Err(CashTxError::InvalidBulkPartialPayment));
+    };
+    let Ok(remainder_i32) = i32::try_from(remainder) else {
+        return Ok(Err(CashTxError::InvalidBulkPartialPayment));
+    };
+
+    let other_ids: Vec<i64> = owned_ids.iter().copied().filter(|id| *id != target.id).collect();
+    if !other_ids.is_empty() {
+        sqlx::query(
+            "UPDATE installments SET paid = true, date = $1, year = $2, month = $3, updated_at = NOW() \
+             WHERE id = ANY($4)",
+        )
+        .bind(payment_ts)
+        .bind(pay_year)
+        .bind(pay_month)
+        .bind(&other_ids)
+        .execute(&mut **tx)
+        .await?;
+    }
+
+    sqlx::query(
+        "UPDATE installments SET price = $1, paid = true, date = $2, year = $3, month = $4, updated_at = NOW() \
+         WHERE id = $5",
+    )
+    .bind(paid_part_i32)
+    .bind(payment_ts)
+    .bind(pay_year)
+    .bind(pay_month)
+    .bind(target.id)
+    .execute(&mut **tx)
+    .await?;
+
+    split_cash_installment_tx(tx, target, payment_date, remainder_i32).await?;
+    Ok(Ok(()))
+}
+
+pub async fn pay_multiple_cash_installments(
+    pool: &PgPool,
+    user_id: i64,
+    context_id: i64,
+    installment_ids: &[i64],
+    payment_date: NaiveDate,
+    price_cents: Option<i64>,
+    split_installment_id: Option<i64>,
+) -> Result<Result<usize, CashTxError>, DbError> {
+    if installment_ids.is_empty() {
+        return Ok(Err(CashTxError::InvalidBulkSelection));
+    }
+
+    let rows: Vec<BulkCashInstallmentRow> = sqlx::query_as(
+        "SELECT i.id, i.cash_transaction_id, i.number, i.date, i.price, \
+                i.cash_installments_count, ct.cash_transaction_type \
+         FROM installments i \
+         INNER JOIN cash_transactions ct ON ct.id = i.cash_transaction_id \
+         WHERE i.installment_type = 'CashInstallment' \
+           AND ct.user_id = $1 AND ct.context_id = $2 AND i.id = ANY($3) \
+         ORDER BY i.date ASC, i.id ASC",
+    )
+    .bind(user_id)
+    .bind(context_id)
+    .bind(installment_ids)
+    .fetch_all(pool)
+    .await?;
+
+    if rows.is_empty() {
+        return Ok(Err(CashTxError::InvalidBulkSelection));
+    }
+
+    let total_cents: i64 = rows.iter().map(|r| i64::from(r.price)).sum();
+    let Some(payment_ts) = payment_date.and_hms_opt(0, 0, 0) else {
+        return Ok(Err(CashTxError::InvalidBulkDate));
+    };
+    let pay_year = payment_date.year();
+    let pay_month = i32::try_from(payment_date.month()).unwrap_or(1);
+
+    let mut tx = pool.begin().await?;
+    let owned_ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
+
+    if price_cents.is_none() || price_cents == Some(total_cents) {
+        sqlx::query(
+            "UPDATE installments SET paid = true, date = $1, year = $2, month = $3, updated_at = NOW() \
+             WHERE id = ANY($4)",
+        )
+        .bind(payment_ts)
+        .bind(pay_year)
+        .bind(pay_month)
+        .bind(&owned_ids)
+        .execute(&mut *tx)
+        .await?;
+    } else if let Some(paid_total) = price_cents
+        && let Err(err) = apply_partial_pay_tx(
+            &mut tx,
+            &rows,
+            &owned_ids,
+            total_cents,
+            paid_total,
+            payment_date,
+            split_installment_id,
+        )
+        .await?
+    {
+        return Ok(Err(err));
+    }
+
+    let mut seen_tx = HashSet::new();
+    for row in &rows {
+        if seen_tx.insert(row.cash_transaction_id) {
+            sync_cash_tx_paid_state_tx(
+                &mut tx,
+                row.cash_transaction_id,
+                row.cash_transaction_type.as_deref(),
+            )
+            .await?;
+        }
+    }
+
+    recalculate_context_balances_tx(&mut tx, context_id).await?;
+    tx.commit().await?;
+    Ok(Ok(rows.len()))
+}
+
+pub async fn transfer_multiple_cash_installments(
+    pool: &PgPool,
+    user_id: i64,
+    context_id: i64,
+    installment_ids: &[i64],
+    reference_year: i32,
+    reference_month: i32,
+    new_date: NaiveDate,
+) -> Result<Result<usize, CashTxError>, DbError> {
+    if installment_ids.is_empty() {
+        return Ok(Err(CashTxError::InvalidBulkSelection));
+    }
+    if !(1..=12).contains(&reference_month) {
+        return Ok(Err(CashTxError::InvalidBulkDate));
+    }
+    let Some(new_ts) = new_date.and_hms_opt(0, 0, 0) else {
+        return Ok(Err(CashTxError::InvalidBulkDate));
+    };
+
+    let mut tx = pool.begin().await?;
+    let res = sqlx::query(
+        "UPDATE installments i SET date = $1, year = $2, month = $3, updated_at = NOW() \
+         FROM cash_transactions ct \
+         WHERE i.cash_transaction_id = ct.id \
+           AND i.installment_type = 'CashInstallment' \
+           AND ct.user_id = $4 AND ct.context_id = $5 AND i.id = ANY($6)",
+    )
+    .bind(new_ts)
+    .bind(reference_year)
+    .bind(reference_month)
+    .bind(user_id)
+    .bind(context_id)
+    .bind(installment_ids)
+    .execute(&mut *tx)
+    .await?;
+
+    if res.rows_affected() == 0 {
+        return Ok(Err(CashTxError::InvalidBulkSelection));
+    }
+
+    recalculate_context_balances_tx(&mut tx, context_id).await?;
+    tx.commit().await?;
+    Ok(Ok(usize::try_from(res.rows_affected()).unwrap_or(0)))
 }
 
 pub async fn delete_cash_transaction(
