@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import {
   ApiClientError,
   applyCategoryMergeApi,
@@ -192,12 +193,36 @@ export function CategoriesPage({
 
   const filteredCategories = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return categories.filter((cat) => {
+    const visible = categories.filter((cat) => {
       if (statusFilter === "active" && !cat.active) return false;
       if (statusFilter === "inactive" && cat.active) return false;
       if (q && !cat.category_name.toLowerCase().includes(q)) return false;
       return true;
     });
+
+    const visibleIds = new Set(visible.map((c) => c.id));
+    const childrenByParent = new Map<number, CategoryDto[]>();
+    const topLevelAndOrphans: CategoryDto[] = [];
+
+    for (const cat of visible) {
+      if (cat.parent_category_id !== null && visibleIds.has(cat.parent_category_id)) {
+        const list = childrenByParent.get(cat.parent_category_id) ?? [];
+        list.push(cat);
+        childrenByParent.set(cat.parent_category_id, list);
+      } else {
+        topLevelAndOrphans.push(cat);
+      }
+    }
+
+    const grouped: CategoryDto[] = [];
+    for (const root of topLevelAndOrphans) {
+      grouped.push(root);
+      const children = childrenByParent.get(root.id);
+      if (children) {
+        grouped.push(...children);
+      }
+    }
+    return grouped;
   }, [categories, searchTerm, statusFilter]);
 
   if (view === "new" || view === "edit") {
@@ -223,19 +248,18 @@ export function CategoriesPage({
             </div>
             <div className="space-y-1">
               <Label htmlFor="cat-parent">Parent (optional)</Label>
-              <select
+              <Select
                 id="cat-parent"
-                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
                 value={parentId}
-                onChange={(e) => setParentId(e.target.value)}
-              >
-                <option value="">Top-level</option>
-                {topLevelParents.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.category_name}
-                  </option>
-                ))}
-              </select>
+                onValueChange={setParentId}
+                options={[
+                  { value: "", label: "Top-level" },
+                  ...topLevelParents.map((p) => ({
+                    value: String(p.id),
+                    label: p.category_name,
+                  })),
+                ]}
+              />
             </div>
             {isEdit && (
               <div className="flex items-end pb-2">
@@ -343,7 +367,7 @@ export function CategoriesPage({
               {!detail.built_in && (
                 <SafeLink
                   to={`/categories/${detail.id}/edit`}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-accent"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
                 >
                   <Pencil className="h-3.5 w-3.5" />
                   {t.editLabel}
@@ -352,7 +376,7 @@ export function CategoriesPage({
               {detail.parent_category_id === null && (
                 <SafeLink
                   to={`/categories/new?parent_category_id=${detail.id}`}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-accent"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
                 >
                   <FolderPlus className="h-3.5 w-3.5" />
                   {isPt ? "Subcategoria" : "Add subcategory"}
@@ -390,16 +414,10 @@ export function CategoriesPage({
         searchPlaceholder={isPt ? "Filtrar por categoria..." : "Filter by category..."}
         statusFilter={statusFilter}
         onStatusFilterChange={setStatusFilter}
-        extraHeaderActions={
-          <Button variant="outline" size="sm" onClick={() => openMergeModal()}>
-            <GitMerge className="h-3.5 w-3.5" />
-            {t.categoryMergeTitle}
-          </Button>
-        }
         errorText={notice}
         empty={filteredCategories.length === 0}
         headers={[
-          { key: "name", label: isPt ? "Categoria" : "Category" },
+          { key: "name", label: isPt ? "Categoria" : "Category", align: "center" },
           { key: "status", label: "Status", align: "center" },
           { key: "card_count", label: isPt ? "Qtd. Cartão" : "Card Count", align: "right" },
           { key: "card_spent", label: isPt ? "Gasto Cartão" : "Card Spent", align: "right" },
@@ -410,8 +428,8 @@ export function CategoriesPage({
       >
         {filteredCategories.map((cat) => (
           <tr key={cat.id} className="hover:bg-muted/30">
-            <td className="px-3 py-2.5 font-medium">
-              <div className="flex flex-wrap items-center gap-2">
+            <td className="px-3 py-2.5 text-center font-medium">
+              <div className="flex flex-wrap items-center justify-center gap-2">
                 <SafeLink to={`/categories/${cat.id}`} className="hover:opacity-90">
                   <span
                     className="rounded px-2 py-0.5 text-xs font-medium"
@@ -423,9 +441,6 @@ export function CategoriesPage({
                 {cat.parent_category_id !== null && (
                   <Badge variant="outline">Child #{cat.parent_category_id}</Badge>
                 )}
-                <span className="text-[11px] text-muted-foreground">
-                  {cat.colour_contrast_ratio.toFixed(1)}:1
-                </span>
               </div>
             </td>
             <td className="px-3 py-2.5 text-center">
@@ -488,39 +503,33 @@ export function CategoriesPage({
           <div className="grid gap-3 md:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor="merge-source">Source Category</Label>
-              <select
+              <Select
                 id="merge-source"
-                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
                 value={mergeSourceId}
-                onChange={(e) => setMergeSourceId(e.target.value)}
-              >
-                <option value="">Select source...</option>
-                {categories
-                  .filter((c) => !c.built_in)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.category_name}
-                    </option>
-                  ))}
-              </select>
+                onValueChange={setMergeSourceId}
+                placeholder="Select source..."
+                options={[
+                  { value: "", label: "Select source..." },
+                  ...categories
+                    .filter((c) => !c.built_in)
+                    .map((c) => ({ value: String(c.id), label: c.category_name })),
+                ]}
+              />
             </div>
             <div className="space-y-1">
               <Label htmlFor="merge-dest">Destination Category</Label>
-              <select
+              <Select
                 id="merge-dest"
-                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
                 value={mergeDestId}
-                onChange={(e) => setMergeDestId(e.target.value)}
-              >
-                <option value="">Select destination...</option>
-                {categories
-                  .filter((c) => !c.built_in)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.category_name}
-                    </option>
-                  ))}
-              </select>
+                onValueChange={setMergeDestId}
+                placeholder="Select destination..."
+                options={[
+                  { value: "", label: "Select destination..." },
+                  ...categories
+                    .filter((c) => !c.built_in)
+                    .map((c) => ({ value: String(c.id), label: c.category_name })),
+                ]}
+              />
             </div>
           </div>
 

@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import {
   ApiClientError,
   applyEntityMergeApi,
@@ -31,6 +32,20 @@ import type { EntityDto } from "@/types/generated/EntityDto";
 import type { EntityMergePlanDto } from "@/types/generated/EntityMergePlanDto";
 
 function EntityIconBadge({ entity }: { entity: EntityDto }) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  if (entity.avatar_name && !imgFailed) {
+    return (
+      <img
+        src={`/avatars/${entity.avatar_name}`}
+        alt={entity.entity_name}
+        title={entity.avatar_name}
+        onError={() => setImgFailed(true)}
+        className="mx-auto size-7 rounded-full border border-border bg-white object-cover"
+      />
+    );
+  }
+
   return (
     <span
       title={entity.avatar_name}
@@ -294,7 +309,7 @@ export function EntitiesPage({
               {!detail.built_in && (
                 <SafeLink
                   to={`/entities/${detail.id}/edit`}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-accent"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
                 >
                   <Pencil className="h-3.5 w-3.5" />
                   {t.editLabel}
@@ -338,7 +353,7 @@ export function EntitiesPage({
         empty={filteredEntities.length === 0}
         headers={[
           { key: "icon", label: isPt ? "Ícone" : "Icon", align: "center" },
-          { key: "name", label: isPt ? "Entidade" : "Entity" },
+          { key: "name", label: isPt ? "Entidade" : "Entity", align: "center" },
           { key: "status", label: "Status", align: "center" },
           { key: "card_count", label: isPt ? "Qtd. Cartão" : "Card Count", align: "right" },
           { key: "card_spent", label: isPt ? "Gasto Cartão" : "Card Spent", align: "right" },
@@ -355,8 +370,8 @@ export function EntitiesPage({
               <td className="px-3 py-2.5 text-center">
                 <EntityIconBadge entity={ent} />
               </td>
-              <td className="px-3 py-2.5 font-medium">
-                <div className="flex flex-wrap items-center gap-2">
+              <td className="px-3 py-2.5 text-center font-medium">
+                <div className="flex flex-wrap items-center justify-center gap-2">
                   <SafeLink to={`/entities/${ent.id}`} className="hover:underline">
                     {ent.entity_name}
                   </SafeLink>
@@ -420,35 +435,35 @@ export function EntitiesPage({
           <div className="grid gap-3 md:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor="ent-merge-source">Source Entity</Label>
-              <select
+              <Select
                 id="ent-merge-source"
-                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
                 value={mergeSourceId}
-                onChange={(e) => setMergeSourceId(e.target.value)}
-              >
-                <option value="">Select source...</option>
-                {mergeableEntities.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.entity_name}
-                  </option>
-                ))}
-              </select>
+                onValueChange={setMergeSourceId}
+                placeholder="Select source..."
+                options={[
+                  { value: "", label: "Select source..." },
+                  ...mergeableEntities.map((e) => ({
+                    value: String(e.id),
+                    label: e.entity_name,
+                  })),
+                ]}
+              />
             </div>
             <div className="space-y-1">
               <Label htmlFor="ent-merge-dest">Destination Entity</Label>
-              <select
+              <Select
                 id="ent-merge-dest"
-                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
                 value={mergeDestId}
-                onChange={(e) => setMergeDestId(e.target.value)}
-              >
-                <option value="">Select destination...</option>
-                {mergeableEntities.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.entity_name}
-                  </option>
-                ))}
-              </select>
+                onValueChange={setMergeDestId}
+                placeholder="Select destination..."
+                options={[
+                  { value: "", label: "Select destination..." },
+                  ...mergeableEntities.map((e) => ({
+                    value: String(e.id),
+                    label: e.entity_name,
+                  })),
+                ]}
+              />
             </div>
           </div>
 

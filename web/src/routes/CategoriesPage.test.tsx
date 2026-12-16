@@ -74,6 +74,24 @@ describe("CategoriesPage", () => {
               rollup_cash_transactions_total: -4500,
             },
             {
+              id: 12,
+              category_name: "Utilities",
+              built_in: false,
+              active: true,
+              colour: "#1d4ed8",
+              text_colour_mode: "auto",
+              text_colour: null,
+              resolved_text_colour: "#ffffff",
+              colour_contrast_ratio: 8.1,
+              parent_category_id: null,
+              subtree_ids: [12],
+              subcategories_count: 0,
+              rollup_card_transactions_count: 0,
+              rollup_card_transactions_total: 0,
+              rollup_cash_transactions_count: 0,
+              rollup_cash_transactions_total: 0,
+            },
+            {
               id: 11,
               category_name: "Organic",
               built_in: false,
@@ -109,7 +127,8 @@ describe("CategoriesPage", () => {
     await waitFor(() => {
       expect(screen.getByText("Categories & Hierarchy")).toBeInTheDocument();
       expect(screen.getByText("Child #10")).toBeInTheDocument();
-      expect(screen.getByText("17.4:1")).toBeInTheDocument();
+      expect(screen.queryByText("17.4:1")).not.toBeInTheDocument();
+      expect(screen.getByRole("columnheader", { name: "Category" })).toHaveClass("text-center");
       expect(screen.getByRole("link", { name: "New category" })).toBeInTheDocument();
       expect(screen.getAllByRole("link", { name: "2" })[0]).toHaveAttribute(
         "href",
@@ -119,8 +138,15 @@ describe("CategoriesPage", () => {
         "href",
         "/categories/new?parent_category_id=10",
       );
-      expect(screen.getByRole("button", { name: "Strict Category Merge" })).toBeInTheDocument();
+      // Top header must NOT have a Strict Category Merge button
+      expect(screen.queryByRole("button", { name: "Strict Category Merge" })).not.toBeInTheDocument();
     });
+
+    // Parent x ("Groceries") must appear immediately followed by its child ("Organic") before next root ("Utilities")
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(rows[0]).toHaveTextContent("Groceries");
+    expect(rows[1]).toHaveTextContent("Organic");
+    expect(rows[2]).toHaveTextContent("Utilities");
 
     // Trigger strict merge modal from row action (preselected source 11)
     fireEvent.click(screen.getByRole("button", { name: "Merge Organic" }));
@@ -128,7 +154,8 @@ describe("CategoriesPage", () => {
       expect(screen.getByRole("dialog", { name: "Strict Category Merge" })).toBeInTheDocument();
     });
 
-    fireEvent.change(screen.getByLabelText("Destination Category"), { target: { value: "10" } });
+    fireEvent.click(screen.getByLabelText("Destination Category"));
+    fireEvent.click(screen.getByRole("option", { name: "Groceries" }));
     fireEvent.click(screen.getByRole("button", { name: "Preview Merge" }));
 
     await waitFor(() => {

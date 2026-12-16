@@ -71,3 +71,55 @@ export function todayIsoDate(): string {
   const d = String(now.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
+
+const EN_SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+const PT_SHORT_MONTHS = [
+  "jan",
+  "fev",
+  "mar",
+  "abr",
+  "mai",
+  "jun",
+  "jul",
+  "ago",
+  "set",
+  "out",
+  "nov",
+  "dez",
+] as const;
+
+/**
+ * Formats an ISO date ("YYYY-MM-DD") matching Rails' `:shorter` locale format:
+ * - en: "03 Feb" (`%d %b`)
+ * - pt-BR: "03 de fev" (`%d de %b`)
+ */
+export function formatShorterDate(
+  isoDate: string | null | undefined,
+  locale: string = "pt-BR",
+): string {
+  if (!isoDate) return "-";
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate.trim());
+  if (!match) return isoDate;
+  const monthIdx = Number(match[2]) - 1;
+  const day = match[3];
+  if (monthIdx < 0 || monthIdx > 11) return isoDate;
+
+  if (locale === "pt-BR") {
+    return `${day} de ${PT_SHORT_MONTHS[monthIdx]}`;
+  }
+  return `${day} ${EN_SHORT_MONTHS[monthIdx]}`;
+}

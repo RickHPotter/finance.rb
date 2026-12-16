@@ -13,6 +13,7 @@ import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenC
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import {
   ApiClientError,
   createUserBankAccountApi,
@@ -168,18 +169,15 @@ export function BankAccountsPage({
         <form className="grid gap-4 sm:grid-cols-2" onSubmit={handleSubmit}>
           <div className="space-y-1">
             <Label htmlFor="acc-bank">{t.bankAccountsTitle}</Label>
-            <select
+            <Select
               id="acc-bank"
-              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
-              value={bankId || banks[0]?.id || ""}
-              onChange={(e) => setBankId(e.target.value)}
-            >
-              {banks.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.bank_name}
-                </option>
-              ))}
-            </select>
+              value={String(bankId || banks[0]?.id || "")}
+              onValueChange={setBankId}
+              options={banks.map((b) => ({
+                value: String(b.id),
+                label: b.bank_name,
+              }))}
+            />
           </div>
           <div className="space-y-1">
             <Label htmlFor="acc-name">{t.bankAccountLabel}</Label>
@@ -299,7 +297,7 @@ export function BankAccountsPage({
             <div className="flex flex-wrap gap-2 border-t border-border pt-4">
               <SafeLink
                 to={`/accounts/${detail.id}/edit`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-accent"
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
               >
                 <Pencil className="h-3.5 w-3.5" />
                 {t.editLabel}
@@ -343,7 +341,7 @@ export function BankAccountsPage({
         errorText={errorText}
         empty={filteredAccounts.length === 0}
         headers={[
-          { key: "bank", label: isPt ? "Banco" : "Bank" },
+          { key: "bank", label: isPt ? "Banco" : "Bank", align: "center" },
           { key: "status", label: "Status", align: "center" },
           { key: "count", label: isPt ? "Qtd." : "Count", align: "right" },
           { key: "spent", label: isPt ? "Movimentado" : "Spent", align: "right" },
@@ -359,7 +357,7 @@ export function BankAccountsPage({
 
           return (
             <tr key={acc.id} className="hover:bg-muted/30">
-              <td className="px-3 py-2.5 font-medium" title={agencyHover}>
+              <td className="px-3 py-2.5 text-center font-medium" title={agencyHover}>
                 <SafeLink to={`/accounts/${acc.id}`} className="hover:underline">
                   {displayLabel}
                 </SafeLink>

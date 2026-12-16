@@ -95,6 +95,8 @@ describe("EntitiesPage (A4 DataTable, filters, count links & Entity Merge)", () 
       expect(screen.getByText("Entities")).toBeInTheDocument();
       expect(screen.getByText("Supermarket")).toBeInTheDocument();
       expect(screen.getByText("Corner Market")).toBeInTheDocument();
+      expect(screen.getByRole("columnheader", { name: "Entity" })).toHaveClass("text-center");
+      expect(screen.getByAltText("Supermarket")).toHaveAttribute("src", "/avatars/people/0.png");
       expect(screen.getByRole("link", { name: "5" })).toHaveAttribute(
         "href",
         "/card-transactions?entity_id=20",
@@ -106,11 +108,13 @@ describe("EntitiesPage (A4 DataTable, filters, count links & Entity Merge)", () 
       expect(screen.getByRole("link", { name: "New entity" })).toBeInTheDocument();
     });
 
-    // Status filter works
-    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "inactive" } });
+    // Status filter works via stylized Select
+    fireEvent.click(screen.getByRole("combobox", { name: "Status" }));
+    fireEvent.click(screen.getByRole("option", { name: "Inactive" }));
     expect(screen.queryByText("Supermarket")).not.toBeInTheDocument();
     expect(screen.getByText("Corner Market")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "all" } });
+    fireEvent.click(screen.getByRole("combobox", { name: "Status" }));
+    fireEvent.click(screen.getByRole("option", { name: "All" }));
 
     // Open merge modal from row action (preselected source 21)
     fireEvent.click(screen.getByRole("button", { name: "Merge Corner Market" }));
@@ -118,7 +122,8 @@ describe("EntitiesPage (A4 DataTable, filters, count links & Entity Merge)", () 
       expect(screen.getByRole("dialog", { name: "Merge Entity" })).toBeInTheDocument();
     });
 
-    fireEvent.change(screen.getByLabelText("Destination Entity"), { target: { value: "20" } });
+    fireEvent.click(screen.getByLabelText("Destination Entity"));
+    fireEvent.click(screen.getByRole("option", { name: "Supermarket" }));
     fireEvent.click(screen.getByRole("button", { name: "Preview Merge" }));
 
     await waitFor(() => {

@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import {
   ApiClientError,
   createUserCardApi,
@@ -29,7 +30,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
-import { formatCents } from "@/lib/money";
+import { formatCents, formatShorterDate } from "@/lib/money";
 import type { ReferenceMergeMode } from "@/types/generated/ReferenceMergeMode";
 import type { UserCardDto } from "@/types/generated/UserCardDto";
 
@@ -227,18 +228,15 @@ export function UserCardsPage({
             {!isEdit && (
               <div className="space-y-1">
                 <Label htmlFor="card-catalog">{t.userCardsTitle}</Label>
-                <select
+                <Select
                   id="card-catalog"
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
-                  value={catalogCardId || cardsCatalog[0]?.id || ""}
-                  onChange={(e) => setCatalogCardId(e.target.value)}
-                >
-                  {cardsCatalog.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.card_name}
-                    </option>
-                  ))}
-                </select>
+                  value={String(catalogCardId || cardsCatalog[0]?.id || "")}
+                  onValueChange={setCatalogCardId}
+                  options={cardsCatalog.map((c) => ({
+                    value: String(c.id),
+                    label: c.card_name,
+                  }))}
+                />
               </div>
             )}
             <div className="space-y-1">
@@ -252,17 +250,18 @@ export function UserCardsPage({
             </div>
             <div className="space-y-1">
               <Label htmlFor="card-kind">{t.cardKindLabel}</Label>
-              <select
+              <Select
                 id="card-kind"
-                aria-label={t.cardKindLabel}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                ariaLabel={t.cardKindLabel}
+                searchable={false}
                 value={cardKind}
-                onChange={(e) => setCardKind(e.target.value as "credit" | "prepaid" | "debit")}
-              >
-                <option value="credit">credit</option>
-                <option value="prepaid">prepaid</option>
-                <option value="debit">debit</option>
-              </select>
+                onValueChange={(val) => setCardKind(val as "credit" | "prepaid" | "debit")}
+                options={[
+                  { value: "credit", label: "credit" },
+                  { value: "prepaid", label: "prepaid" },
+                  { value: "debit", label: "debit" },
+                ]}
+              />
             </div>
             {cardKind === "credit" && (
               <>
@@ -295,19 +294,18 @@ export function UserCardsPage({
             {cardKind === "debit" && (
               <div className="space-y-1">
                 <Label htmlFor="card-debit-acc">{t.bankAccountLabel}</Label>
-                <select
+                <Select
                   id="card-debit-acc"
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
                   value={debitBankAccId}
-                  onChange={(e) => setDebitBankAccId(e.target.value)}
-                >
-                  <option value="">{t.bankAccountLabel}</option>
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name ?? `#${a.id}`}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={setDebitBankAccId}
+                  options={[
+                    { value: "", label: t.bankAccountLabel },
+                    ...accounts.map((a) => ({
+                      value: String(a.id),
+                      label: a.name ?? `#${a.id}`,
+                    })),
+                  ]}
+                />
               </div>
             )}
             {isEdit && (
@@ -354,14 +352,16 @@ export function UserCardsPage({
                     onChange={(e) => setDstMonthYear(e.target.value)}
                   />
                 </div>
-                <select
-                  className="flex h-9 rounded-md border border-input bg-background px-3 py-1 text-sm"
+                <Select
+                  className="w-56"
+                  searchable={false}
                   value={mergeMode}
-                  onChange={(e) => setMergeMode(e.target.value as ReferenceMergeMode)}
-                >
-                  <option value="combine_into_target">combine_into_target</option>
-                  <option value="reallocate_installments">reallocate_installments</option>
-                </select>
+                  onValueChange={(val) => setMergeMode(val as ReferenceMergeMode)}
+                  options={[
+                    { value: "combine_into_target", label: "combine_into_target" },
+                    { value: "reallocate_installments", label: "reallocate_installments" },
+                  ]}
+                />
                 <Button onClick={() => mergeMutation.mutate()}>{t.mergeReferences}</Button>
               </div>
               <ul className="divide-y divide-border rounded-md border border-border text-xs">
@@ -444,7 +444,7 @@ export function UserCardsPage({
             <div className="flex flex-wrap gap-2 border-t border-border pt-4">
               <SafeLink
                 to={`/cards/${detail.id}/edit`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-accent"
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
               >
                 <Pencil className="h-3.5 w-3.5" />
                 {t.editLabel}
@@ -486,24 +486,27 @@ export function UserCardsPage({
         statusFilter={statusFilter}
         onStatusFilterChange={setStatusFilter}
         extraFilters={
-          <select
-            aria-label={t.cardKindLabel}
-            className="flex h-9 rounded-md border border-input bg-background px-3 py-1 text-sm"
+          <Select
+            ariaLabel={t.cardKindLabel}
+            className="w-40"
+            searchable={false}
             value={kindFilter}
-            onChange={(e) =>
-              setKindFilter(e.target.value as "all" | "credit" | "prepaid" | "debit")
+            onValueChange={(val) =>
+              setKindFilter(val as "all" | "credit" | "prepaid" | "debit")
             }
-          >
-            <option value="all">{isPt ? "Todos os tipos" : "All kinds"}</option>
-            <option value="credit">credit</option>
-            <option value="prepaid">prepaid</option>
-            <option value="debit">debit</option>
-          </select>
+            options={[
+              { value: "all", label: isPt ? "Todos os tipos" : "All kinds" },
+              { value: "credit", label: "credit" },
+              { value: "prepaid", label: "prepaid" },
+              { value: "debit", label: "debit" },
+            ]}
+          />
         }
         errorText={errorText}
         empty={filteredCards.length === 0}
         headers={[
-          { key: "name", label: isPt ? "Cartão" : "Card" },
+          { key: "kind", label: isPt ? "Tipo" : "Type", align: "center" },
+          { key: "name", label: isPt ? "Cartão" : "Card", align: "center" },
           { key: "status", label: "Status", align: "center" },
           { key: "count", label: isPt ? "Qtd." : "Count", align: "right" },
           { key: "spent", label: isPt ? "Gasto" : "Spent", align: "right" },
@@ -518,13 +521,13 @@ export function UserCardsPage({
             brand && brand !== card.name ? `${brand} - ${card.name}` : card.name;
           return (
             <tr key={card.id} className="hover:bg-muted/30">
-              <td className="px-3 py-2.5 font-medium">
-                <div className="flex flex-wrap items-center gap-2">
-                  <SafeLink to={`/cards/${card.id}`} className="hover:underline">
-                    {displayLabel}
-                  </SafeLink>
-                  <Badge variant="outline">{card.card_kind}</Badge>
-                </div>
+              <td className="px-3 py-2.5 text-center">
+                <Badge variant="outline">{card.card_kind}</Badge>
+              </td>
+              <td className="px-3 py-2.5 text-center font-medium">
+                <SafeLink to={`/cards/${card.id}`} className="hover:underline">
+                  {displayLabel}
+                </SafeLink>
               </td>
               <td className="px-3 py-2.5 text-center">
                 <StatusBadge active={card.active} />
@@ -545,10 +548,10 @@ export function UserCardsPage({
                 {formatCents(card.card_transactions_total, intlLocale)}
               </td>
               <td className="px-3 py-2.5 text-center font-mono text-xs text-muted-foreground">
-                {card.current_closing_date ?? "-"}
+                {formatShorterDate(card.current_closing_date, locale)}
               </td>
               <td className="px-3 py-2.5 text-center font-mono text-xs text-muted-foreground">
-                {card.current_due_date ?? "-"}
+                {formatShorterDate(card.current_due_date, locale)}
               </td>
               <td className="px-3 py-2.5 text-right">
                 <TableRowActions

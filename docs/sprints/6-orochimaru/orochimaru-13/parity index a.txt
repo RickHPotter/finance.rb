@@ -1,0 +1,54 @@
+A1. Data - Accounts
+A2. Data - Cards
+A3. Data - Categories
+A4. Data - Entities
+
+BX. Card - <User-Card>
+BY. Card - Search
+
+C1. Cash - Cash Transactions (PIX)
+C2. Cash - Budgets
+C3. Cash - Investments
+C4. Cash - Subscriptions
+
+D1. Hub - Balance
+D2. Hub - Contexts
+D3. Hub - HealthCheck
+D4. Hub - Audit
+
+E1. Profile - Me
+E2. Profile - Friendships
+E3. Profile - Conversations
+
+---
+
+A1 - A2 - A3 - A4
+These all share a structure that looks quite alike. So it would be interesting for them to still base off a same new structure with maybe some caveats.
+
+Structure to be shared across:
+
+1. Header at the top row with their corresponding names. This checks but the text itself feels a little too relaxing, it does not seem like a header, Idk.
+2. New <name> at the top row at the far right. This checks out completely.
+3. There is a filter in the second row. Each filter will be depicted better later in their own topis. Single select and multi select dropdowns must share consistent styling in parity with text inputs (`border`, height, radius, popover panel) rather than unstyled native selects.
+4. The datatable. The old one seems too archaic, and the new seems way too relaxing with almost no info whatsoever. Each topic will depict what info should be displayed but note that the datatable (or table or whatever) structure has to remain for all. Description column headers and cells in A1, A2, A3, and A4 should all be centered.
+
+A1
+i. Filter is name <ilike> and status <dropdown: all, inactive, active>
+ii. Info for the table -> Bank (centered header + rows; agency/account when hovering only); status (badge); count (with link to the cash_transactions#index filtering only that user_bank_account); spent (when hovering, income and outcome); actions (maybe no label in the header if it turns out to be a (data)table, but obviously the icon links/buttons)
+iii. links are show, edit and destroy
+
+A2
+i. Filter is name <ilike> and status <dropdown: all, inactive, active>; and type drowdown <all, credit, prepaid, debit>
+ii. Info for the table -> Type badge (`credit` / `prepaid` / `debit`, dedicated column before Card); User Card Name (centered header + rows); status (badge); count (with link to the card_transactions#index filtering only that user_card); spent; closing_date (formatted as Rails `:shorter`, e.g. `03 Feb` / `03 de fev`); due_date (formatted as Rails `:shorter`); actions (maybe no label in the header if it turns out to be a (data)table, but obviously the icon links/buttons)
+iii. links are show, edit and destroy
+iv. "Billing References & Merge" section is being displayed in the #index which makes no sense, this should be only visible in the #edit.
+
+A3
+i. Filter is name <ilike> and status <dropdown: all, inactive, active>. Do not show an extra "Strict Category Merge" button in the top-right header next to "New category" (keep merge in row/show actions).
+ii. Info for the table -> Category Name (centered header + rows, without floating WCAG contrast ratio numbers like `5.1:1`; parent rows `x` immediately followed by all of their children); status (badge); card transactions count (with link to the card_transactions#index filtering only that category); card transaction spent; cash transactions count (with link to the cash_transactions#index filtering only that category); cash transaction spent; actions (maybe no label in the header if it turns out to be a (data)table, but obviously the icon links/buttons)
+iii. links are show, edit, add subcategory, merge, and destroy
+
+A4
+i. Filter is name <ilike> and status <dropdown: all, inactive, active>
+ii. Info for the table -> Icon (real avatar image from Rails `avatars/<avatar_name>` assets); Entity Name (centered header + rows); status (badge); card transactions count (with link to the card_transactions#index filtering only that entity); card transaction spent; cash transactions count (with link to the cash_transactions#index filtering only that entity); cash transaction spent; actions (maybe no label in the header if it turns out to be a (data)table, but obviously the icon links/buttons)
+iii. links are show, edit, merge, and destroy

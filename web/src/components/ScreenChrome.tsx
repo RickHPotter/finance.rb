@@ -121,7 +121,7 @@ export function FormScreenShell({
           </div>
           <SafeLink
             to={backTo}
-            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-input bg-background px-3 text-xs font-medium shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground"
+            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>{t.backLabel}</span>

@@ -128,8 +128,11 @@ describe("CardsAccountsPage (A1 Accounts & A2 Cards DataTable parity)", () => {
     await waitFor(() => {
       expect(screen.getByText("Nubank - Main Checking")).toBeInTheDocument();
       expect(screen.getByText("Nu Gold - Nu Platinum")).toBeInTheDocument();
-      expect(screen.getByText("2027-02-03")).toBeInTheDocument();
-      expect(screen.getByText("2027-02-10")).toBeInTheDocument();
+      expect(screen.getByText("credit")).toBeInTheDocument();
+      expect(screen.getByText("03 Feb")).toBeInTheDocument();
+      expect(screen.getByText("10 Feb")).toBeInTheDocument();
+      expect(screen.getByRole("columnheader", { name: "Bank" })).toHaveClass("text-center");
+      expect(screen.getByRole("columnheader", { name: "Card" })).toHaveClass("text-center");
       expect(screen.getByRole("link", { name: "3" })).toHaveAttribute(
         "href",
         "/cash?user_bank_account_id=2",
@@ -145,10 +148,12 @@ describe("CardsAccountsPage (A1 Accounts & A2 Cards DataTable parity)", () => {
       expect(screen.queryByText("02/2027")).not.toBeInTheDocument();
     });
 
-    // Type filter works on A2
-    fireEvent.change(screen.getByLabelText("Card kind"), { target: { value: "debit" } });
+    // Type filter works on A2 via stylized Select
+    fireEvent.click(screen.getByRole("combobox", { name: "Card kind" }));
+    fireEvent.click(screen.getByRole("option", { name: "debit" }));
     expect(screen.queryByText("Nu Gold - Nu Platinum")).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Card kind"), { target: { value: "all" } });
+    fireEvent.click(screen.getByRole("combobox", { name: "Card kind" }));
+    fireEvent.click(screen.getByRole("option", { name: "All kinds" }));
     expect(screen.getByText("Nu Gold - Nu Platinum")).toBeInTheDocument();
 
     unmount();

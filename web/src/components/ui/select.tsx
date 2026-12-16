@@ -1,0 +1,373 @@
+import { Check, ChevronDown } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+
+export interface SelectOption {
+  value: string;
+  label: string;
+  disabled?: boolean;
+}
+
+const TRIGGER_BASE_CLASS =
+  "flex h-9 w-full items-center justify-between gap-2 rounded-md border border-border bg-background px-3 py-1 text-left text-sm shadow-sm transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 disabled:cursor-not-allowed disabled:opacity-50";
+
+const MENU_PANEL_CLASS =
+  "absolute left-0 top-full z-50 mt-1 min-w-full w-max max-w-xs overflow-hidden rounded-md border border-border bg-card p-1 text-card-foreground shadow-lg";
+
+const OPTION_ROW_CLASS =
+  "flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50";
+
+function useDismissableMenu(open: boolean, onClose: () => void) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        onClose();
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open, onClose]);
+
+  return containerRef;
+}
+
+function useFilteredOptions(options: SelectOption[], query: string): SelectOption[] {
+  return useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter((opt) => opt.label.toLowerCase().includes(q));
+  }, [options, query]);
+}
+
+export interface SelectProps {
+  value: string;
+  onValueChange: (value: string) => void;
+  options: SelectOption[];
+  placeholder?: string;
+  ariaLabel?: string;
+  id?: string;
+  className?: string;
+  triggerClassName?: string;
+  disabled?: boolean;
+  searchable?: boolean;
+  searchPlaceholder?: string;
+  emptyText?: string;
+}
+
+export function Select({
+  value,
+  onValueChange,
+  options,
+  placeholder = "Select...",
+  ariaLabel,
+  id,
+  className,
+  triggerClassName,
+  disabled = false,
+  searchable,
+  searchPlaceholder = "Search...",
+  emptyText = "No options",
+}: SelectProps) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const containerRef = useDismissableMenu(open, () => {
+    setOpen(false);
+    setQuery("");
+  });
+
+  const showSearch = searchable ?? options.length > 6;
+  const filteredOptions = useFilteredOptions(options, query);
+  const selectedOption = options.find((opt) => opt.value === value);
+
+  const toggleOpen = () => {
+    if (disabled) return;
+    setOpen((prev) => {
+      if (prev) setQuery("");
+      return !prev;
+    });
+  };
+
+  return (
+    <div ref={containerRef} className={cn("relative", className)}>
+      <button
+        id={id}
+        type="button"
+        role="combobox"
+        aria-label={ariaLabel}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        disabled={disabled}
+        onClick={toggleOpen}
+        className={cn(TRIGGER_BASE_CLASS, triggerClassName)}
+      >
+        <span className={cn("truncate", !selectedOption && "text-muted-foreground")}>
+          {selectedOption ? selectedOption.label : placeholder}
+        </span>
+        <ChevronDown
+          className={cn(
+            "h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150",
+            open && "rotate-180",
+          )}
+        />
+      </button>
+
+      {open && (
+        <div className={MENU_PANEL_CLASS}>
+          {showSearch && (
+            <div className="p-1">
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={searchPlaceholder}
+                className="h-8 text-xs"
+                autoFocus
+              />
+            </div>
+          )}
+          <div role="listbox" aria-label={ariaLabel} className="max-h-60 overflow-y-auto py-0.5">
+            {filteredOptions.length === 0 ? (
+              <div className="px-2.5 py-2 text-xs text-muted-foreground">{emptyText}</div>
+            ) : (
+              filteredOptions.map((opt) => {
+                const selected = opt.value === value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    disabled={opt.disabled}
+                    onClick={() => {
+                      onValueChange(opt.value);
+                      setOpen(false);
+                      setQuery("");
+                    }}
+                    className={cn(
+                      OPTION_ROW_CLASS,
+                      selected && "bg-accent/80 font-medium text-accent-foreground",
+                    )}
+                  >
+                    <Check
+                      className={cn(
+                        "h-3.5 w-3.5 shrink-0 text-primary",
+                        selected ? "opacity-100" : "opacity-0",
+                      )}
+                    />
+                    <span className="truncate">{opt.label}</span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export interface MultiSelectProps {
+  values: string[];
+  onValuesChange: (values: string[]) => void;
+  options: SelectOption[];
+  placeholder?: string;
+  ariaLabel?: string;
+  id?: string;
+  className?: string;
+  triggerClassName?: string;
+  disabled?: boolean;
+  searchable?: boolean;
+  searchPlaceholder?: string;
+  emptyText?: string;
+  selectAllLabel?: string;
+  selectedCountLabel?: (count: number) => string;
+}
+
+export function MultiSelect({
+  values,
+  onValuesChange,
+  options,
+  placeholder = "Select...",
+  ariaLabel,
+  id,
+  className,
+  triggerClassName,
+  disabled = false,
+  searchable,
+  searchPlaceholder = "Search...",
+  emptyText = "No options",
+  selectAllLabel = "Select all",
+  selectedCountLabel,
+}: MultiSelectProps) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const containerRef = useDismissableMenu(open, () => {
+    setOpen(false);
+    setQuery("");
+  });
+
+  const showSearch = searchable ?? options.length > 6;
+  const filteredOptions = useFilteredOptions(options, query);
+  const selectedSet = useMemo(() => new Set(values), [values]);
+  const enabledOptions = options.filter((opt) => !opt.disabled);
+  const allSelected =
+    enabledOptions.length > 0 && enabledOptions.every((opt) => selectedSet.has(opt.value));
+
+  const selectedLabels = useMemo(
+    () => options.filter((opt) => selectedSet.has(opt.value)).map((opt) => opt.label),
+    [options, selectedSet],
+  );
+
+  const displayText =
+    selectedLabels.length === 0
+      ? placeholder
+      : selectedLabels.length === 1
+        ? selectedLabels[0]
+        : selectedCountLabel
+          ? selectedCountLabel(selectedLabels.length)
+          : selectedLabels.length <= 2
+            ? selectedLabels.join(", ")
+            : `${selectedLabels.length} selected`;
+
+  const toggleValue = (val: string) => {
+    const next = new Set(values);
+    if (next.has(val)) {
+      next.delete(val);
+    } else {
+      next.add(val);
+    }
+    const ordered = options
+      .map((o) => o.value)
+      .filter((optVal) => next.has(optVal));
+    onValuesChange(ordered);
+  };
+
+  const toggleAll = () => {
+    if (allSelected) {
+      onValuesChange([]);
+    } else {
+      onValuesChange(enabledOptions.map((opt) => opt.value));
+    }
+  };
+
+  return (
+    <div ref={containerRef} className={cn("relative", className)}>
+      <button
+        id={id}
+        type="button"
+        role="combobox"
+        aria-label={ariaLabel}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        disabled={disabled}
+        onClick={() => {
+          if (disabled) return;
+          setOpen((prev) => {
+            if (prev) setQuery("");
+            return !prev;
+          });
+        }}
+        className={cn(TRIGGER_BASE_CLASS, triggerClassName)}
+      >
+        <span className={cn("truncate", selectedLabels.length === 0 && "text-muted-foreground")}>
+          {displayText}
+        </span>
+        <ChevronDown
+          className={cn(
+            "h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150",
+            open && "rotate-180",
+          )}
+        />
+      </button>
+
+      {open && (
+        <div className={MENU_PANEL_CLASS}>
+          {showSearch && (
+            <div className="p-1">
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={searchPlaceholder}
+                className="h-8 text-xs"
+                autoFocus
+              />
+            </div>
+          )}
+          <div
+            role="listbox"
+            aria-multiselectable="true"
+            aria-label={ariaLabel}
+            className="max-h-60 overflow-y-auto py-0.5"
+          >
+            {enabledOptions.length > 1 && !query.trim() && (
+              <button
+                type="button"
+                onClick={toggleAll}
+                className={cn(
+                  OPTION_ROW_CLASS,
+                  "mb-0.5 border-b border-border/60 font-medium text-muted-foreground",
+                )}
+              >
+                <span
+                  className={cn(
+                    "flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-border transition-colors",
+                    allSelected ? "border-primary bg-primary text-primary-foreground" : "bg-background",
+                  )}
+                >
+                  {allSelected && <Check className="h-3 w-3" />}
+                </span>
+                <span className="truncate">{selectAllLabel}</span>
+              </button>
+            )}
+            {filteredOptions.length === 0 ? (
+              <div className="px-2.5 py-2 text-xs text-muted-foreground">{emptyText}</div>
+            ) : (
+              filteredOptions.map((opt) => {
+                const selected = selectedSet.has(opt.value);
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    disabled={opt.disabled}
+                    onClick={() => toggleValue(opt.value)}
+                    className={cn(
+                      OPTION_ROW_CLASS,
+                      selected && "bg-accent/50 font-medium text-accent-foreground",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-border transition-colors",
+                        selected ? "border-primary bg-primary text-primary-foreground" : "bg-background",
+                      )}
+                    >
+                      {selected && <Check className="h-3 w-3" />}
+                    </span>
+                    <span className="truncate">{opt.label}</span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

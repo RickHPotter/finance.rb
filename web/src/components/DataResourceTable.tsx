@@ -5,6 +5,7 @@ import { IndexActionLink, SafeLink } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
 
@@ -92,16 +93,18 @@ export function DataIndexShell({
           value={searchTerm}
           onChange={(e) => onSearchChange(e.target.value)}
         />
-        <select
-          aria-label={isPt ? "Status" : "Status"}
-          className="flex h-9 rounded-md border border-input bg-background px-3 py-1 text-sm"
+        <Select
+          ariaLabel="Status"
+          className="w-36"
+          searchable={false}
           value={statusFilter}
-          onChange={(e) => onStatusFilterChange(e.target.value as ResourceStatusFilter)}
-        >
-          <option value="all">{isPt ? "Todos" : "All"}</option>
-          <option value="active">{isPt ? "Ativos" : "Active"}</option>
-          <option value="inactive">{isPt ? "Inativos" : "Inactive"}</option>
-        </select>
+          onValueChange={(val) => onStatusFilterChange(val as ResourceStatusFilter)}
+          options={[
+            { value: "all", label: isPt ? "Todos" : "All" },
+            { value: "active", label: isPt ? "Ativos" : "Active" },
+            { value: "inactive", label: isPt ? "Inativos" : "Inactive" },
+          ]}
+        />
         {extraFilters}
       </div>
 
