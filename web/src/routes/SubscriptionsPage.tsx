@@ -1,5 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Eye, Pause, Pencil, Play, Plus, Trash2, X } from "lucide-react";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  CheckCircle2,
+  Eye,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import {
   buildCategoryOptions,
@@ -53,6 +64,68 @@ function subscriptionRowStyle(
     };
   }
   return undefined;
+}
+
+function SubscriptionStatusBadge({
+  status,
+  isPt,
+}: {
+  status: string;
+  isPt: boolean;
+}) {
+  const tone =
+    status === "active"
+      ? {
+          pill: "border-emerald-300/80 bg-emerald-100/95 text-emerald-900 dark:border-emerald-700/60 dark:bg-emerald-950/85 dark:text-emerald-200",
+          dot: "bg-emerald-500",
+          label: isPt ? "Ativa" : "Active",
+        }
+      : status === "paused"
+        ? {
+            pill: "border-amber-300/80 bg-amber-100/95 text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/85 dark:text-amber-200",
+            dot: "bg-amber-500",
+            label: isPt ? "Pausada" : "Paused",
+          }
+        : {
+            pill: "border-slate-300/80 bg-slate-100/95 text-slate-700 dark:border-slate-600/60 dark:bg-slate-800/85 dark:text-slate-300",
+            dot: "bg-slate-400",
+            label: isPt ? "Finalizada" : "Finished",
+          };
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold tracking-wide whitespace-nowrap ${tone.pill}`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} aria-hidden="true" />
+      <span>{tone.label}</span>
+    </span>
+  );
+}
+
+function SubscriptionKindBadge({
+  kind,
+  isPt,
+}: {
+  kind: string;
+  isPt: boolean;
+}) {
+  const isIncome = kind === "income";
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${
+        isIncome
+          ? "border-teal-300/80 bg-teal-50/95 text-teal-800 dark:border-teal-700/60 dark:bg-teal-950/85 dark:text-teal-200"
+          : "border-rose-300/80 bg-rose-50/95 text-rose-800 dark:border-rose-700/60 dark:bg-rose-950/85 dark:text-rose-200"
+      }`}
+    >
+      {isIncome ? (
+        <ArrowUpRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+      ) : (
+        <ArrowDownLeft className="h-3 w-3 shrink-0" aria-hidden="true" />
+      )}
+      <span>{isIncome ? (isPt ? "Receita" : "Income") : isPt ? "Despesa" : "Expense"}</span>
+    </span>
+  );
 }
 
 export function SubscriptionsPage({
@@ -394,8 +467,8 @@ export function SubscriptionsPage({
         {detail && sub ? (
           <div className="space-y-5 text-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge>{sub.status}</Badge>
-              <Badge variant="secondary">{sub.subscription_kind}</Badge>
+              <SubscriptionStatusBadge status={sub.status} isPt={isPt} />
+              <SubscriptionKindBadge kind={sub.subscription_kind} isPt={isPt} />
               <Badge variant="outline">{sub.main_category_name}</Badge>
               <span className="ml-auto font-mono text-base font-bold">
                 {formatCents(sub.price, intlLocale)}
@@ -694,6 +767,9 @@ export function SubscriptionsPage({
                 const inlineRowStyle = subscriptionRowStyle(sub, rowColorMode);
                 const isColoured = Boolean(inlineRowStyle);
                 const totalTxCount = sub.cash_transactions_count + sub.card_transactions_count;
+                const extraCategories = (sub.categories ?? []).filter(
+                  (c) => c.id !== sub.main_category_id,
+                );
 
                 return (
                   <tr
@@ -734,23 +810,16 @@ export function SubscriptionsPage({
                     </td>
 
                     <td className="px-3 py-2.5 text-center">
-                      <div className="inline-flex items-center gap-1">
-                        <Badge variant={sub.status === "active" ? "default" : "secondary"}>
-                          {sub.status}
-                        </Badge>
-                        <Badge
-                          variant="outline"
-                          className={isColoured ? "border-current/30 bg-white/80 text-black" : ""}
-                        >
-                          {sub.subscription_kind}
-                        </Badge>
+                      <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                        <SubscriptionStatusBadge status={sub.status} isPt={isPt} />
+                        <SubscriptionKindBadge kind={sub.subscription_kind} isPt={isPt} />
                       </div>
                     </td>
 
                     <td className="px-3 py-2.5 text-center">
-                      <div className="flex flex-col items-center gap-1">
+                      <div className="flex flex-nowrap items-center justify-center gap-1.5">
                         <span
-                          className="inline-flex items-center rounded-sm border border-current/25 px-2 py-0.5 text-[11px] font-semibold"
+                          className="inline-flex shrink-0 items-center rounded-sm border border-current/25 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap"
                           style={
                             sub.main_category_colour
                               ? {
@@ -762,8 +831,8 @@ export function SubscriptionsPage({
                         >
                           {sub.main_category_name}
                         </span>
-                        {(sub.categories?.length ?? 0) > 0 && (
-                          <CategoryPopoverCell categories={sub.categories} />
+                        {extraCategories.length > 0 && (
+                          <CategoryPopoverCell categories={extraCategories} />
                         )}
                       </div>
                     </td>

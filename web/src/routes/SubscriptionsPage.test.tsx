@@ -79,6 +79,16 @@ describe("SubscriptionsPage", () => {
                   parent_category_name: null,
                   parent_built_in: false,
                 },
+                {
+                  id: 4,
+                  category_name: "DevOps",
+                  built_in: false,
+                  colour: "#224466",
+                  resolved_text_colour: "#FFFFFF",
+                  parent_category_id: null,
+                  parent_category_name: null,
+                  parent_built_in: false,
+                },
               ],
               entities: [
                 {
@@ -114,6 +124,20 @@ describe("SubscriptionsPage", () => {
     // Category colour applied to row in row_coloured mode
     const row = screen.getByText("Cloud Hosting").closest("tr");
     expect(row).toHaveStyle({ backgroundColor: "rgb(17, 34, 51)" });
+
+    // Categories sit on a single horizontal row (main_category deduplicated + extra categories)
+    const mainCatChip = screen.getAllByText("Cloud Infra");
+    expect(mainCatChip).toHaveLength(1);
+    const categoriesWrapper = mainCatChip[0].parentElement;
+    expect(categoriesWrapper).toHaveClass("flex-nowrap");
+    expect(categoriesWrapper).not.toHaveClass("flex-col");
+    expect(screen.getByText("DevOps")).toBeInTheDocument();
+
+    // Refined status & kind pills
+    const activePill = screen.getByText("Active").parentElement;
+    expect(activePill).toHaveClass("rounded-full", "bg-emerald-100/95");
+    const expensePill = screen.getByText("Expense").parentElement;
+    expect(expensePill).toHaveClass("rounded-full", "bg-rose-50/95");
 
     // Compact icon action links/buttons instead of text links; Delete hidden when can_be_destroyed == false
     expect(screen.getByRole("link", { name: "Show Cloud Hosting" })).toHaveAttribute(
