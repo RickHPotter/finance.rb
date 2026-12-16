@@ -226,6 +226,29 @@ function buildMockFetch() {
         ],
       });
     }
+    if (url.includes("/api/v1/subscriptions")) {
+      return jsonResp({
+        subscriptions: [
+          {
+            id: 41,
+            context_id: 1,
+            kind: "expense",
+            description: "Streaming Plan",
+            active: true,
+            ended: false,
+            ended_on: null,
+            starting_date: "2026-01-01",
+            ending_date: null,
+            next_due_date: null,
+            price: 3990,
+            category_ids: [],
+            entity_ids: [],
+            attached_count: 0,
+            attached_total: 0,
+          },
+        ],
+      });
+    }
     return jsonResp({ subscriptions: [] });
   });
 }
@@ -303,7 +326,8 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
     expect(screen.queryByRole("link", { name: "Edit Bookstore" })).not.toBeInTheDocument();
 
     // Bulk action bar MUST be hidden when 0 items are selected
-    expect(screen.queryByRole("button", { name: "Toggle paid" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Selected" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Allocations" })).not.toBeInTheDocument();
 
     // Clear button is permanently visible BEFORE Advanced filters and disabled when empty
     const clearBtn = screen.getByRole("button", { name: "Clear" });
@@ -323,9 +347,23 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
     fireEvent.click(clearBtn);
     expect(searchInput.value).toBe("");
 
-    // Checking a transaction reveals floating BulkActionBar
+    // Checking a transaction reveals single floating BulkActionBar without duplicate "Selected sum" bar or Toggle paid
     fireEvent.click(screen.getByLabelText("Select Bookstore 1/2"));
-    expect(screen.getByRole("button", { name: "Toggle paid" })).toBeInTheDocument();
+    expect(screen.queryByText(/Selected sum/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Toggle paid" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Select all" })).toBeInTheDocument();
+
+    // Subscription select opens upward (bottom-full) so options are visible above bottom bar
+    const subCombo = screen.getByRole("combobox", { name: "Subscription..." });
+    fireEvent.click(subCombo);
+    const subListbox = screen.getByRole("listbox", { name: "Subscription..." });
+    expect(subListbox.parentElement?.className).toContain("bottom-full");
+    expect(screen.getByRole("option", { name: "Streaming Plan" })).toBeInTheDocument();
+
+    // Allocations button opens Edit allocations modal
+    fireEvent.click(screen.getByRole("button", { name: "Allocations" }));
+    expect(screen.getByRole("dialog", { name: "Edit allocations" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     // Advanced Filter modal opens
     fireEvent.click(screen.getByRole("button", { name: "Advanced filters" }));
@@ -484,7 +522,30 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
           ],
         });
       }
-      return jsonResp({ subscriptions: [] });
+      if (url.includes("/api/v1/subscriptions")) {
+      return jsonResp({
+        subscriptions: [
+          {
+            id: 41,
+            context_id: 1,
+            kind: "expense",
+            description: "Streaming Plan",
+            active: true,
+            ended: false,
+            ended_on: null,
+            starting_date: "2026-01-01",
+            ending_date: null,
+            next_due_date: null,
+            price: 3990,
+            category_ids: [],
+            entity_ids: [],
+            attached_count: 0,
+            attached_total: 0,
+          },
+        ],
+      });
+    }
+    return jsonResp({ subscriptions: [] });
     });
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

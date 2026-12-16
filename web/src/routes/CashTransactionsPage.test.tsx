@@ -105,9 +105,12 @@ describe("CashTransactionsPage", () => {
       expect(screen.getByText("Monthly Rent")).toBeInTheDocument();
     });
 
-    // Check row -> live yellow #totalPriceSum banner updates
+    // Check row -> floating BulkActionBar updates with summary, Toggle paid, and Allocations (no duplicate #totalPriceSum bar)
     fireEvent.click(screen.getByLabelText("Select Monthly Rent"));
-    expect(document.getElementById("totalPriceSum")?.textContent).toContain("Selected sum (1)");
+    expect(screen.getByRole("region", { name: "Selected" })).toHaveTextContent("1 Selected");
+    expect(screen.getByRole("button", { name: "Toggle paid" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Allocations" })).toBeInTheDocument();
+    expect(document.getElementById("totalPriceSum")).toBeNull();
 
     // Open New transaction modal and enter decimal amount "49,90"
     fireEvent.click(screen.getAllByRole("button", { name: "New transaction" })[0]);

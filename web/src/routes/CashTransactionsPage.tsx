@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { AllocationMutationModal } from "@/components/AllocationMutationModal";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { DatetimePickerInput } from "@/components/DatetimePickerInput";
@@ -81,6 +82,7 @@ export function CashTransactionsPage({
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [checkedIds, setCheckedIds] = useState<number[]>([]);
+  const [allocationsOpen, setAllocationsOpen] = useState(false);
 
   const [internalModalOpen, setInternalModalOpen] = useState(false);
   const modalOpen = externalModalOpen ?? internalModalOpen;
@@ -445,6 +447,7 @@ export function CashTransactionsPage({
             onBulkPay={() => bulkPayMutation.mutate()}
             onBulkTransferBankAccount={(id) => bulkTransferMutation.mutate(id)}
             onBulkAttachSubscription={(id) => bulkSubscribeMutation.mutate(id)}
+            onOpenAllocations={() => setAllocationsOpen(true)}
           />
 
           <ul className="divide-y divide-border rounded-md border border-border">
@@ -653,6 +656,20 @@ export function CashTransactionsPage({
           </div>
         </form>
       </ModalDialog>
+
+      <AllocationMutationModal
+        open={allocationsOpen}
+        ownerType="CashTransaction"
+        ownerIds={checkedIds}
+        selectedRowCount={checkedIds.length}
+        categories={categories}
+        entities={entities}
+        onClose={() => setAllocationsOpen(false)}
+        onApplied={async () => {
+          setCheckedIds([]);
+          await queryClient.invalidateQueries({ queryKey: ["cash_transactions"] });
+        }}
+      />
     </div>
   );
 }

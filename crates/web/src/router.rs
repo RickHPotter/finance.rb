@@ -13,10 +13,10 @@ use tower_http::trace::TraceLayer;
 use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
 use crate::routes::{
-    attachments, audits, auth, balances, budgets, card_transactions, cards_and_banks, cash_transactions,
-    categories, contexts, contract, conversations, entities, exchanges, fiscal_drafts, fiscal_imports,
-    friendships, health, line_items, monthly_analysis, piggy_banks, profile, references, reminders,
-    subscriptions,
+    allocation_mutations, attachments, audits, auth, balances, budgets, card_transactions,
+    cards_and_banks, cash_transactions, categories, contexts, contract, conversations, entities,
+    exchanges, fiscal_drafts, fiscal_imports, friendships, health, line_items, monthly_analysis,
+    piggy_banks, profile, references, reminders, subscriptions,
 };
 use crate::spa::serve_embedded_spa;
 use crate::state::AppState;
@@ -283,6 +283,14 @@ fn audit_exchange_and_piggy_routes() -> Router<AppState> {
         .route(
             "/subscriptions/{id}/attach",
             post(subscriptions::attach),
+        )
+        .route(
+            "/allocation_mutations/preview",
+            post(allocation_mutations::preview),
+        )
+        .route(
+            "/allocation_mutations/apply",
+            post(allocation_mutations::apply),
         )
 }
 

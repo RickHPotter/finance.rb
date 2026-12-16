@@ -1,3 +1,4 @@
+pub mod allocation_mutations;
 pub mod attachments;
 pub mod audits;
 pub mod auth;

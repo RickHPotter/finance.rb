@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpDown, CalendarDays, Copy, Filter, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { AllocationMutationModal } from "@/components/AllocationMutationModal";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import {
   CardAdvancedFilterModal,
@@ -163,6 +164,7 @@ export function CardTransactionsPage({
   const shiftPressedRef = useRef(false);
   const [deleteTarget, setDeleteTarget] = useState<CardInstallmentIndexItemDto | null>(null);
   const [advanceWindow, setAdvanceWindow] = useState<PayInAdvanceWindowDto | null>(null);
+  const [allocationsOpen, setAllocationsOpen] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -511,25 +513,6 @@ export function CardTransactionsPage({
       if (view === "show" || view === "edit") {
         navigate(returnToIndexUrl);
       }
-    },
-    onError: handleApiError,
-  });
-
-  const bulkPayMutation = useMutation({
-    mutationFn: async () => {
-      for (const txId of checkedTxIds) {
-        const detail = await fetchCardTransaction(txId);
-        const target =
-          detail.installments.find((i) => !i.paid) ?? detail.installments[0];
-        if (target) {
-          await toggleCardInstallmentPaidApi(txId, target.id);
-        }
-      }
-    },
-    onSuccess: async () => {
-      setCheckedTxIds([]);
-      await invalidateCardQueries();
-      notifySuccess(t.savedNotice);
     },
     onError: handleApiError,
   });
@@ -1150,7 +1133,7 @@ export function CardTransactionsPage({
         selectedIds={checkedTxIds}
         selectedSumCents={selectedSumCents}
         totalRowCount={installmentRows.length}
-        pending={bulkPayMutation.isPending || bulkSubscribeMutation.isPending}
+        pending={bulkSubscribeMutation.isPending}
         subscriptions={subscriptions}
         onSelectAll={() =>
           setCheckedTxIds(
@@ -1158,8 +1141,8 @@ export function CardTransactionsPage({
           )
         }
         onClearSelection={() => setCheckedTxIds([])}
-        onBulkPay={() => bulkPayMutation.mutate()}
         onBulkAttachSubscription={(id) => bulkSubscribeMutation.mutate(id)}
+        onOpenAllocations={() => setAllocationsOpen(true)}
       />
 
       {/* 6. Grouped per-ref_month_year DataTables directly inside outer PageCard */}
@@ -1374,6 +1357,20 @@ export function CardTransactionsPage({
         pending={payInAdvanceMutation.isPending}
         onClose={() => setAdvanceWindow(null)}
         onSubmit={(payDate, payPrice) => payInAdvanceMutation.mutate({ payDate, payPrice })}
+      />
+
+      <AllocationMutationModal
+        open={allocationsOpen}
+        ownerType="CardTransaction"
+        ownerIds={checkedTxIds}
+        selectedRowCount={checkedTxIds.length}
+        categories={categories}
+        entities={entities}
+        onClose={() => setAllocationsOpen(false)}
+        onApplied={async () => {
+          setCheckedTxIds([]);
+          await invalidateCardQueries();
+        }}
       />
 
       <ConfirmDeleteDialog

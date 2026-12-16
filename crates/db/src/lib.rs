@@ -9,6 +9,13 @@ pub use pool::{DbError, PoolSettings, connect_pool, health_check};
 pub use repos::actionable_messages::{
     ActionableMessageOutcome, MessageActionError, perform_message_action,
 };
+pub use repos::allocation_mutations::{
+    AllocationApplyInput, AllocationApplyMode, AllocationMutationApplyOutcome,
+    AllocationMutationError, AllocationMutationInput, AllocationMutationPreview,
+    AllocationOperationKind, AllocationOwnerRef, AllocationOwnerType, AllocationPlanStatus,
+    AllocationReasonGroup, AllocationTargetKind, apply_allocation_mutation,
+    preview_allocation_mutation,
+};
 pub use repos::attachments::{
     AttachmentError, AttachmentRecordType, AttachmentRow, CreateAttachmentInput,
     create_blob_and_attach, delete_owned_attachment, find_owned_attachment,

@@ -39,7 +39,7 @@ const TRIGGER_BASE_CLASS =
   "flex h-9 w-full items-center justify-between gap-2 rounded-md border border-border bg-background px-3 py-1 text-left text-sm shadow-sm transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 disabled:cursor-not-allowed disabled:opacity-50";
 
 const MENU_PANEL_CLASS =
-  "absolute left-0 top-full z-50 mt-1 min-w-full w-max max-w-xs overflow-hidden rounded-md border border-border bg-card p-1 text-card-foreground shadow-lg";
+  "absolute left-0 z-[70] min-w-full w-max max-w-xs overflow-hidden rounded-md border border-border bg-card p-1 text-card-foreground shadow-lg";
 
 const OPTION_ROW_CLASS =
   "flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50";
@@ -94,6 +94,7 @@ export interface SelectProps {
   searchable?: boolean;
   searchPlaceholder?: string;
   emptyText?: string;
+  placement?: "bottom" | "top";
 }
 
 export function Select({
@@ -109,6 +110,7 @@ export function Select({
   searchable,
   searchPlaceholder = "Search...",
   emptyText = "No options",
+  placement = "bottom",
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -154,7 +156,12 @@ export function Select({
       </button>
 
       {open && (
-        <div className={MENU_PANEL_CLASS}>
+        <div
+          className={cn(
+            MENU_PANEL_CLASS,
+            placement === "top" ? "bottom-full mb-1" : "top-full mt-1",
+          )}
+        >
           {showSearch && (
             <div className="p-1">
               <Input
@@ -224,6 +231,7 @@ export interface MultiSelectProps {
   emptyText?: string;
   selectAllLabel?: string;
   selectedCountLabel?: (count: number) => string;
+  placement?: "bottom" | "top";
 }
 
 export function MultiSelect({
@@ -241,6 +249,7 @@ export function MultiSelect({
   emptyText = "No options",
   selectAllLabel = "Select all",
   selectedCountLabel,
+  placement = "bottom",
 }: MultiSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -324,7 +333,12 @@ export function MultiSelect({
       </button>
 
       {open && (
-        <div className={MENU_PANEL_CLASS}>
+        <div
+          className={cn(
+            MENU_PANEL_CLASS,
+            placement === "top" ? "bottom-full mb-1" : "top-full mt-1",
+          )}
+        >
           {showSearch && (
             <div className="p-1">
               <Input

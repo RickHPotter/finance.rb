@@ -1,4 +1,5 @@
 pub mod actionable_messages;
+pub mod allocation_mutations;
 pub mod attachments;
 pub mod audits;
 pub mod balances;

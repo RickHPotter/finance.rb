@@ -1,5 +1,9 @@
+import type { AllocationMutationApplyResponseDto } from "@/types/generated/AllocationMutationApplyResponseDto";
+import type { AllocationMutationPreviewDto } from "@/types/generated/AllocationMutationPreviewDto";
+import type { AllocationMutationRequest } from "@/types/generated/AllocationMutationRequest";
 import type { ApiContractResponse } from "@/types/generated/ApiContractResponse";
 import type { ApiErrorBody } from "@/types/generated/ApiErrorBody";
+import type { ApplyAllocationMutationRequest } from "@/types/generated/ApplyAllocationMutationRequest";
 import type { ApplyReconciliationRequest } from "@/types/generated/ApplyReconciliationRequest";
 import type { AttachmentDto } from "@/types/generated/AttachmentDto";
 import type { AttachmentListResponse } from "@/types/generated/AttachmentListResponse";
@@ -1086,4 +1090,22 @@ export function deletePushSubscriptionApi(id: number): Promise<void> {
 
 export function fetchDuePayments(): Promise<DuePaymentsResponse> {
   return apiFetch<DuePaymentsResponse>("/api/v1/reminders/due_payments");
+}
+
+export function previewAllocationMutationApi(
+  payload: AllocationMutationRequest,
+): Promise<AllocationMutationPreviewDto> {
+  return apiFetch<AllocationMutationPreviewDto>("/api/v1/allocation_mutations/preview", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function applyAllocationMutationApi(
+  payload: ApplyAllocationMutationRequest,
+): Promise<AllocationMutationApplyResponseDto> {
+  return apiFetch<AllocationMutationApplyResponseDto>("/api/v1/allocation_mutations/apply", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
