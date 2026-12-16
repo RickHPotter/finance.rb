@@ -406,7 +406,9 @@ function EntityItemRow({
         <span
           title={boundLabel}
           aria-label={boundLabel}
-          className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-900 dark:bg-amber-950/70 dark:text-amber-200"
+          className={`inline-flex shrink-0 items-center gap-1 font-mono text-[11px] font-semibold ${
+            compact ? "text-inherit" : "text-muted-foreground"
+          }`}
         >
           {isCardBound ? (
             <CreditCard className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
