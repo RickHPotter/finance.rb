@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { useAuth } from "@/lib/auth-context";
+import { translateCategoryName, type Locale } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
 import type { PayInAdvanceWindowDto } from "@/types/generated/PayInAdvanceWindowDto";
 import type { TxCategoryChipDto } from "@/types/generated/TxCategoryChipDto";
@@ -142,26 +144,31 @@ export function FiscalImportPeriodMenu({ isPt }: { isPt: boolean }) {
   );
 }
 
-function CategoryChip({ cat }: { cat: TxCategoryChipDto }) {
+function CategoryChip({ cat, locale }: { cat: TxCategoryChipDto; locale: Locale }) {
+  const displayName = translateCategoryName(cat.category_name, cat.built_in, locale);
+  const displayParentName = cat.parent_category_name
+    ? translateCategoryName(cat.parent_category_name, cat.parent_built_in, locale)
+    : null;
   return (
     <span
       className="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium whitespace-nowrap"
       style={{ backgroundColor: cat.colour, color: cat.resolved_text_colour }}
     >
-      {cat.parent_category_name ? (
+      {displayParentName ? (
         <>
-          <span className="font-semibold opacity-80">{cat.parent_category_name}</span>
+          <span className="font-semibold opacity-80">{displayParentName}</span>
           <span className="mx-1 opacity-75">→</span>
-          <span className="font-bold">{cat.category_name}</span>
+          <span className="font-bold">{displayName}</span>
         </>
       ) : (
-        cat.category_name
+        displayName
       )}
     </span>
   );
 }
 
 export function CategoryPopoverCell({ categories }: { categories: TxCategoryChipDto[] }) {
+  const { locale } = useAuth();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
 
@@ -182,7 +189,7 @@ export function CategoryPopoverCell({ categories }: { categories: TxCategoryChip
     return (
       <div className="flex flex-wrap items-center justify-center gap-1">
         {categories.map((cat) => (
-          <CategoryChip key={cat.id} cat={cat} />
+          <CategoryChip key={cat.id} cat={cat} locale={locale} />
         ))}
       </div>
     );
@@ -195,13 +202,13 @@ export function CategoryPopoverCell({ categories }: { categories: TxCategoryChip
         onClick={() => setOpen((v) => !v)}
         className="inline-flex items-center gap-1 rounded hover:opacity-90"
       >
-        <CategoryChip cat={categories[0]} />
+        <CategoryChip cat={categories[0]} locale={locale} />
         <Badge variant="outline">+{categories.length - 1}</Badge>
       </button>
       {open && (
         <div className="absolute left-1/2 top-full z-50 mt-1 flex -translate-x-1/2 flex-col gap-1.5 rounded-md border border-border bg-card p-2 shadow-lg">
           {categories.slice(1).map((cat) => (
-            <CategoryChip key={cat.id} cat={cat} />
+            <CategoryChip key={cat.id} cat={cat} locale={locale} />
           ))}
         </div>
       )}
@@ -232,6 +239,52 @@ function EntityAvatar({ entity, sizeClass = "size-5" }: { entity: TxEntityChipDt
   );
 }
 
+function EntityItemRow({
+  ent,
+  userCardId,
+  intlLocale,
+  onNavigate,
+  compact = false,
+}: {
+  ent: TxEntityChipDto;
+  userCardId?: number;
+  intlLocale: "pt-BR" | "en-US";
+  onNavigate?: () => void;
+  compact?: boolean;
+}) {
+  const newTxHref = userCardId
+    ? `/card-transactions/new?entity_id=${ent.id}&user_card_id=${userCardId}`
+    : `/card-transactions/new?entity_id=${ent.id}`;
+
+  return (
+    <div
+      className={
+        compact
+          ? "inline-flex items-center gap-1.5 rounded-md border border-border bg-background/95 px-2 py-0.5 text-xs font-medium text-foreground shadow-2xs"
+          : "flex items-center justify-between gap-2 rounded-sm px-1.5 py-1 text-xs font-medium text-foreground hover:bg-accent"
+      }
+    >
+      <SafeLink
+        to={newTxHref}
+        onClick={onNavigate}
+        className="inline-flex min-w-0 items-center gap-1.5 hover:underline"
+      >
+        <EntityAvatar entity={ent} />
+        <span className={compact ? "max-w-28 truncate" : "truncate"}>{ent.entity_name}</span>
+      </SafeLink>
+      {ent.exchanges_count > 0 && (
+        <SafeLink
+          to={`/exchanges?entity_id=${ent.id}`}
+          onClick={onNavigate}
+          className="inline-flex shrink-0 items-center rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-900 hover:bg-amber-200 dark:bg-amber-950/70 dark:text-amber-200"
+        >
+          [{formatCents(ent.price_to_be_returned, intlLocale)}] ({ent.exchanges_count})
+        </SafeLink>
+      )}
+    </div>
+  );
+}
+
 export function EntityPopoverCell({
   entities,
   userCardId,
@@ -239,6 +292,8 @@ export function EntityPopoverCell({
   entities: TxEntityChipDto[];
   userCardId?: number;
 }) {
+  const { locale } = useAuth();
+  const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
 
@@ -256,20 +311,14 @@ export function EntityPopoverCell({
   }
 
   if (entities.length === 1) {
-    const ent = entities[0];
     return (
       <div className="flex items-center justify-center">
-        <SafeLink
-          to={
-            userCardId
-              ? `/card-transactions?user_card_id=${userCardId}&entity_id=${ent.id}`
-              : `/card-transactions?entity_id=${ent.id}`
-          }
-          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2 py-0.5 text-xs font-medium hover:bg-accent"
-        >
-          <EntityAvatar entity={ent} />
-          <span className="truncate max-w-28">{ent.entity_name}</span>
-        </SafeLink>
+        <EntityItemRow
+          ent={entities[0]}
+          userCardId={userCardId}
+          intlLocale={intlLocale}
+          compact
+        />
       </div>
     );
   }
@@ -279,7 +328,7 @@ export function EntityPopoverCell({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-xs font-medium hover:bg-accent"
+        className="inline-flex items-center gap-1 rounded-md border border-border bg-background/95 px-2 py-0.5 text-xs font-medium text-foreground shadow-2xs hover:bg-accent"
       >
         <div className="flex -space-x-1.5">
           {entities.slice(0, 2).map((ent) => (
@@ -289,21 +338,15 @@ export function EntityPopoverCell({
         <span>+{entities.length - 1}</span>
       </button>
       {open && (
-        <div className="absolute right-0 top-full z-50 mt-1 flex min-w-44 flex-col gap-1 rounded-md border border-border bg-card p-2 shadow-lg">
+        <div className="absolute right-0 top-full z-50 mt-1 flex min-w-52 flex-col gap-1 rounded-md border border-border bg-card p-2 shadow-lg">
           {entities.map((ent) => (
-            <SafeLink
+            <EntityItemRow
               key={ent.id}
-              to={
-                userCardId
-                  ? `/card-transactions?user_card_id=${userCardId}&entity_id=${ent.id}`
-                  : `/card-transactions?entity_id=${ent.id}`
-              }
-              className="flex items-center gap-2 rounded-sm px-1.5 py-1 text-xs font-medium hover:bg-accent"
-              onClick={() => setOpen(false)}
-            >
-              <EntityAvatar entity={ent} />
-              <span className="truncate">{ent.entity_name}</span>
-            </SafeLink>
+              ent={ent}
+              userCardId={userCardId}
+              intlLocale={intlLocale}
+              onNavigate={() => setOpen(false)}
+            />
           ))}
         </div>
       )}

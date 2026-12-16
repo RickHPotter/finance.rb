@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Copy, Filter, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowUpDown, CalendarDays, Copy, Filter, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import {
@@ -41,7 +41,7 @@ import {
   updateCardTransactionApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { getTranslations, translateErrorKey } from "@/lib/i18n";
+import { getTranslations, translateCategoryName, translateErrorKey, type Locale } from "@/lib/i18n";
 import {
   formatCents,
   formatShorterDate,
@@ -88,7 +88,7 @@ function readCardUrlParams(urlSearch?: string) {
   };
 }
 
-function buildCategoryOptions(categories: CategoryDto[]): SelectOption[] {
+function buildCategoryOptions(categories: CategoryDto[], locale: Locale): SelectOption[] {
   const activeIds = new Set(categories.map((c) => c.id));
   const childrenByParent = new Map<number, CategoryDto[]>();
   const roots: CategoryDto[] = [];
@@ -107,14 +107,14 @@ function buildCategoryOptions(categories: CategoryDto[]): SelectOption[] {
   for (const root of roots) {
     options.push({
       value: String(root.id),
-      label: root.category_name,
+      label: translateCategoryName(root.category_name, root.built_in, locale),
       swatchColour: root.colour,
       swatchTextColour: root.resolved_text_colour,
     });
     for (const child of childrenByParent.get(root.id) ?? []) {
       options.push({
         value: String(child.id),
-        label: child.category_name,
+        label: translateCategoryName(child.category_name, child.built_in, locale),
         swatchColour: child.colour,
         swatchTextColour: child.resolved_text_colour,
         indent: true,
@@ -191,8 +191,12 @@ export function CardTransactionsPage({
   const [date, setDate] = useState(() => todayIsoDate());
   const [priceCents, setPriceCents] = useState(-5000);
   const [installmentsCount, setInstallmentsCount] = useState("1");
-  const [formCategoryIds, setFormCategoryIds] = useState<string[]>([]);
-  const [formEntityIds, setFormEntityIds] = useState<string[]>([]);
+  const [formCategoryIds, setFormCategoryIds] = useState<string[]>(
+    view === "new" ? initialParams.categoryIds : [],
+  );
+  const [formEntityIds, setFormEntityIds] = useState<string[]>(
+    view === "new" ? initialParams.entityIds : [],
+  );
   const [confirmPaidHistory, setConfirmPaidHistory] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -210,6 +214,9 @@ export function CardTransactionsPage({
     if (view === "index") {
       setFilterCategoryIds(next.categoryIds);
       setFilterEntityIds(next.entityIds);
+    } else if (view === "new") {
+      if (next.categoryIds.length > 0) setFormCategoryIds(next.categoryIds);
+      if (next.entityIds.length > 0) setFormEntityIds(next.entityIds);
     }
     if (next.cardId) {
       setFormCardId(next.cardId);
@@ -305,7 +312,10 @@ export function CardTransactionsPage({
     ? subscriptionsQuery.data.subscriptions
     : [];
 
-  const categoryOptions = useMemo(() => buildCategoryOptions(categories), [categories]);
+  const categoryOptions = useMemo(
+    () => buildCategoryOptions(categories, locale),
+    [categories, locale],
+  );
   const entityOptions = useMemo<SelectOption[]>(
     () =>
       entities.map((e) => ({
@@ -690,6 +700,9 @@ export function CardTransactionsPage({
                 onValuesChange={setFormCategoryIds}
                 options={categoryOptions}
                 selectAllLabel={t.allMonths}
+                searchPlaceholder={t.searchPlaceholder}
+                emptyText={isPt ? "Sem opções" : "No options"}
+                selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
               />
             </div>
 
@@ -703,6 +716,9 @@ export function CardTransactionsPage({
                 onValuesChange={setFormEntityIds}
                 options={entityOptions}
                 selectAllLabel={t.allMonths}
+                searchPlaceholder={t.searchPlaceholder}
+                emptyText={isPt ? "Sem opções" : "No options"}
+                selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
               />
             </div>
           </div>
@@ -875,6 +891,22 @@ export function CardTransactionsPage({
 
   const periodGridRightButtons = (
     <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-8"
+        onClick={() => setShowMonthGrid((v) => !v)}
+      >
+        <CalendarDays className="h-3.5 w-3.5" />
+        {showMonthGrid
+          ? isPt
+            ? "Ocultar grade de períodos"
+            : "Hide period grid"
+          : isPt
+            ? "Exibir grade de períodos"
+            : "Show period grid"}
+      </Button>
       <FiscalImportPeriodMenu isPt={isPt} />
       <SafeLink
         to={
@@ -924,36 +956,17 @@ export function CardTransactionsPage({
         </div>
       )}
 
-      {/* 0. No outer Page title or enclosing outer Card; standalone top filter/period container */}
-      <div className="space-y-4 rounded-lg border border-border bg-card p-4 shadow-xs">
-        {/* 2 & 3. Toggle Period Grid anchored left alongside permanent Fiscal Import + New Transaction buttons on right */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setShowMonthGrid((v) => !v)}
-          >
-            <CalendarDays className="h-3.5 w-3.5" />
-            {showMonthGrid
-              ? isPt
-                ? "Ocultar grade de períodos"
-                : "Hide period grid"
-              : isPt
-                ? "Exibir grade de períodos"
-                : "Show period grid"}
-          </Button>
-
-          <div className="flex flex-wrap items-center gap-2">{periodGridRightButtons}</div>
-        </div>
-
-        {showMonthGrid && (
+      {/* 0. No outer Page title or enclosing outer Card; compact standalone filter/period container */}
+      <div className="space-y-3 rounded-lg border border-border bg-card p-3 shadow-xs">
+        {/* 2 & 3. All three action buttons live inside Period Grid header; when hidden, render ONLY the button strip */}
+        {showMonthGrid ? (
           <MonthYearSelector
             year={filterYear}
             month={null}
             selectedMonthYears={effectiveActiveMonthYears}
             years={availableYears}
             countsByMonth={countsByMonthForYear}
+            rightSlot={periodGridRightButtons}
             onChangeYear={(y) => {
               setFilterYear(y);
             }}
@@ -1000,10 +1013,14 @@ export function CardTransactionsPage({
               setSelectedMonthYears([]);
             }}
           />
+        ) : (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {periodGridRightButtons}
+          </div>
         )}
 
         {/* 4. Filter bar: search_term (desc/comment), categories MultiSelect, entities MultiSelect, permanent Clear + Advanced Filter */}
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 p-3">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 p-2.5">
           <Input
             id="search_term"
             aria-label={t.searchPlaceholder}
@@ -1025,6 +1042,9 @@ export function CardTransactionsPage({
             onValuesChange={setFilterCategoryIds}
             options={categoryOptions}
             selectAllLabel={t.allMonths}
+            searchPlaceholder={t.searchPlaceholder}
+            emptyText={isPt ? "Sem opções" : "No options"}
+            selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
           />
 
           <MultiSelect
@@ -1035,6 +1055,9 @@ export function CardTransactionsPage({
             onValuesChange={setFilterEntityIds}
             options={entityOptions}
             selectAllLabel={t.allMonths}
+            searchPlaceholder={t.searchPlaceholder}
+            emptyText={isPt ? "Sem opções" : "No options"}
+            selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
           />
 
           <Button
@@ -1065,12 +1088,20 @@ export function CardTransactionsPage({
           </Button>
         </div>
 
-        {/* 5. Order strip with stylized Selects */}
+        {/* 5. Order strip with disabled-looking sort icon button + stylized Selects */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold uppercase tracking-wide text-muted-foreground">
-              {isPt ? "Ordenar por" : "Order"}
-            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled
+              aria-label={isPt ? "Ordenar por" : "Order by"}
+              title={isPt ? "Ordenar por" : "Order by"}
+              className="h-9 w-9 p-0 disabled:opacity-70"
+            >
+              <ArrowUpDown className="h-4 w-4" />
+            </Button>
             <Select
               ariaLabel={isPt ? "Ordenar por" : "Order by"}
               className="w-52"

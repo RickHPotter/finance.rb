@@ -26,7 +26,7 @@ import {
   updateCategoryApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { getTranslations, translateErrorKey } from "@/lib/i18n";
+import { getTranslations, translateCategoryName, translateErrorKey } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
 import type { CategoryDto } from "@/types/generated/CategoryDto";
 import type { CategoryMergePlanDto } from "@/types/generated/CategoryMergePlanDto";
@@ -196,7 +196,15 @@ export function CategoriesPage({
     const visible = categories.filter((cat) => {
       if (statusFilter === "active" && !cat.active) return false;
       if (statusFilter === "inactive" && cat.active) return false;
-      if (q && !cat.category_name.toLowerCase().includes(q)) return false;
+      if (q) {
+        const displayName = translateCategoryName(cat.category_name, cat.built_in, locale);
+        if (
+          !cat.category_name.toLowerCase().includes(q) &&
+          !displayName.toLowerCase().includes(q)
+        ) {
+          return false;
+        }
+      }
       return true;
     });
 
@@ -223,7 +231,7 @@ export function CategoriesPage({
       }
     }
     return grouped;
-  }, [categories, searchTerm, statusFilter]);
+  }, [categories, searchTerm, statusFilter, locale]);
 
   if (view === "new" || view === "edit") {
     const isEdit = view === "edit";
@@ -256,7 +264,7 @@ export function CategoriesPage({
                   { value: "", label: "Top-level" },
                   ...topLevelParents.map((p) => ({
                     value: String(p.id),
-                    label: p.category_name,
+                    label: translateCategoryName(p.category_name, p.built_in, locale),
                   })),
                 ]}
               />
@@ -298,9 +306,12 @@ export function CategoriesPage({
   }
 
   if (view === "show") {
+    const detailDisplayName = detail
+      ? translateCategoryName(detail.category_name, detail.built_in, locale)
+      : undefined;
     return (
       <FormScreenShell
-        title={detail?.category_name ?? t.categoriesHierarchyTitle}
+        title={detailDisplayName ?? t.categoriesHierarchyTitle}
         backTo="/categories"
         errorText={notice}
       >
@@ -313,7 +324,7 @@ export function CategoriesPage({
                   className="mt-1 inline-block rounded px-2.5 py-0.5 text-xs font-medium"
                   style={{ backgroundColor: detail.colour, color: detail.resolved_text_colour }}
                 >
-                  {detail.category_name}
+                  {detailDisplayName}
                 </span>
               </div>
               <div>
@@ -426,7 +437,9 @@ export function CategoriesPage({
           { key: "actions", label: "", align: "right" },
         ]}
       >
-        {filteredCategories.map((cat) => (
+        {filteredCategories.map((cat) => {
+          const displayName = translateCategoryName(cat.category_name, cat.built_in, locale);
+          return (
           <tr key={cat.id} className="hover:bg-muted/30">
             <td className="px-3 py-2.5 text-center font-medium">
               <div className="flex flex-wrap items-center justify-center gap-2">
@@ -435,7 +448,7 @@ export function CategoriesPage({
                     className="rounded px-2 py-0.5 text-xs font-medium"
                     style={{ backgroundColor: cat.colour, color: cat.resolved_text_colour }}
                   >
-                    {cat.category_name}
+                    {displayName}
                   </span>
                 </SafeLink>
                 {cat.parent_category_id !== null && (
@@ -487,11 +500,12 @@ export function CategoriesPage({
                 }
                 onMerge={!cat.built_in ? () => openMergeModal(cat.id) : undefined}
                 onDelete={!cat.built_in ? () => setDeleteTarget(cat) : undefined}
-                itemLabel={cat.category_name}
+                itemLabel={displayName}
               />
             </td>
           </tr>
-        ))}
+          );
+        })}
       </DataIndexShell>
 
       <ModalDialog

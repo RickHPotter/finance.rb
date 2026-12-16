@@ -76,10 +76,12 @@ function buildMockFetch() {
               {
                 id: 3,
                 category_name: "Books",
+                built_in: false,
                 colour: "#1d4ed8",
                 resolved_text_colour: "#ffffff",
                 parent_category_id: null,
                 parent_category_name: null,
+                parent_built_in: false,
               },
             ],
             entities: [
@@ -87,6 +89,8 @@ function buildMockFetch() {
                 id: 7,
                 entity_name: "Bookshop",
                 avatar_name: "people/0.png",
+                exchanges_count: 2,
+                price_to_be_returned: 5000,
               },
             ],
           },
@@ -110,12 +114,14 @@ function buildMockFetch() {
             transaction_paid: false,
             categories: [
               {
-                id: 3,
-                category_name: "Books",
-                colour: "#1d4ed8",
+                id: 9,
+                category_name: "EXCHANGE",
+                built_in: true,
+                colour: "#15803d",
                 resolved_text_colour: "#ffffff",
                 parent_category_id: null,
                 parent_category_name: null,
+                parent_built_in: false,
               },
             ],
             entities: [
@@ -123,6 +129,8 @@ function buildMockFetch() {
                 id: 7,
                 entity_name: "Bookshop",
                 avatar_name: "people/0.png",
+                exchanges_count: 2,
+                price_to_be_returned: 5000,
               },
             ],
           },
@@ -268,8 +276,22 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
       color: "#ffffff",
     });
 
-    // 6ii3 & 6ii4 & 6ii5: real entity avatars, installment price with hover total price, and Show/Duplicate/Delete without Edit icon
+    // 6ii2: Built-in category i18n renders "LEND REQUEST" instead of raw "EXCHANGE"
+    expect(screen.getByText("LEND REQUEST")).toBeInTheDocument();
+    expect(screen.queryByText("EXCHANGE")).not.toBeInTheDocument();
+
+    // 6ii3 & 6ii4 & 6ii5: real entity avatars, entity links to #new prefilled, exchange badge, installment price with hover total price, and Show/Duplicate/Delete without Edit icon
     expect(screen.getAllByAltText("Bookshop")[0]).toHaveAttribute("src", "/avatars/people/0.png");
+    expect(screen.getAllByRole("link", { name: /Bookshop/i })[0]).toHaveAttribute(
+      "href",
+      "/card-transactions/new?entity_id=7",
+    );
+    expect(screen.getAllByRole("link", { name: /\[R\$50\.00\] \(2\)/i })[0]).toHaveAttribute(
+      "href",
+      "/exchanges?entity_id=7",
+    );
+    // Order icon button is disabled instead of an "ORDER" text label
+    expect(screen.getByRole("button", { name: "Order by" })).toBeDisabled();
     expect(screen.getAllByRole("cell", { name: "-R$60.00" })[0]).toHaveAttribute(
       "title",
       "-R$120.00",
@@ -337,6 +359,157 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
         expect.stringContaining("/api/v1/card_transactions/pay_in_advance"),
         expect.objectContaining({ method: "POST" }),
       );
+    });
+  });
+
+  it("translates built-in category EXCHANGE to PEDIDO EMPRÉSTIMO in pt-BR and prefills entity_id on #new", async () => {
+    setAccessToken("test-token");
+    window.localStorage.setItem("finance.locale", "pt-BR");
+    window.history.pushState({}, "", "/card-transactions?user_card_id=5");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/auth/me")) {
+        return jsonResp({
+          user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
+          profile: {
+            display_name: "Alice",
+            first_name: "Alice",
+            last_name: null,
+            locale: "pt-BR",
+            timezone: "UTC",
+            sex: "not_specified",
+          },
+          preference: null,
+          active_context: null,
+        });
+      }
+      if (url.includes("/api/v1/user_cards")) {
+        return jsonResp([
+          {
+            id: 5,
+            card_id: 1,
+            name: "Nubank Platinum",
+            card_kind: "credit",
+            due_date_day: 10,
+            days_until_due_date: 7,
+            min_spend: 0,
+            credit_limit: 500000,
+            user_bank_account_id: null,
+            active: true,
+            card_transactions_count: 1,
+            card_transactions_total: -6000,
+          },
+        ]);
+      }
+      if (url.includes("/api/v1/card_installments")) {
+        return jsonResp({
+          rows: [
+            {
+              installment_id: 102,
+              card_transaction_id: 20,
+              user_card_id: 5,
+              user_card_name: "Nubank Platinum",
+              description: "Bookstore",
+              comment: null,
+              installment_date: "2027-02-05",
+              installment_time: "14:30",
+              transaction_date: "2027-01-05",
+              month: 2,
+              year: 2027,
+              number: 1,
+              card_installments_count: 1,
+              price: -6000,
+              transaction_price: -6000,
+              paid: false,
+              transaction_paid: false,
+              categories: [
+                {
+                  id: 9,
+                  category_name: "EXCHANGE",
+                  built_in: true,
+                  colour: "#15803d",
+                  resolved_text_colour: "#ffffff",
+                  parent_category_id: null,
+                  parent_category_name: null,
+                  parent_built_in: false,
+                },
+              ],
+              entities: [
+                {
+                  id: 7,
+                  entity_name: "Bookshop",
+                  avatar_name: "people/0.png",
+                  exchanges_count: 1,
+                  price_to_be_returned: 2500,
+                },
+              ],
+            },
+          ],
+          month_year_counts: [
+            { year: 2027, month: 2, month_year: 202702, count: 1, total_cents: -6000 },
+          ],
+          available_years: [2027],
+          default_month_year: 202702,
+          active_month_years: [202702],
+          pay_in_advance_windows: [],
+          total_filtered_cents: -6000,
+        });
+      }
+      if (url.includes("/api/v1/categories")) return jsonResp({ categories: [] });
+      if (url.includes("/api/v1/entities")) {
+        return jsonResp({
+          entities: [
+            {
+              id: 7,
+              entity_name: "Bookshop",
+              built_in: false,
+              active: true,
+              friendship_id: null,
+              avatar_name: "people/0.png",
+              card_transactions_count: 1,
+              card_transactions_total: -6000,
+              cash_transactions_count: 0,
+              cash_transactions_total: 0,
+            },
+          ],
+        });
+      }
+      return jsonResp({ subscriptions: [] });
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <CardTransactionsPage />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("PEDIDO EMPRÉSTIMO")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: /Bookshop/i })).toHaveAttribute(
+        "href",
+        "/card-transactions/new?entity_id=7&user_card_id=5",
+      );
+      expect(screen.getByRole("link", { name: /\[R\$\s*25,00\] \(1\)/i })).toHaveAttribute(
+        "href",
+        "/exchanges?entity_id=7",
+      );
+    });
+
+    cleanup();
+    const newClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={newClient}>
+        <AuthProvider>
+          <CardTransactionsPage view="new" urlSearch="?entity_id=7&user_card_id=5" />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(document.getElementById("card-tx-entities")).toHaveTextContent("Bookshop");
     });
   });
 });

@@ -154,11 +154,13 @@ pub struct TxCategoryChipDto {
     #[ts(type = "number")]
     pub id: i64,
     pub category_name: String,
+    pub built_in: bool,
     pub colour: String,
     pub resolved_text_colour: String,
     #[ts(type = "number | null")]
     pub parent_category_id: Option<i64>,
     pub parent_category_name: Option<String>,
+    pub parent_built_in: bool,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -168,6 +170,8 @@ pub struct TxEntityChipDto {
     pub id: i64,
     pub entity_name: String,
     pub avatar_name: String,
+    pub exchanges_count: i32,
+    pub price_to_be_returned: Cents,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -295,10 +299,12 @@ impl From<&TxCategoryChip> for TxCategoryChipDto {
         Self {
             id: c.id,
             category_name: c.category_name.clone(),
+            built_in: c.built_in,
             colour: c.colour.clone(),
             resolved_text_colour: c.resolved_text_colour.clone(),
             parent_category_id: c.parent_category_id,
             parent_category_name: c.parent_category_name.clone(),
+            parent_built_in: c.parent_built_in,
         }
     }
 }
@@ -309,6 +315,8 @@ impl From<&TxEntityChip> for TxEntityChipDto {
             id: e.id,
             entity_name: e.entity_name.clone(),
             avatar_name: e.avatar_name.clone(),
+            exchanges_count: e.exchanges_count,
+            price_to_be_returned: e.price_to_be_returned,
         }
     }
 }

@@ -119,10 +119,12 @@ pub struct CardInstallmentIndexRow {
 pub struct TxCategoryChip {
     pub id: i64,
     pub category_name: String,
+    pub built_in: bool,
     pub colour: String,
     pub resolved_text_colour: String,
     pub parent_category_id: Option<i64>,
     pub parent_category_name: Option<String>,
+    pub parent_built_in: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -130,6 +132,8 @@ pub struct TxEntityChip {
     pub id: i64,
     pub entity_name: String,
     pub avatar_name: String,
+    pub exchanges_count: i32,
+    pub price_to_be_returned: Cents,
 }
 
 #[derive(Debug, Clone)]
@@ -1654,11 +1658,23 @@ struct CatChipDbRow {
     transactable_id: i64,
     id: i64,
     category_name: String,
+    built_in: bool,
     colour: String,
     text_colour_mode: String,
     text_colour: Option<String>,
     parent_category_id: Option<i64>,
     parent_category_name: Option<String>,
+    parent_built_in: bool,
+}
+
+#[derive(FromRow)]
+struct EntChipDbRow {
+    transactable_id: i64,
+    id: i64,
+    entity_name: String,
+    avatar_name: String,
+    exchanges_count: i32,
+    price_to_be_returned: i32,
 }
 
 #[allow(clippy::too_many_lines)]
@@ -1680,8 +1696,9 @@ pub async fn fetch_card_allocations_for_tx_ids(
     }
 
     let cat_rows = sqlx::query_as::<_, CatChipDbRow>(
-        "SELECT DISTINCT ct.transactable_id, c.id, c.category_name, c.colour, c.text_colour_mode, \
-                c.text_colour, c.parent_category_id, parent.category_name AS parent_category_name \
+        "SELECT DISTINCT ct.transactable_id, c.id, c.category_name, c.built_in, c.colour, c.text_colour_mode, \
+                c.text_colour, c.parent_category_id, parent.category_name AS parent_category_name, \
+                COALESCE(parent.built_in, false) AS parent_built_in \
          FROM category_transactions ct \
          INNER JOIN categories c ON c.id = ct.category_id \
          LEFT JOIN categories parent ON parent.id = c.parent_category_id \
@@ -1702,33 +1719,42 @@ pub async fn fetch_card_allocations_for_tx_ids(
             .push(TxCategoryChip {
                 id: r.id,
                 category_name: r.category_name,
+                built_in: r.built_in,
                 colour: r.colour,
                 resolved_text_colour,
                 parent_category_id: r.parent_category_id,
                 parent_category_name: r.parent_category_name,
+                parent_built_in: r.parent_built_in,
             });
     }
 
-    let ent_rows: Vec<(i64, i64, String, String)> = sqlx::query_as(
-        "SELECT DISTINCT et.transactable_id, e.id, e.entity_name, e.avatar_name \
+    let ent_rows = sqlx::query_as::<_, EntChipDbRow>(
+        "SELECT DISTINCT ON (et.transactable_id, e.id) \
+                et.transactable_id, e.id, e.entity_name, e.avatar_name, \
+                et.exchanges_count, et.price_to_be_returned \
          FROM entity_transactions et \
          INNER JOIN entities e ON e.id = et.entity_id \
          WHERE et.transactable_type = 'CardTransaction' AND et.transactable_id = ANY($1) \
-         ORDER BY e.entity_name ASC, e.id ASC",
+         ORDER BY et.transactable_id ASC, e.id ASC, et.id ASC",
     )
     .bind(card_transaction_ids)
     .fetch_all(pool)
     .await?;
 
-    for (tx_id, ent_id, name, avatar_name) in ent_rows {
+    for r in ent_rows {
         entities_by_tx
-            .entry(tx_id)
+            .entry(r.transactable_id)
             .or_default()
             .push(TxEntityChip {
-                id: ent_id,
-                entity_name: name,
-                avatar_name,
+                id: r.id,
+                entity_name: r.entity_name,
+                avatar_name: r.avatar_name,
+                exchanges_count: r.exchanges_count,
+                price_to_be_returned: Cents::from(r.price_to_be_returned),
             });
+    }
+    for ents in entities_by_tx.values_mut() {
+        ents.sort_by(|a, b| a.entity_name.cmp(&b.entity_name).then_with(|| a.id.cmp(&b.id)));
     }
 
     Ok((categories_by_tx, entities_by_tx))

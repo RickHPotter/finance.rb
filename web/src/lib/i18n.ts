@@ -581,6 +581,59 @@ export function getTranslations(locale: Locale) {
   return DICTIONARIES[locale];
 }
 
+const BUILTIN_CATEGORY_EN: Record<string, string> = {
+  card_advance: "CARD ADVANCE",
+  card_installment: "CARD INSTALLMENT",
+  card_payment: "CARD PAYMENT",
+  discount: "DISCOUNT",
+  exchange: "LEND REQUEST",
+  exchange_return: "LEND RETURN",
+  borrow_return: "BORROW RETURN",
+  failed_lend_borrow_return: "FAILED LEND/BORROW RETURN",
+  investment: "INVESTMENT",
+  piggy_bank: "PIGGY BANK",
+  piggy_bank_return: "PIGGY BANK RETURN",
+  subscription: "SUBSCRIPTION",
+  salary: "SALARY",
+  salario: "SALARY",
+  other: "OTHER",
+  other_income: "OTHER INCOME",
+};
+
+const BUILTIN_CATEGORY_PT: Record<string, string> = {
+  card_advance: "ANTECIPAÇÃO DE CARTÃO",
+  card_installment: "PARCELAMENTO DE CARTÃO",
+  card_payment: "PAGAMENTO DE CARTÃO",
+  discount: "DESCONTO",
+  exchange: "PEDIDO EMPRÉSTIMO",
+  exchange_return: "ACERTO EMPRÉSTIMO",
+  borrow_return: "RETORNO EMPRÉSTIMO",
+  failed_lend_borrow_return: "FALHA NO RETORNO DE EMPRÉSTIMO",
+  investment: "INVESTIMENTO",
+  piggy_bank: "COFRINHO",
+  piggy_bank_return: "RETORNO DO COFRINHO",
+  subscription: "ASSINATURA",
+  salary: "SALÁRIO",
+  salario: "SALÁRIO",
+  other: "OUTROS GASTOS",
+  other_income: "OUTRAS RECEITAS",
+};
+
+export function translateCategoryName(
+  rawName: string,
+  builtIn: boolean,
+  locale: Locale,
+): string {
+  if (!builtIn) return rawName;
+  const key = rawName
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  const dict = locale === "pt-BR" ? BUILTIN_CATEGORY_PT : BUILTIN_CATEGORY_EN;
+  return dict[key] ?? rawName;
+}
+
 export function translateErrorKey(locale: Locale, errorKey?: string): string {
   const dict = DICTIONARIES[locale];
   if (errorKey && dict.errors[errorKey]) {

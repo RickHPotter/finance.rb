@@ -118,9 +118,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore storage failures
     }
+    queryClient.setQueryData<MeResponse>(["auth", "me"], (prev) =>
+      prev
+        ? {
+            ...prev,
+            profile: prev.profile ? { ...prev.profile, locale: next } : prev.profile,
+          }
+        : prev,
+    );
     if (hasToken) {
-      await updateLocaleApi(next);
-      await queryClient.invalidateQueries({ queryKey: ["auth", "me"] });
+      try {
+        await updateLocaleApi(next);
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["auth", "me"] }),
+          queryClient.invalidateQueries({ queryKey: ["profile"] }),
+        ]);
+      } catch {
+        await queryClient.invalidateQueries({ queryKey: ["auth", "me"] });
+      }
     }
   };
 
