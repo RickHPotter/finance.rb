@@ -29,3 +29,8 @@ In the menu item, the submenu for Balance is the same as Investment, it should b
 
 D2
 it does not look like the orginal but that is NOT a problem. I actually prefer the new version. I just wonder if the functionality is working, lol. Back in the day, the creation of a context would take some minutes.
+
+D3
+Create an orochimaru-14 for #forms
+Create an orochimaru-15 for #show
+Create an orochimaru-16 for HealhCheck, Audit and specs parity

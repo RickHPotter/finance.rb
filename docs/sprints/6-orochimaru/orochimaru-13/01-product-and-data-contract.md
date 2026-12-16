@@ -2,7 +2,7 @@
 
 ## Status
 
-In progress — Groups A (`A1–A4`), B (`BX`, `BY`), and C1 (`Cash - Cash Transactions (PIX)`) `#index` + `#new`/`#show`/`#edit` parity implemented per `parity index a.txt`, `parity index b.txt`, and `parity index c.txt` on branch `feature/orochimaru-13` (branched from `feature/orochimaru-12`). Remaining screen groups (`C2–C4`, `D1–D4`, `E1–E3`) will follow as subsequent parity input files are finalized.
+In progress — Groups A (`A1–A4`), B (`BX`, `BY`), and C (`C1–C4`) `#index` + `#new`/`#show`/`#edit` parity implemented per `parity index a.txt`, `parity index b.txt`, and `parity index c.txt` on branch `feature/orochimaru-13` (branched from `feature/orochimaru-12`). Remaining screen groups (`D1–D4`, `E1–E3`) will follow as subsequent parity input files are finalized.
 
 ## Goal
 
@@ -58,7 +58,17 @@ Shared structure across all four screens:
   - **BulkActionBar**: Single floating bar (no duplicate sum box) containing `Select all`, `Clear`, **Toggle paid**, upward **Bank Account + Transfer**, upward **Subscription + Add to subscription**, and **Allocations** (`CashTransaction`).
   - **Per-`ref_month_year` DataTables**: Header shows period label and sum only (no `Pay Card In Advance` button). Unpaid active rows pulse (`animate-pulse`, excluding zeroed `failed_return` rows which strike through). Columns keep `<checkbox + date/time>` (or compact `%b %y` e.g. `Dec 26` for investment rows, with no extra button between checkbox and date), centered **Description** (compact fixed-width bank account badge present on every row—truncated with full name on hover or `"-"` placeholder—plus `Shapes` `Line Items Breakdown` hover portal, `#edit` link or `/card-transactions?user_card_id=...` / `/piggy-banks`, `Paperclip` `#attachments` link, right-aligned `01/02` badge), localized **Categories** popover, transparent **Entities** popover (`/cash/new?entity_id=...` + bound icon without `/exchanges` link), **Price** (with total tooltip), bordered **Balance** pill, and trailing vertical three-dot (`MoreVertical`) dropdown menu (`Show`, `Pay`/`Mark unpaid`, `Duplicate`, `Delete` when `can_be_destroyed`).
 
+- **C2 — Cash: Budgets (`/budgets`, `/budgets/new`, `/budgets/:id`, `/budgets/:id/edit`)**
+  - **Chrome & Period Grid**: No outer `<h1>` title or redundant outer card; floating **Filtered Total Bookmark** at `#page_bookmark_slot`; borderless `MonthYearSelector` open by default (`[Hide/Show period grid]` + `[New Budget]`, no `Fiscal Import`) with `default_month_years` matching Rails `IndexState::Budgets` (`[min_date, min_date + 1 month]`).
+  - **Filters & Reworked Cards**: `#search_term` (`f`), localized `Categories` `MultiSelect`, `Entities` `MultiSelect` with avatars, permanent `Clear`. Grouped per-`ref_month_year` (`MonthYearHeader`) rendering reworked `BudgetPerformanceCard` (preserving progress bar, utilization %, status badge, and Definition/Actual/Remaining metrics, while adding selection checkboxes with Shift-click range selection, `row_color_mode`, `CategoryPopoverCell`, `EntityPopoverCell`, `#edit` title link, and `Show`/`Duplicate`/`Delete` icon buttons).
+  - **Bulk Bar**: Single centered floating bar (`Select all`, `Clear`, `Make inclusive`, `Make exclusive`, `First installment only`, `All installments`, `Allocations`, `Destroy`) backed by `POST /api/v1/budgets/bulk`.
+- **C3 — Cash: Investments (`/piggy-banks`, `/piggy-banks/new`, `/piggy-banks/:id`, `/piggy-banks/:id/edit`)**
+  - **Chrome & Period Grid**: No outer `<h1>` title or redundant outer card; floating **Filtered Total Bookmark** at `#page_bookmark_slot`; borderless `MonthYearSelector` open by default (`[Hide/Show period grid]` + `[Piggy Banks & Reconcile]` modal button + `[New Investment]`, no `Fiscal Import`) with `default_month_year = min(max_date, today)` via `GET /api/v1/investments` & `GET /api/v1/investment_types`.
+  - **Filters, Cards & Modal**: `#search_term` (`f`), `Bank Accounts` `MultiSelect`, `Investment Types` `MultiSelect`, permanent `Clear`. Grouped per-`ref_month_year` `MonthYearHeader` containers with Budget-inspired Investment cards (`INVESTMENT` colour accent, compact date, `#edit` link, clickable bank account badge, investment type badge, optional piggy-bank IOF/return progress, and `Show`/`Duplicate`/`Reconcile`/`Delete` icon buttons). Piggy Bank creation/listing and Reconciliation preview/apply live inside the dedicated **Piggy Banks & Reconciliation** modal (removed from inline `#index`).
+- **C4 — Cash: Subscriptions (`/subscriptions`, `/subscriptions/new`, `/subscriptions/:id`, `/subscriptions/:id/edit`)**
+  - **Filters & Bulk Selection**: Clean header + `New Subscription`, `#search_term`, localized `Categories` `MultiSelect`, `Entities` `MultiSelect` with avatars, stylized `Status` `<Select>`, permanent `Clear`, and floating `BulkActionBar` (`Pause` / `Resume` / `Finish`) with Shift-click selection.
+  - **Category Colours & Icon Actions**: Honours `row_color_mode` (`row_coloured` default using primary/main category colour vs `badges_only`), renders `main_category_name` + `CategoryPopoverCell` + `EntityPopoverCell`, and replaces text action buttons with compact `h-7 w-7` icon buttons (`Show`, `Edit`, `Pause`/`Resume`/`Finish`, `Delete` when `can_be_destroyed`).
+
 ### Pending Screen Groups (to be expanded from upcoming user input files)
-- **C2–C4**: Cash (`Budgets`, `Investments`, `Subscriptions`)
 - **D1–D4**: Hub (`Balance`, `Contexts`, `HealthCheck`, `Audit`)
 - **E1–E3**: Profile (`Me`, `Friendships`, `Conversations`)

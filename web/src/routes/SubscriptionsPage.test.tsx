@@ -21,9 +21,9 @@ describe("SubscriptionsPage", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders subscriptions list, opens detail drawer, and reveals bulk pause when selected", async () => {
+  it("renders C4 parity #index with category/entity/status filters, category row colours, icon actions, and floating bulk bar", async () => {
     setAccessToken("test-token");
-    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.endsWith("/api/v1/auth/me")) {
         return jsonResp({
@@ -36,37 +36,18 @@ describe("SubscriptionsPage", () => {
             timezone: "UTC",
             sex: "not_specified",
           },
-          preference: null,
+          preference: {
+            theme: "light",
+            landing_page: "subscriptions",
+            row_color_mode: "row_coloured",
+            default_card_transaction_date_order: "card_installment_date",
+            default_cash_transaction_date_order: "cash_installment_date",
+          },
           active_context: null,
         });
       }
-      if (url.endsWith("/api/v1/subscriptions/7")) {
-        return jsonResp({
-          subscription: {
-            id: 7,
-            description: "Cloud Hosting",
-            price: -4900,
-            comment: null,
-            status: "active",
-            subscription_kind: "expense",
-            main_category_id: 3,
-            main_category_name: "Cloud Infra",
-            cash_transactions_count: 1,
-            card_transactions_count: 0,
-            category_ids: [3],
-            entity_ids: [9],
-          },
-          attached_transactions: [
-            {
-              transactable_type: "CashTransaction",
-              transactable_id: 41,
-              description: "VPS January",
-              date: "2027-01-10",
-              price: -4900,
-              paid: true,
-            },
-          ],
-        });
+      if (url.includes("/api/v1/subscriptions/bulk") && init?.method === "POST") {
+        return jsonResp({ updated_count: 1 });
       }
       if (url.includes("/api/v1/subscriptions")) {
         return jsonResp({
@@ -80,15 +61,41 @@ describe("SubscriptionsPage", () => {
               subscription_kind: "expense",
               main_category_id: 3,
               main_category_name: "Cloud Infra",
+              main_category_colour: "#112233",
+              main_category_text_colour: "#FFFFFF",
               cash_transactions_count: 1,
               card_transactions_count: 0,
+              can_be_destroyed: false,
               category_ids: [3],
               entity_ids: [9],
+              categories: [
+                {
+                  id: 3,
+                  category_name: "Cloud Infra",
+                  built_in: false,
+                  colour: "#112233",
+                  resolved_text_colour: "#FFFFFF",
+                  parent_category_id: null,
+                  parent_category_name: null,
+                  parent_built_in: false,
+                },
+              ],
+              entities: [
+                {
+                  id: 9,
+                  entity_name: "AWS",
+                  avatar_name: null,
+                  exchanges_count: 0,
+                  price_to_be_returned: 0,
+                  exchange_bound_type: null,
+                },
+              ],
             },
           ],
         });
       }
-      return jsonResp({});
+      if (url.includes("/api/v1/categories")) return jsonResp({ categories: [] });
+      return jsonResp({ entities: [] });
     });
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -101,18 +108,42 @@ describe("SubscriptionsPage", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Subscriptions")).toBeInTheDocument();
       expect(screen.getByText("Cloud Hosting")).toBeInTheDocument();
-      expect(screen.getByText("Cloud Infra")).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole("checkbox"));
-    expect(screen.getByText("Bulk Pause (1)")).toBeInTheDocument();
+    // Category colour applied to row in row_coloured mode
+    const row = screen.getByText("Cloud Hosting").closest("tr");
+    expect(row).toHaveStyle({ backgroundColor: "rgb(17, 34, 51)" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    // Compact icon action links/buttons instead of text links; Delete hidden when can_be_destroyed == false
+    expect(screen.getByRole("link", { name: "Show Cloud Hosting" })).toHaveAttribute(
+      "href",
+      "/subscriptions/7",
+    );
+    expect(screen.getByRole("link", { name: "Edit Cloud Hosting" })).toHaveAttribute(
+      "href",
+      "/subscriptions/7/edit",
+    );
+    expect(screen.getByRole("button", { name: "Pause Cloud Hosting" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Finish Cloud Hosting" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete Cloud Hosting" })).toBeNull();
+
+    // Filters: search_term, Categories, Entities, Status, Clear
+    expect(document.getElementById("search_term")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Status" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Clear" })).toBeDisabled();
+
+    // Check row -> floating BulkActionBar appears with Pause/Resume/Finish
+    fireEvent.click(screen.getByLabelText("Select Cloud Hosting"));
+    expect(screen.getByRole("region", { name: "Selected" })).toHaveTextContent("1 Selected");
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+
     await waitFor(() => {
-      expect(screen.getByRole("dialog", { name: "Cloud Hosting" })).toBeInTheDocument();
-      expect(screen.getByText("VPS January")).toBeInTheDocument();
+      const bulkCall = fetchSpy.mock.calls.find(
+        ([u, i]) => String(u).includes("/api/v1/subscriptions/bulk") && i?.method === "POST",
+      );
+      expect(bulkCall).toBeTruthy();
+      expect(String(bulkCall?.[1]?.body)).toContain('"value":"pause"');
     });
   });
 });

@@ -3,8 +3,8 @@ use std::collections::BTreeSet;
 use chrono::NaiveDateTime;
 use finance_domain::{
     AuditEventKind, AuditSource, MutationSource, SubscriptionBulkAction, SubscriptionKind,
-    SubscriptionLifecycleEvent, SubscriptionStatus, expected_kind_for_main_category_family,
-    transition_subscription_status,
+    SubscriptionLifecycleEvent, SubscriptionStatus, TextColourMode, assess_contrast,
+    expected_kind_for_main_category_family, transition_subscription_status,
 };
 use serde_json::json;
 use sqlx::{FromRow, PgConnection, PgPool};
@@ -30,8 +30,25 @@ pub struct SubscriptionRow {
     pub subscription_kind: String,
     pub main_category_id: i64,
     pub main_category_name: String,
+    pub main_category_colour: String,
+    pub main_category_text_colour_mode: String,
+    pub main_category_text_colour: Option<String>,
     pub cash_transactions_count: i32,
     pub card_transactions_count: i32,
+}
+
+impl SubscriptionRow {
+    #[must_use]
+    pub fn resolved_main_category_text_colour(&self) -> String {
+        let mode = TextColourMode::parse(&self.main_category_text_colour_mode)
+            .unwrap_or(TextColourMode::Automatic);
+        assess_contrast(
+            &self.main_category_colour,
+            mode,
+            self.main_category_text_colour.as_deref(),
+        )
+        .map_or_else(|_| "#ffffff".to_owned(), |a| a.foreground)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -56,6 +73,8 @@ pub struct SubscriptionFilter {
     pub status: Option<SubscriptionStatus>,
     pub kind: Option<SubscriptionKind>,
     pub search: Option<String>,
+    pub category_ids: Vec<i64>,
+    pub entity_ids: Vec<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -106,6 +125,8 @@ pub enum SubscriptionError {
 
 const SUB_SELECT: &str = "SELECT s.id, s.user_id, s.context_id, s.description, s.price, s.comment, \
     s.status, s.subscription_kind, s.main_category_id, mc.category_name AS main_category_name, \
+    mc.colour AS main_category_colour, mc.text_colour_mode AS main_category_text_colour_mode, \
+    mc.text_colour AS main_category_text_colour, \
     s.cash_transactions_count, s.card_transactions_count \
     FROM finance_subscriptions s \
     JOIN categories mc ON mc.id = s.main_category_id ";
@@ -116,11 +137,27 @@ pub async fn list_subscriptions(
     context_id: i64,
     filter: &SubscriptionFilter,
 ) -> Result<Vec<SubscriptionDetail>, DbError> {
+    let cat_filter = (!filter.category_ids.is_empty()).then_some(&filter.category_ids[..]);
+    let ent_filter = (!filter.entity_ids.is_empty()).then_some(&filter.entity_ids[..]);
     let sql = format!(
         "{SUB_SELECT} WHERE s.user_id = $1 AND s.context_id = $2 \
          AND ($3::text IS NULL OR s.status = $3) \
          AND ($4::text IS NULL OR s.subscription_kind = $4) \
-         AND ($5::text IS NULL OR s.description ILIKE '%' || $5 || '%') \
+         AND ($5::text IS NULL OR s.description ILIKE '%' || $5 || '%' OR COALESCE(s.comment, '') ILIKE '%' || $5 || '%') \
+         AND ($6::bigint[] IS NULL OR ( \
+           s.main_category_id = ANY($6) OR mc.parent_category_id = ANY($6) \
+           OR EXISTS ( \
+             SELECT 1 FROM category_transactions ctx \
+             LEFT JOIN categories c ON c.id = ctx.category_id \
+             WHERE ctx.transactable_type = 'Subscription' AND ctx.transactable_id = s.id \
+               AND (ctx.category_id = ANY($6) OR c.parent_category_id = ANY($6)) \
+           ) \
+         )) \
+         AND ($7::bigint[] IS NULL OR EXISTS ( \
+           SELECT 1 FROM entity_transactions etx \
+           WHERE etx.transactable_type = 'Subscription' AND etx.transactable_id = s.id \
+             AND etx.entity_id = ANY($7) \
+         )) \
          ORDER BY s.description ASC, s.id ASC"
     );
     let rows = sqlx::query_as::<_, SubscriptionRow>(&sql)
@@ -129,6 +166,8 @@ pub async fn list_subscriptions(
         .bind(filter.status.map(SubscriptionStatus::as_str))
         .bind(filter.kind.map(SubscriptionKind::as_str))
         .bind(filter.search.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+        .bind(cat_filter)
+        .bind(ent_filter)
         .fetch_all(pool)
         .await?;
 

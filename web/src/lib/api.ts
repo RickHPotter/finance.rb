@@ -1114,8 +1114,18 @@ export function listSubscriptions(filters: {
   status?: string;
   kind?: string;
   search?: string;
+  category_ids?: number[];
+  entity_ids?: number[];
 } = {}): Promise<SubscriptionListResponse> {
-  return apiFetch<SubscriptionListResponse>(`/api/v1/subscriptions${buildQuery(filters)}`);
+  return apiFetch<SubscriptionListResponse>(
+    `/api/v1/subscriptions${buildQuery({
+      status: filters.status,
+      kind: filters.kind,
+      search: filters.search,
+      category_ids: csvParam(filters.category_ids),
+      entity_ids: csvParam(filters.entity_ids),
+    })}`,
+  );
 }
 
 export function getSubscriptionDetail(id: number): Promise<SubscriptionDetailResponse> {

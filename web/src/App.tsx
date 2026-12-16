@@ -645,6 +645,32 @@ const subscriptionsNewRoute = createRoute({
   ),
 });
 
+const subscriptionsShowRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/subscriptions/$subscriptionId",
+  component: () => {
+    const { subscriptionId } = subscriptionsShowRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <SubscriptionsPage view="show" subscriptionId={Number(subscriptionId)} />
+      </ProtectedRoute>
+    );
+  },
+});
+
+const subscriptionsEditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/subscriptions/$subscriptionId/edit",
+  component: () => {
+    const { subscriptionId } = subscriptionsEditRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <SubscriptionsPage view="edit" subscriptionId={Number(subscriptionId)} />
+      </ProtectedRoute>
+    );
+  },
+});
+
 const fiscalImportsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/fiscal-imports",
@@ -720,6 +746,8 @@ const routeTree = rootRoute.addChildren([
   lineItemsNewRoute,
   subscriptionsRoute,
   subscriptionsNewRoute,
+  subscriptionsShowRoute,
+  subscriptionsEditRoute,
   fiscalImportsRoute,
   fiscalImportsNewRoute,
   donateRoute,

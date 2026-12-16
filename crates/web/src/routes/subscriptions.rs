@@ -4,8 +4,9 @@ use axum::http::StatusCode;
 use finance_db::{
     AttachedTransactionRow, CreateSubscriptionInput, SubscriptionDetail, SubscriptionError,
     SubscriptionFilter, UpdateSubscriptionInput, attach_transactions_to_subscription,
-    bulk_update_subscriptions, create_subscription, delete_subscription, find_subscription,
-    list_subscriptions, transition_subscription, update_subscription,
+    bulk_update_subscriptions, create_subscription, delete_subscription,
+    fetch_allocations_for_tx_ids, find_subscription, list_subscriptions, transition_subscription,
+    update_subscription,
 };
 use finance_domain::{
     Cents, ErrorCode, SubscriptionBulkAction, SubscriptionKind, SubscriptionLifecycleEvent,
@@ -16,6 +17,7 @@ use ts_rs::TS;
 
 use crate::context::ActiveContext;
 use crate::error::ApiError;
+use crate::routes::card_transactions::{TxCategoryChipDto, TxEntityChipDto, parse_csv_ids};
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -23,6 +25,8 @@ pub struct ListSubscriptionsQuery {
     pub status: Option<String>,
     pub kind: Option<String>,
     pub search: Option<String>,
+    pub category_ids: Option<String>,
+    pub entity_ids: Option<String>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -101,12 +105,17 @@ pub struct SubscriptionDto {
     #[ts(type = "number")]
     pub main_category_id: i64,
     pub main_category_name: String,
+    pub main_category_colour: String,
+    pub main_category_text_colour: String,
     pub cash_transactions_count: i32,
     pub card_transactions_count: i32,
+    pub can_be_destroyed: bool,
     #[ts(type = "number[]")]
     pub category_ids: Vec<i64>,
     #[ts(type = "number[]")]
     pub entity_ids: Vec<i64>,
+    pub categories: Vec<TxCategoryChipDto>,
+    pub entities: Vec<TxEntityChipDto>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -140,23 +149,36 @@ pub struct BulkUpdateSubscriptionsResponse {
     pub updated_count: usize,
 }
 
+fn sub_dto_with_chips(
+    d: &SubscriptionDetail,
+    categories: Vec<TxCategoryChipDto>,
+    entities: Vec<TxEntityChipDto>,
+) -> SubscriptionDto {
+    let r = &d.row;
+    SubscriptionDto {
+        id: r.id,
+        description: r.description.clone(),
+        price: Cents::from(r.price),
+        comment: r.comment.clone(),
+        status: r.status.clone(),
+        subscription_kind: r.subscription_kind.clone(),
+        main_category_id: r.main_category_id,
+        main_category_name: r.main_category_name.clone(),
+        main_category_colour: r.main_category_colour.clone(),
+        main_category_text_colour: r.resolved_main_category_text_colour(),
+        cash_transactions_count: r.cash_transactions_count,
+        card_transactions_count: r.card_transactions_count,
+        can_be_destroyed: r.cash_transactions_count == 0 && r.card_transactions_count == 0,
+        category_ids: d.category_ids.clone(),
+        entity_ids: d.entity_ids.clone(),
+        categories,
+        entities,
+    }
+}
+
 impl From<&SubscriptionDetail> for SubscriptionDto {
     fn from(d: &SubscriptionDetail) -> Self {
-        let r = &d.row;
-        Self {
-            id: r.id,
-            description: r.description.clone(),
-            price: Cents::from(r.price),
-            comment: r.comment.clone(),
-            status: r.status.clone(),
-            subscription_kind: r.subscription_kind.clone(),
-            main_category_id: r.main_category_id,
-            main_category_name: r.main_category_name.clone(),
-            cash_transactions_count: r.cash_transactions_count,
-            card_transactions_count: r.card_transactions_count,
-            category_ids: d.category_ids.clone(),
-            entity_ids: d.entity_ids.clone(),
-        }
+        sub_dto_with_chips(d, Vec::new(), Vec::new())
     }
 }
 
@@ -216,13 +238,30 @@ pub async fn index(
             status: query.status.as_deref().and_then(SubscriptionStatus::parse),
             kind: query.kind.as_deref().and_then(SubscriptionKind::parse),
             search: query.search,
+            category_ids: query.category_ids.as_deref().map_or_default(parse_csv_ids),
+            entity_ids: query.entity_ids.as_deref().map_or_default(parse_csv_ids),
         },
     )
     .await?;
 
-    Ok(Json(SubscriptionListResponse {
-        subscriptions: rows.iter().map(SubscriptionDto::from).collect(),
-    }))
+    let sub_ids: Vec<i64> = rows.iter().map(|d| d.row.id).collect();
+    let (cats_map, ents_map) =
+        fetch_allocations_for_tx_ids(&state.db, "Subscription", &sub_ids).await?;
+
+    let subscriptions = rows
+        .iter()
+        .map(|d| {
+            let cats = cats_map
+                .get(&d.row.id)
+                .map_or_default(|v| v.iter().map(TxCategoryChipDto::from).collect());
+            let ents = ents_map
+                .get(&d.row.id)
+                .map_or_default(|v| v.iter().map(TxEntityChipDto::from).collect());
+            sub_dto_with_chips(d, cats, ents)
+        })
+        .collect();
+
+    Ok(Json(SubscriptionListResponse { subscriptions }))
 }
 
 pub async fn show(
@@ -233,9 +272,17 @@ pub async fn show(
     let (sub, attached) = find_subscription(&state.db, active.user_id, active.id(), id)
         .await?
         .ok_or_else(|| ApiError::not_found("subscription"))?;
+    let (cats_map, ents_map) =
+        fetch_allocations_for_tx_ids(&state.db, "Subscription", &[sub.row.id]).await?;
+    let cats = cats_map
+        .get(&sub.row.id)
+        .map_or_default(|v| v.iter().map(TxCategoryChipDto::from).collect());
+    let ents = ents_map
+        .get(&sub.row.id)
+        .map_or_default(|v| v.iter().map(TxEntityChipDto::from).collect());
 
     Ok(Json(SubscriptionDetailResponse {
-        subscription: SubscriptionDto::from(&sub),
+        subscription: sub_dto_with_chips(&sub, cats, ents),
         attached_transactions: attached
             .iter()
             .map(AttachedSubscriptionTxDto::from)
