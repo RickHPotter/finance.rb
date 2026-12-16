@@ -40,10 +40,58 @@ C1
    - **Cash-only bulk actions**: **Toggle paid** / Pay (plus Partial Pay where supported) and upward-opening **Bank Account** selector + **Transfer account**.
 6. Datatable Columns, Pulsing State, Composite Breakdown, Popovers & Vertical Action Menu:
    - Container & colouring: grouped per-`ref_month_year` tables honouring `row_color_mode` (`row_coloured` default vs `badges_only`), with subtle pulsing highlight (`animate-pulse`) on unpaid active cash rows matching Rails (excluding failed zeroed returns).
-   - **Checkbox + Date/Time**: `<input type="checkbox">` + `:shorter` date/time (`%B %Y` for investments); **do not** place the action menu between checkbox and date — move it to the trailing actions cell.
-   - **Description** (centered header): `Shapes` (`Line Items Breakdown` hover/click `document.body` portal popover before title when composite, aggregating `LineItem` categories/entities/filters onto the parent row) + description link (`#edit` `/cash/:id/edit`, `/investments` for investments, `/card-transactions?user_card_id=...` for card advances, with `comment` tooltip) + `Paperclip` attachment link (`/cash/:id#attachments`) after title + right-aligned zero-padded `01/02` installment badge (`px-2 py-1` vertical rhythm).
+   - **Checkbox + Date/Time**: `<input type="checkbox">` + `:shorter` date/time (compact `%b %y` e.g. `Dec 26` for investments); **do not** place the action menu between checkbox and date — move it to the trailing actions cell.
+   - **Description** (centered header): compact fixed-width `user_bank_account` badge (`w-12 sm:w-16`, truncated up to 5 words with full name on hover, `"-"` placeholder when absent) + `Shapes` (`Line Items Breakdown` hover/click `document.body` portal popover before title when composite, aggregating `LineItem` categories/entities/filters onto the parent row) + description link (`#edit` `/cash/:id/edit`, `/investments` for investments, `/card-transactions?user_card_id=...` for card advances, with `comment` tooltip) + `Paperclip` attachment link (`/cash/:id#attachments`) after title + right-aligned zero-padded `01/02` installment badge (`px-2 py-1` vertical rhythm).
    - **Categories**: localized built-in `category_name`, `px-2.5 py-1` chips + height-matched `+N` transparent bordered counter + `document.body` hover portal popover (`z-[90]`).
    - **Entities**: real `/avatars/<avatar_name>` icons + transparent normal-weight trigger pill/button (no white or beige bg) + `document.body` hover portal popover (`z-[90]`, no row stacking bleed/flicker); entity name links to `/cash/new?entity_id=<id>`, and exchange summary displays normal-weight inline-aligned bound icon (`CreditCard` / `RefreshCw`) + `[amount] (count)` without `/exchanges` links.
    - **Price** (`installment.price` with total `cash_transaction.price` hover tooltip).
    - **Balance**: bordered running balance badge (`cash_installment.balance`) on the right side of the row matching Rails.
    - **Actions**: compact **vertical three-dot (`MoreVertical`) dropdown menu** at the end of the row (blank column header) holding **Show**, **Pay** (if unpaid), **Report payment failure** (if failure-reportable), **Change date** (if card payment), **Pay Card In Advance** (if credit card payment inside open window), **Duplicate** (if editable/non-system), and **Destroy** (if destructible).
+
+C2
+`C1` (`Cash - Cash Transactions`) is the period-grid/chrome base layout, paired with `BudgetPerformanceCard` metrics and progress bars. Based on `parity index c.txt`, the `C2` (`Cash - Budgets`, `/budgets`) parity specification is:
+
+0. Top chrome & Bookmarks: Same as `C1` — remove any top `<h1>` `"Budgets"` label, avoid nested outer card clutter inside `PageCard`, and keep the floating **Filtered Total Bookmark** at `#page_bookmark_slot`.
+1. Period Grid & `default_ref_month_years`:
+   - Borderless `MonthYearSelector` open by default inside the top toolbar container, with **[Hide/Show period grid]** + **[New Budget]** (`/budgets/new`) right-aligned (no `Fiscal Import` button; toggling hide renders only those 2 buttons cleanly).
+   - `default_ref_month_years` (from Rails `IndexState::Budgets`): earliest active budget month + next month (`[min_date, min_date + 1 month]`), falling back to `[today, today + 1 month]` when no active budgets exist.
+2. Filters, Shortcuts & Selection Ergonomics:
+   - Toolbar row: `#search_term` (`f` shortcut), localized parent->child `Categories` `MultiSelect` (i18n built-in `category_name`), `Entities` `MultiSelect` with real `/avatars/<avatar_name>` icons, and always-visible **Clear** button (disabled until filters are active).
+   - `p` scrolls to `#tabs`; `n` scrolls to bottom; Shift-click on row/card checkboxes performs contiguous range selection.
+3. Reworked Budget Records (keep `BudgetPerformanceCard` progress bar):
+   - Grouped per-`ref_month_year` containers with `MonthYearHeader` (left period + sum badges cleanly).
+   - Keep `BudgetPerformanceCard` metrics (`Definition`, `Actual`, `Remaining`), utilization %, status badge (`Available` / `Exact` / `Exceeded`), and colour-coded progress bar, reworked cleanly (no need to mirror Rails table clutter) with:
+     - Selection `<input type="checkbox">` for bulk actions.
+     - Localized coloured category chips (`CategoryPopoverCell` + `row_color_mode` support: `row_coloured` default vs `badges_only`) and entity chips with real avatars (`EntityPopoverCell`).
+     - Inclusive / exclusive and first-installment-only badges, clickable description -> `#edit` (`/budgets/:id/edit`), and compact icon action buttons (`Show`, `Duplicate`, `Delete`).
+4. Bulk Selection Action Bar:
+   - Single centered floating bottom `BulkActionBar` (hidden when `0` rows selected, no duplicate `Selected sum` bar): **Select all**, **Clear**, bulk **Exclusivity** (`Make inclusive` / `Make exclusive`), bulk **Installments** (`First installment only` / `All installments`), **Allocations** modal (`Budget` with portaled `Select`s), and bulk **Destroy**.
+
+C3
+`C1` / `C2` is the period-grid/chrome base layout, and records are reworked along the `C2` Budgets card/performance style rather than the raw Rails table. Based on `parity index c.txt`, the `C3` (`Cash - Investments`, `/investments` & `/piggy-banks`) parity specification is:
+
+0. Top chrome & Bookmarks: Same as `C1`/`C2` — remove any top `<h1>` heading clutter inside `PageCard` and keep the floating **Filtered Total Bookmark** at `#page_bookmark_slot`.
+1. Period Grid & `default_ref_month_years`:
+   - Borderless `MonthYearSelector` open by default inside the top toolbar container, with **[Hide/Show period grid]** + **[Piggy Banks / Reconcile]** modal trigger + **[New Investment]** (`/investments/new`) right-aligned (no `Fiscal Import` button).
+   - `default_ref_month_years` (from Rails `InvestmentsController#build_index_context`): `[min(max_date, today)]` (latest investment month capped at the current calendar month, or the current calendar month when none exist).
+2. Filters & Shortcuts:
+   - Toolbar row: `#search_term` (`f` shortcut), **User Bank Accounts** `MultiSelect`, **Investment Types** `MultiSelect`, and always-visible **Clear** button (disabled until filters are active).
+   - `p` scrolls to `#tabs`; `n` scrolls to bottom.
+3. Reworked Investment Records (`C2` Budgets-inspired layout):
+   - Grouped per-`ref_month_year` containers with `MonthYearHeader` (left period label + total invested sum).
+   - Modernized card/record layout inspired by `C2` Budgets (not the raw Rails table): `INVESTMENT` category colour accent, compact date, clickable description -> `#edit`, clickable bank account badge, investment type badge, invested amount, piggy-bank return / IOF status & progress bar when linked, and compact icon action buttons (`Show`, `Duplicate`, `Reconcile`, `Delete`).
+4. Piggy Bank & Reconciliation Modal (not inline on `#index`):
+   - Remove the standalone inline reconciliation card from `#index`.
+   - Trigger a dedicated **Piggy Banks & Reconciliation** modal from the header `[Piggy Banks / Reconcile]` button (or row `Reconcile` icon) to link piggy banks and preview/apply return reconciliation.
+
+C4
+`AX` / `BX` / `C1` are the filter/colour/action-button base conventions. Based on `parity index c.txt`, the `C4` (`Cash - Subscriptions`, `/subscriptions`) parity specification is:
+
+1. Top chrome & Filters:
+   - Clean top header with `New Subscription` action link (`/subscriptions/new`).
+   - Second-row filter toolbar: `#search_term` (`f` shortcut), localized parent->child `Categories` `MultiSelect`, `Entities` `MultiSelect` with real `/avatars/<avatar_name>` icons, stylized **Status** `<Select>` (`All`, `Active`, `Paused`, `Finished`), and always-visible **Clear** button (disabled until filters are active).
+2. Category Colours, DataTable & Bulk Selection:
+   - Structured DataTable with selection checkboxes (Shift-click contiguous range selection) + single floating `BulkActionBar` (hidden when `0` selected: `Select all`, `Clear`, bulk lifecycle transitions `Pause` / `Resume` / `Finish`).
+   - Honour `row_color_mode` (`row_coloured` default vs `badges_only`) and render localized coloured `CategoryPopoverCell` chips + `EntityPopoverCell` (real avatars) alongside `main_category` hierarchy, status badge, kind badge, transaction count, and price.
+3. Icon Action Links (no text buttons):
+   - Replace text buttons (`Details`, `Pause`, `Resume`, `Finish`, `Delete`) with compact `h-7 w-7` icon buttons (`Eye` Show, `Pencil` Edit, `Pause`/`Play`/`CheckCircle2` lifecycle transitions, `Trash2` Delete when `can_be_destroyed`) with tooltips and `aria-label`; description links to `#show` (`/subscriptions/:id`).
