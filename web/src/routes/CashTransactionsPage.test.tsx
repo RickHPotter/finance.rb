@@ -62,7 +62,7 @@ function buildMockFetch() {
             installment_id: 201,
             cash_transaction_id: 10,
             user_bank_account_id: 3,
-            user_bank_account_name: "Checking",
+            user_bank_account_name: "Banco Inter Digital Conta Corrente Principal",
             user_card_id: null,
             cash_transaction_type: null,
             description: "Monthly Rent",
@@ -119,8 +119,8 @@ function buildMockFetch() {
           {
             installment_id: 202,
             cash_transaction_id: 12,
-            user_bank_account_id: 3,
-            user_bank_account_name: "Checking",
+            user_bank_account_id: null,
+            user_bank_account_name: null,
             user_card_id: null,
             cash_transaction_type: "failed_return",
             description: "Failed Pix",
@@ -287,6 +287,18 @@ describe("CashTransactionsPage", () => {
     expect(screen.getByRole("option", { name: /Cash Transaction Date/ })).toHaveTextContent(
       "Default",
     );
+
+    // Fixed-width bank account badge stays present on every row, caps at 5 words, and exposes full name on hover
+    const accountLink = screen.getByRole("link", {
+      name: "Banco Inter Digital Conta Corrente...",
+    });
+    expect(accountLink).toHaveAttribute(
+      "title",
+      "Banco Inter Digital Conta Corrente Principal",
+    );
+    expect(accountLink).toHaveClass("w-28", "sm:w-40", "truncate");
+    const missingAccountBadge = screen.getByText("No account");
+    expect(missingAccountBadge).toHaveClass("w-28", "sm:w-40", "truncate");
 
     // Line Items Breakdown icon + Paperclip attachments link + balance badge + installment badge
     expect(screen.getByRole("button", { name: "Line Items Breakdown" })).toBeInTheDocument();

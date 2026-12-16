@@ -128,6 +128,57 @@ function cashRowDescriptionHref(row: CashInstallmentIndexItemDto): string {
   return `/cash/${row.cash_transaction_id}/edit`;
 }
 
+function truncateAccountWords(name: string, maxWords = 5): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length <= maxWords) {
+    return words.join(" ");
+  }
+  return `${words.slice(0, maxWords).join(" ")}...`;
+}
+
+function CashBankAccountBadge({
+  accountId,
+  accountName,
+  isColoured,
+  isPt,
+}: {
+  accountId: number | null;
+  accountName: string | null;
+  isColoured: boolean;
+  isPt: boolean;
+}) {
+  const sharedWidth =
+    "inline-block w-28 sm:w-40 shrink-0 truncate rounded border px-2 py-0.5 text-center text-xs font-semibold leading-tight";
+
+  if (accountId !== null && accountName) {
+    const trimmed = accountName.trim();
+    const displayLabel = truncateAccountWords(trimmed, 5);
+    return (
+      <SafeLink
+        to={`/cash?user_bank_account_id=${accountId}`}
+        title={trimmed}
+        className={`${sharedWidth} border-emerald-700/40 bg-emerald-700 text-white hover:bg-emerald-800`}
+      >
+        {displayLabel}
+      </SafeLink>
+    );
+  }
+
+  const emptyLabel = isPt ? "Sem conta" : "No account";
+  return (
+    <span
+      title={emptyLabel}
+      className={`${sharedWidth} ${
+        isColoured
+          ? "border-black/25 bg-white/75 text-black/70"
+          : "border-border bg-muted/60 text-muted-foreground"
+      }`}
+    >
+      {emptyLabel}
+    </span>
+  );
+}
+
 export function CashTransactionsPage({
   view = "index",
   transactionId,
@@ -1332,15 +1383,12 @@ export function CashTransactionsPage({
 
                             <td className="px-3 py-2.5">
                               <div className="flex items-center gap-2">
-                                {row.user_bank_account_id !== null &&
-                                  row.user_bank_account_name && (
-                                    <SafeLink
-                                      to={`/cash?user_bank_account_id=${row.user_bank_account_id}`}
-                                      className="shrink-0 rounded border border-emerald-700/40 bg-emerald-700 px-2 py-0.5 text-xs font-semibold text-white hover:bg-emerald-800"
-                                    >
-                                      {row.user_bank_account_name}
-                                    </SafeLink>
-                                  )}
+                                <CashBankAccountBadge
+                                  accountId={row.user_bank_account_id}
+                                  accountName={row.user_bank_account_name}
+                                  isColoured={isColoured}
+                                  isPt={isPt}
+                                />
                                 <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
                                   {row.line_items.length > 0 && (
                                     <CompositeBadgeCell
