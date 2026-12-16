@@ -276,7 +276,7 @@ export function BudgetTableRowPair({
   intlLocale: "en-US" | "pt-BR";
   rowColorMode?: RowColorMode;
   checked?: boolean;
-  onToggleCheck: (checked: boolean, shiftHeld: boolean) => void;
+  onToggleCheck?: (checked: boolean, shiftHeld: boolean) => void;
   onDelete: () => void;
 }) {
   const { locale } = useAuth();
@@ -313,15 +313,24 @@ export function BudgetTableRowPair({
       >
         <td className="px-3 pt-2.5 pb-1 whitespace-nowrap">
           <div className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              aria-label={`Select ${budget.description}`}
-              checked={checked}
-              onChange={(e) =>
-                onToggleCheck(e.target.checked, (e.nativeEvent as MouseEvent).shiftKey ?? false)
-              }
-              className="h-4 w-4 rounded border-border"
-            />
+            {onToggleCheck ? (
+              <input
+                type="checkbox"
+                aria-label={`Select ${budget.description}`}
+                checked={checked}
+                onChange={(e) =>
+                  onToggleCheck(e.target.checked, (e.nativeEvent as MouseEvent).shiftKey ?? false)
+                }
+                className="h-4 w-4 rounded border-border"
+              />
+            ) : (
+              <input
+                type="checkbox"
+                disabled
+                aria-label={`Budget ${budget.description}`}
+                className="h-4 w-4 rounded border-border opacity-35"
+              />
+            )}
             <span className={`text-xs font-medium ${isColoured ? "" : "text-foreground"}`}>
               {compactPeriod}
             </span>

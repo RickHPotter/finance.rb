@@ -345,6 +345,11 @@ describe("CashTransactionsPage", () => {
     expect(rows[1]).toHaveTextContent("Feb 27");
     expect(rows[1]).not.toHaveTextContent("February 2027");
 
+    // Active budget row renders shared BudgetTableRowPair with full-width progressbar row underneath
+    const budgetProgressBar = screen.getByRole("progressbar");
+    expect(budgetProgressBar).toHaveAttribute("aria-valuenow", "40");
+    expect(screen.getByText("40%")).toBeInTheDocument();
+
     // Vertical three-dot action menu opens Show, Pay, Duplicate, Delete (for can_be_destroyed)
     fireEvent.click(screen.getByRole("button", { name: "Actions for Monthly Rent" }));
     expect(screen.getByRole("menuitem", { name: "Show" })).toHaveAttribute("href", "/cash/10");

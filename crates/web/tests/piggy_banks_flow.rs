@@ -419,6 +419,7 @@ async fn piggy_bank_reconciliation_preview_stale_guard_and_apply() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn investments_crud_period_default_and_filters() {
     let config = test_config();
     let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
@@ -463,6 +464,23 @@ async fn investments_crud_period_default_and_filters() {
     assert_eq!(created["month"], 3);
     assert_eq!(created["year"], 2026);
 
+    let (cr_early_st, created_early) = send_json(
+        &app,
+        "POST",
+        "/api/v1/investments",
+        &seeded.token,
+        Some(serde_json::json!({
+            "description": "CDB Liquidez Antigo",
+            "date": "2026-03-05",
+            "price": 50_000,
+            "user_bank_account_id": seeded.bank_account_id,
+            "investment_type_id": inv_type_id
+        })),
+    )
+    .await;
+    assert_eq!(cr_early_st, StatusCode::CREATED);
+    let early_inv_id = created_early["id"].as_i64().unwrap();
+
     let (idx_st, idx_json) = send_json(
         &app,
         "GET",
@@ -476,8 +494,11 @@ async fn investments_crud_period_default_and_filters() {
     .await;
     assert_eq!(idx_st, StatusCode::OK);
     assert_eq!(idx_json["default_month_year"], 202_603);
-    assert_eq!(idx_json["investments"].as_array().unwrap().len(), 1);
-    assert_eq!(idx_json["total_filtered_cents"], 100_000);
+    let items = idx_json["investments"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["id"].as_i64(), Some(early_inv_id));
+    assert_eq!(items[1]["id"].as_i64(), Some(inv_id));
+    assert_eq!(idx_json["total_filtered_cents"], 150_000);
 
     let (up_st, updated) = send_json(
         &app,
@@ -499,6 +520,15 @@ async fn investments_crud_period_default_and_filters() {
     )
     .await;
     assert_eq!(del_st, StatusCode::NO_CONTENT);
+    let (del_early_st, _) = send_json(
+        &app,
+        "DELETE",
+        &format!("/api/v1/investments/{early_inv_id}"),
+        &seeded.token,
+        None,
+    )
+    .await;
+    assert_eq!(del_early_st, StatusCode::NO_CONTENT);
 
     cleanup_user(&pool, seeded.user_id).await;
     let _ = sqlx::query("DELETE FROM investment_types WHERE id = $1")

@@ -12,10 +12,9 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AllocationMutationModal } from "@/components/AllocationMutationModal";
-import { BudgetRuleChips } from "@/components/BudgetPerformanceCard";
+import { BudgetTableRowPair } from "@/components/BudgetPerformanceCard";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import {
-  BudgetRowActionsMenu,
   buildAvailableYears,
   buildCategoryOptions,
   buildCountsByMonthForYear,
@@ -1381,7 +1380,7 @@ export function CashTransactionsPage({
                         <th className="w-12 px-3 py-2 text-right" aria-label="Actions" />
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-border/70">
+                    <tbody>
                       {group.rows.map((row) => {
                         const checked = checkedTxIds.includes(row.cash_transaction_id);
                         const inlineRowStyle = rowColourStyle(row.categories, rowColorMode);
@@ -1410,7 +1409,7 @@ export function CashTransactionsPage({
                             onMouseDown={(e) => {
                               if (e.shiftKey || shiftPressedRef.current) e.preventDefault();
                             }}
-                            className={`${
+                            className={`border-b border-border/70 ${
                               isColoured
                                 ? "transition-all hover:brightness-95"
                                 : "hover:bg-muted/30"
@@ -1566,126 +1565,15 @@ export function CashTransactionsPage({
                           </tr>
                         );
                       })}
-                      {group.budgets.map((b) => {
-                        const budgetInlineStyle = rowColourStyle(b.categories ?? [], rowColorMode);
-                        const isBudgetColoured = Boolean(budgetInlineStyle);
-                        const tightBudget = b.value < 0 && b.remaining_value >= b.value / 5;
-                        const shortMonth = monthFmtShort
-                          .format(new Date(b.year, b.month - 1, 1))
-                          .replace(/\.$/, "");
-                        const capShort =
-                          shortMonth.charAt(0).toUpperCase() + shortMonth.slice(1);
-                        const compactPeriod = `${capShort} ${String(b.year).slice(-2)}`;
-                        const budgetTitle = `${isPt ? "ORÇAMENTO" : "BUDGET"}: ${formatCents(b.value, intlLocale)}`;
-
-                        return (
-                          <tr
-                            key={`budget-${b.id}`}
-                            data-tx-row
-                            data-row-kind="budget"
-                            style={budgetInlineStyle}
-                            className={
-                              isBudgetColoured
-                                ? "transition-all hover:brightness-95"
-                                : "hover:bg-muted/30"
-                            }
-                          >
-                            <td className="px-3 py-2.5 whitespace-nowrap">
-                              <div className="flex items-center gap-2">
-                                <input
-                                  type="checkbox"
-                                  disabled
-                                  aria-label={`Budget ${b.description}`}
-                                  className="h-4 w-4 rounded border-border opacity-35"
-                                />
-                                <span
-                                  className={`text-xs font-medium ${
-                                    isBudgetColoured ? "" : "text-foreground"
-                                  }`}
-                                >
-                                  {compactPeriod}
-                                </span>
-                              </div>
-                            </td>
-
-                            <td className="px-3 py-2.5">
-                              <div className="flex items-center gap-2">
-                                <SafeLink
-                                  to="/budgets"
-                                  title={b.description}
-                                  className={`inline-block w-12 sm:w-16 shrink-0 truncate rounded border px-1.5 py-0.5 text-center text-xs font-semibold leading-tight ${
-                                    isBudgetColoured
-                                      ? "border-black/25 bg-white/80 text-black hover:bg-white"
-                                      : "border-sky-700/40 bg-sky-700 text-white hover:bg-sky-800"
-                                  }`}
-                                >
-                                  {isPt ? "ORÇ." : "BUDGET"}
-                                </SafeLink>
-                                <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
-                                  <SafeLink
-                                    to={`/budgets/${b.id}/edit`}
-                                    title={b.description}
-                                    className="truncate font-medium underline underline-offset-3 hover:opacity-80"
-                                  >
-                                    {budgetTitle}
-                                  </SafeLink>
-                                </div>
-                                <BudgetRuleChips
-                                  inclusive={b.inclusive}
-                                  firstInstallmentOnly={b.first_installment_only}
-                                  isPt={isPt}
-                                  isColoured={isBudgetColoured}
-                                />
-                              </div>
-                            </td>
-
-                            <td className="px-3 py-2.5 text-center">
-                              <CategoryPopoverCell categories={b.categories ?? []} />
-                            </td>
-
-                            <td className="px-3 py-2.5 text-center">
-                              <EntityPopoverCell
-                                entities={b.entities ?? []}
-                                newTxBasePath="/budgets/new"
-                              />
-                            </td>
-
-                            <td
-                              className={`px-3 py-2.5 text-right font-mono font-bold whitespace-nowrap ${
-                                tightBudget ? "animate-pulse" : ""
-                              }`}
-                              title={`${t.budgetDefinitionLabel}: ${formatCents(b.value, intlLocale)}`}
-                            >
-                              {formatCents(b.remaining_value, intlLocale)}
-                            </td>
-
-                            <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                              <span
-                                className={`inline-flex items-center rounded-sm border px-2 py-1 font-mono text-xs font-semibold leading-none ${
-                                  (b.balance ?? 0) < 0
-                                    ? isBudgetColoured
-                                      ? "border-red-900/50 bg-red-100 text-red-900"
-                                      : "border-red-400/60 bg-red-500/10 text-red-700 dark:text-red-300"
-                                    : isBudgetColoured
-                                      ? "border-black/30 bg-white/90 text-black"
-                                      : "border-border bg-background text-foreground"
-                                }`}
-                              >
-                                {formatCents(b.balance ?? 0, intlLocale)}
-                              </span>
-                            </td>
-
-                            <td className="px-3 py-2.5 text-right">
-                              <BudgetRowActionsMenu
-                                budgetId={b.id}
-                                description={b.description}
-                                isPt={isPt}
-                                onDelete={() => setDeleteBudgetTarget(b)}
-                              />
-                            </td>
-                          </tr>
-                        );
-                      })}
+                      {group.budgets.map((b) => (
+                        <BudgetTableRowPair
+                          key={`budget-${b.id}`}
+                          budget={b}
+                          intlLocale={intlLocale}
+                          rowColorMode={rowColorMode}
+                          onDelete={() => setDeleteBudgetTarget(b)}
+                        />
+                      ))}
                     </tbody>
                   </table>
                 </div>

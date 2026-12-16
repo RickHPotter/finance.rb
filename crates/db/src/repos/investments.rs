@@ -208,7 +208,7 @@ pub async fn list_investments_index(
            AND ($3::text IS NULL OR COALESCE(i.description, '') ILIKE $3 OR uba.user_bank_account_name ILIKE $3) \
            AND ($4::bigint[] IS NULL OR i.user_bank_account_id = ANY($4)) \
            AND ($5::bigint[] IS NULL OR i.investment_type_id = ANY($5)) \
-         ORDER BY i.date DESC, i.id DESC",
+         ORDER BY i.date ASC, i.id ASC",
     )
     .bind(user_id)
     .bind(context_id)

@@ -246,6 +246,7 @@ export function PiggyBanksPage({
       groups[idx].rows.push(inv);
       groups[idx].totalCents += inv.price;
     }
+    groups.sort((a, b) => a.monthYear - b.monthYear);
     return groups;
   }, [investments]);
 
