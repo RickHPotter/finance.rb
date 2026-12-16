@@ -1101,6 +1101,7 @@ export function PiggyBanksPage({
                 label="Return Price"
                 valueCents={returnPrice}
                 onChangeCents={setReturnPrice}
+                forceIncome
               />
               <DatetimePickerInput
                 id="pb-iof"
@@ -1129,6 +1130,7 @@ export function PiggyBanksPage({
                 label="Observed Net"
                 valueCents={observedNet}
                 onChangeCents={setObservedNet}
+                forceIncome
               />
               <DatetimePickerInput
                 id="rec-observed-on"

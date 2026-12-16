@@ -288,6 +288,7 @@ export function UserCardsPage({
                   label={t.amountLabel}
                   valueCents={creditLimitCents}
                   onChangeCents={setCreditLimitCents}
+                  forceIncome
                 />
               </>
             )}

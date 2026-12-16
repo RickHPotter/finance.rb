@@ -59,6 +59,24 @@ describe("OROCHIMARU-10 Slice 1 financial inputs & chrome", () => {
 
     fireEvent.keyDown(input, { key: "+" });
     expect(onChange).toHaveBeenLastCalledWith(1234);
+
+    // forceIncome hides the sign toggle and ignores '-' sign switching
+    cleanup();
+    const onPositiveChange = vi.fn();
+    render(
+      wrap(
+        <CurrencyInput
+          id="positive-amount"
+          label="Positive"
+          valueCents={5000}
+          onChangeCents={onPositiveChange}
+          forceIncome
+        />,
+      ),
+    );
+    expect(screen.queryByRole("button", { name: /Expense|Income/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Positive"), { target: { value: "-75.00" } });
+    expect(onPositiveChange).toHaveBeenLastCalledWith(7500);
   });
 
   it("navigates years, picks months, and shows period summary header", () => {
@@ -97,6 +115,25 @@ describe("OROCHIMARU-10 Slice 1 financial inputs & chrome", () => {
 
     fireEvent.keyDown(window, { key: "s" });
     expect(onAll).toHaveBeenCalledTimes(2);
+
+    // When Select All is active (selectedMonthYears=[]), all 12 month buttons show aria-pressed="true"
+    cleanup();
+    render(
+      wrap(
+        <MonthYearSelector
+          year={2027}
+          month={null}
+          selectedMonthYears={[]}
+          years={[2027]}
+          countsByMonth={{ 4: 5 }}
+          onChangeYear={vi.fn()}
+          onSelectMonth={vi.fn()}
+          onSelectAll={vi.fn()}
+        />,
+      ),
+    );
+    expect(screen.getByTitle("January: 0")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTitle("December: 0")).toHaveAttribute("aria-pressed", "true");
 
     const onOnly = vi.fn();
     render(

@@ -15,6 +15,7 @@ export function CurrencyInput({
   valueCents,
   onChangeCents,
   forceExpense = false,
+  forceIncome = false,
   autoFocus = false,
   focusTrigger = 0,
 }: {
@@ -23,14 +24,18 @@ export function CurrencyInput({
   valueCents: number;
   onChangeCents: (next: number) => void;
   forceExpense?: boolean;
+  forceIncome?: boolean;
   autoFocus?: boolean;
   focusTrigger?: number;
 }) {
   const { locale } = useAuth();
   const t = getTranslations(locale);
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
+  const signLocked = forceExpense || forceIncome;
 
-  const [isExpense, setIsExpense] = useState(forceExpense || valueCents <= 0);
+  const [isExpense, setIsExpense] = useState(
+    forceExpense ? true : forceIncome ? false : valueCents <= 0,
+  );
   const [text, setText] = useState(() => formatAbsoluteCentsInput(valueCents));
 
   useEffect(() => {
@@ -48,11 +53,12 @@ export function CurrencyInput({
         : isExpense
           ? -Math.abs(parsedCurrent)
           : Math.abs(parsedCurrent);
-    if (signedCurrent !== valueCents) {
-      setIsExpense(forceExpense || valueCents <= 0);
+    const expectedExpense = forceExpense ? true : forceIncome ? false : valueCents <= 0;
+    if (signedCurrent !== valueCents || isExpense !== expectedExpense) {
+      setIsExpense(expectedExpense);
       setText(formatAbsoluteCentsInput(valueCents));
     }
-  }, [valueCents, forceExpense]);
+  }, [valueCents, forceExpense, forceIncome]);
 
   const applySignedValue = (rawText: string, expenseMode: boolean) => {
     const parsed = parseCurrencyToCents(rawText);
@@ -73,7 +79,7 @@ export function CurrencyInput({
         </span>
       </div>
       <div className="flex items-center gap-1.5">
-        {!forceExpense && (
+        {!signLocked && (
           <button
             type="button"
             onClick={() => {
@@ -101,16 +107,20 @@ export function CurrencyInput({
             onFocus={(e) => e.currentTarget.select()}
             onKeyDown={(e) => {
               if (e.ctrlKey || e.metaKey || e.altKey) return;
-              if (e.key === "-" && !forceExpense) {
+              if (e.key === "-") {
                 e.preventDefault();
-                setIsExpense(true);
-                applySignedValue(text, true);
+                if (!signLocked) {
+                  setIsExpense(true);
+                  applySignedValue(text, true);
+                }
                 return;
               }
-              if (e.key === "+" && !forceExpense) {
+              if (e.key === "+") {
                 e.preventDefault();
-                setIsExpense(false);
-                applySignedValue(text, false);
+                if (!signLocked) {
+                  setIsExpense(false);
+                  applySignedValue(text, false);
+                }
                 return;
               }
               const allowedControl = [
@@ -134,7 +144,7 @@ export function CurrencyInput({
             onChange={(e) => {
               const raw = e.target.value;
               let nextMode = isExpense;
-              if (!forceExpense) {
+              if (!signLocked) {
                 if (raw.includes("-")) nextMode = true;
                 else if (raw.includes("+")) nextMode = false;
               }

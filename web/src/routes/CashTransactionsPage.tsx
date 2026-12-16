@@ -1733,6 +1733,8 @@ export function CashTransactionsPage({
             label={t.amountLabel}
             valueCents={payAmountCents}
             onChangeCents={setPayAmountCents}
+            forceExpense={selectedSumCents < 0}
+            forceIncome={selectedSumCents > 0}
           />
 
           {selectedRows.length > 1 && payAmountCents !== selectedSumCents && (

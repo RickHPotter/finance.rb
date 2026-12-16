@@ -1,13 +1,25 @@
 import { Calendar, Clock } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
 import { todayIsoDate } from "@/lib/money";
 
+const VALID_24H_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
 function currentLocalTimeHHMM(): string {
   const now = new Date();
   return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+}
+
+function normalizeTimeDraft(raw: string): string {
+  const cleaned = raw.replace(/[^0-9:]/g, "");
+  if (!cleaned.includes(":") && cleaned.length >= 3 && cleaned.length <= 4) {
+    const padded = cleaned.slice(0, 4);
+    return `${padded.slice(0, 2)}:${padded.slice(2)}`;
+  }
+  return cleaned.slice(0, 5);
 }
 
 export function DatetimePickerInput({
@@ -31,6 +43,11 @@ export function DatetimePickerInput({
 
   const datePart = value.split("T")[0] ?? "";
   const timePart = value.split("T")[1]?.slice(0, 5) || currentLocalTimeHHMM();
+  const [timeDraft, setTimeDraft] = useState(timePart);
+
+  useEffect(() => {
+    setTimeDraft(timePart);
+  }, [timePart]);
 
   return (
     <div className="space-y-1">
@@ -62,16 +79,28 @@ export function DatetimePickerInput({
           />
         </div>
         {showTime && (
-          <div className="relative flex w-32 shrink-0 items-center">
+          <div className="relative flex w-28 shrink-0 items-center">
             <Clock className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground" />
             <Input
               id={`${id}-time`}
-              type="time"
+              type="text"
+              inputMode="numeric"
+              maxLength={5}
+              placeholder="HH:MM"
               aria-label={isPt ? "Hora" : "Time"}
-              value={timePart}
+              value={timeDraft}
+              onFocus={(e) => e.currentTarget.select()}
               onChange={(e) => {
-                const nextTime = e.target.value || "00:00";
-                onChange(`${datePart || todayIsoDate()}T${nextTime}`);
+                const next = normalizeTimeDraft(e.target.value);
+                setTimeDraft(next);
+                if (VALID_24H_TIME_RE.test(next)) {
+                  onChange(`${datePart || todayIsoDate()}T${next}`);
+                }
+              }}
+              onBlur={() => {
+                if (!VALID_24H_TIME_RE.test(timeDraft)) {
+                  setTimeDraft(timePart);
+                }
               }}
               required={required}
               className="pl-8 font-mono"

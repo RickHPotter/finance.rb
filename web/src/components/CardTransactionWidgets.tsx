@@ -1299,6 +1299,7 @@ export function PayInAdvanceModal({
           label={isPt ? "Valor do adiantamento" : "Advance amount"}
           valueCents={priceCents}
           onChangeCents={(v) => setPriceCents(Math.abs(v))}
+          forceIncome
         />
 
         <div className="flex justify-end gap-2 pt-2">

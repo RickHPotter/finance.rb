@@ -143,7 +143,9 @@ export function MonthYearSelector({
         {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => {
           const count = countsByMonth[m] ?? 0;
           const my = year * 100 + m;
-          const active = selectedMonthYears ? selectedMonthYears.includes(my) : month === m;
+          const active =
+            isAllActive ||
+            (selectedMonthYears ? selectedMonthYears.includes(my) : month === m);
           const refDate = new Date(year, m - 1, 1);
           const shortName = monthFmtShort.format(refDate);
           const longName = monthFmtLong.format(refDate);

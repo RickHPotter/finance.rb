@@ -435,12 +435,16 @@ describe("CashTransactionsPage", () => {
     expect(screen.getByRole("button", { name: "Allocations" })).toBeInTheDocument();
     expect(document.querySelectorAll("#totalPriceSum")).toHaveLength(1);
 
-    // Pay button opens Pay selected modal (separate date + time + amount) and posts to /api/v1/cash_installments/pay_multiple
+    // Pay button opens Pay selected modal (separate date + 24h HH:MM time + amount) and posts to /api/v1/cash_installments/pay_multiple
     fireEvent.click(screen.getByRole("button", { name: "Pay" }));
     const payDialog = screen.getByRole("dialog", { name: "Pay selected" });
     expect(payDialog).toBeInTheDocument();
     expect(document.getElementById("bulk-pay-date")).toHaveAttribute("type", "date");
-    expect(document.getElementById("bulk-pay-date-time")).toHaveAttribute("type", "time");
+    const payTimeInput = document.getElementById("bulk-pay-date-time") as HTMLInputElement;
+    expect(payTimeInput).toHaveAttribute("type", "text");
+    expect(payTimeInput).toHaveAttribute("inputmode", "numeric");
+    fireEvent.change(payTimeInput, { target: { value: "23:59" } });
+    expect(payTimeInput.value).toBe("23:59");
     fireEvent.change(document.getElementById("bulk-pay-amount") as HTMLInputElement, {
       target: { value: "500.00" },
     });
@@ -452,14 +456,19 @@ describe("CashTransactionsPage", () => {
       );
       expect(payCall).toBeTruthy();
       expect(String(payCall?.[1]?.body)).toContain('"price_cents":-50000');
+      expect(String(payCall?.[1]?.body)).toContain('T23:59"');
     });
 
-    // Re-select row -> Transfer modal opens with separate date + time inputs
+    // Re-select row -> Transfer modal opens with separate date + 24h HH:MM time inputs
     fireEvent.click(screen.getByLabelText("Select Monthly Rent 1/2"));
     fireEvent.click(screen.getByRole("button", { name: "Transfer" }));
     expect(screen.getByRole("dialog", { name: "Transfer installments" })).toBeInTheDocument();
     expect(document.getElementById("bulk-transfer-date")).toHaveAttribute("type", "date");
-    expect(document.getElementById("bulk-transfer-date-time")).toHaveAttribute("type", "time");
+    const transferTimeInput = document.getElementById(
+      "bulk-transfer-date-time",
+    ) as HTMLInputElement;
+    expect(transferTimeInput).toHaveAttribute("type", "text");
+    expect(transferTimeInput).toHaveAttribute("inputmode", "numeric");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     // Allocations modal includes Transfer bank account & Add to subscription
