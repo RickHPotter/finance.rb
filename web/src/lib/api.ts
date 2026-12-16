@@ -188,11 +188,27 @@ export function clearAuthStorage(): void {
   setStoredContextId(null);
 }
 
+const authExpiredListeners = new Set<() => void>();
+let refreshInFlight: Promise<string | null> | null = null;
+
+export function subscribeAuthExpired(listener: () => void): () => void {
+  authExpiredListeners.add(listener);
+  return () => {
+    authExpiredListeners.delete(listener);
+  };
+}
+
+function notifyAuthExpired(): void {
+  for (const listener of authExpiredListeners) {
+    listener();
+  }
+}
+
 export function apiBaseUrl(): string {
   return import.meta.env.VITE_API_BASE_URL ?? "";
 }
 
-export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+function buildRequestHeaders(init: RequestInit, tokenOverride?: string | null): Headers {
   const headers = new Headers(init.headers);
   if (!headers.has("Accept")) {
     headers.set("Accept", "application/json");
@@ -200,22 +216,90 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const token = getAccessToken();
-  if (token && !headers.has("Authorization")) {
+  const token = tokenOverride !== undefined ? tokenOverride : getAccessToken();
+  if (token && (tokenOverride !== undefined || !headers.has("Authorization"))) {
     headers.set("Authorization", `Bearer ${token}`);
   }
   const contextId = getStoredContextId();
   if (contextId !== null && !headers.has("X-Context-Id")) {
     headers.set("X-Context-Id", String(contextId));
   }
+  return headers;
+}
 
-  const response = await fetch(`${apiBaseUrl()}${path}`, {
+async function refreshAccessTokenSingleFlight(): Promise<string | null> {
+  if (refreshInFlight) {
+    return refreshInFlight;
+  }
+
+  const refreshToken = getRefreshToken();
+  if (!refreshToken) {
+    return null;
+  }
+
+  refreshInFlight = (async () => {
+    try {
+      const response = await fetch(`${apiBaseUrl()}/api/v1/auth/refresh`, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          refresh_token: refreshToken,
+          context_id: getStoredContextId(),
+        } satisfies RefreshRequest),
+      });
+
+      if (!response.ok) {
+        clearAuthStorage();
+        notifyAuthExpired();
+        return null;
+      }
+
+      const data = (await response.json()) as AuthTokensResponse;
+      setAccessToken(data.access_token);
+      setRefreshToken(data.refresh_token);
+      setStoredContextId(data.active_context?.id ?? getStoredContextId());
+      return data.access_token;
+    } catch {
+      // Do not clear auth storage on transient network errors.
+      return null;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+
+  return refreshInFlight;
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const initialHeaders = new Headers(init.headers);
+  const hasCustomAuth = initialHeaders.has("Authorization");
+  const isAuthEndpoint =
+    path === "/api/v1/auth/login" || path === "/api/v1/auth/refresh";
+
+  let response = await fetch(`${apiBaseUrl()}${path}`, {
     ...init,
-    headers,
+    headers: buildRequestHeaders(init),
   });
 
+  if (response.status === 401 && !isAuthEndpoint && !hasCustomAuth && getRefreshToken()) {
+    const refreshedToken = await refreshAccessTokenSingleFlight();
+    if (refreshedToken) {
+      response = await fetch(`${apiBaseUrl()}${path}`, {
+        ...init,
+        headers: buildRequestHeaders(init, refreshedToken),
+      });
+    }
+  }
+
   if (!response.ok) {
-    const body = (await response.json()) as ApiErrorBody;
+    const body = (await response.json().catch(() => ({
+      code: "http_error",
+      error_key: "generic",
+      message: response.statusText || "Request failed",
+    }))) as ApiErrorBody;
     throw new ApiClientError(response.status, body);
   }
 

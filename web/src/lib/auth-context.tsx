@@ -1,13 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import {
+  ApiClientError,
   clearAuthStorage,
   fetchMe,
   getAccessToken,
+  getRefreshToken,
   loginApi,
   setAccessToken,
   setRefreshToken,
   setStoredContextId,
+  subscribeAuthExpired,
   switchContextApi,
   updateLocaleApi,
   updateProfileApi,
@@ -54,7 +57,9 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
-  const [hasToken, setHasToken] = useState(() => Boolean(getAccessToken()));
+  const [hasToken, setHasToken] = useState(
+    () => Boolean(getAccessToken() || getRefreshToken()),
+  );
   const [guestLocale, setGuestLocale] = useState<Locale>(() => readStoredLocale());
   const [themeMode, setThemeState] = useState<ThemeMode>(
     () => readStoredThemeMode() ?? "system",
@@ -64,7 +69,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryKey: ["auth", "me"],
     queryFn: fetchMe,
     enabled: hasToken,
+    retry: (failureCount, err) =>
+      !(err instanceof ApiClientError && err.status === 401) && failureCount < 1,
   });
+
+  useEffect(() => {
+    return subscribeAuthExpired(() => {
+      setHasToken(false);
+      queryClient.clear();
+    });
+  }, [queryClient]);
 
   const me = hasToken ? (meQuery.data ?? null) : null;
   const serverTheme = me?.preference?.theme;
