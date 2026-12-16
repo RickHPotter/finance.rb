@@ -10,6 +10,8 @@ import {
   FiscalImportPeriodMenu,
   FloatingTotalBookmark,
   PayInAdvanceModal,
+  resolveRowColorMode,
+  rowColourStyle,
   type CardAdvancedFilterState,
 } from "@/components/CardTransactionWidgets";
 import { CurrencyInput } from "@/components/CurrencyInput";
@@ -20,7 +22,6 @@ import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelect
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MultiSelect, Select, type SelectOption } from "@/components/ui/select";
@@ -66,8 +67,8 @@ const DEFAULT_ADV_FILTERS: CardAdvancedFilterState = {
   exchangeBoundType: "all",
 };
 
-function readCardUrlParams() {
-  if (typeof window === "undefined") {
+function readCardUrlParams(urlSearch?: string) {
+  if (typeof window === "undefined" && urlSearch === undefined) {
     return {
       cardId: "",
       categoryIds: [] as string[],
@@ -75,7 +76,7 @@ function readCardUrlParams() {
       duplicateFrom: undefined as number | undefined,
     };
   }
-  const qs = new URLSearchParams(window.location.search);
+  const qs = new URLSearchParams(urlSearch ?? window.location.search);
   const catRaw = qs.get("category_id");
   const entRaw = qs.get("entity_id");
   const dupRaw = qs.get("duplicate_from");
@@ -126,19 +127,22 @@ function buildCategoryOptions(categories: CategoryDto[]): SelectOption[] {
 export function CardTransactionsPage({
   view = "index",
   transactionId,
+  urlSearch,
 }: {
   view?: "index" | "new" | "show" | "edit";
   transactionId?: number;
+  urlSearch?: string;
 } = {}) {
   const queryClient = useQueryClient();
   const navigate = useSafeNavigate();
-  const { locale } = useAuth();
+  const { locale, me } = useAuth();
   const { notifyError, notifySuccess } = useNotifications();
   const t = getTranslations(locale);
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
   const isPt = locale === "pt-BR";
+  const rowColorMode = resolveRowColorMode(me?.preference?.row_color_mode);
 
-  const initialParams = readCardUrlParams();
+  const initialParams = readCardUrlParams(urlSearch);
   const [filterCardId, setFilterCardId] = useState(initialParams.cardId);
   const [filterCategoryIds, setFilterCategoryIds] = useState<string[]>(initialParams.categoryIds);
   const [filterEntityIds, setFilterEntityIds] = useState<string[]>(initialParams.entityIds);
@@ -150,6 +154,7 @@ export function CardTransactionsPage({
   const [sortField, setSortField] = useState<CardSortField>("installment_date");
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
   const [filterYear, setFilterYear] = useState(() => new Date().getFullYear());
+  const [periodMode, setPeriodMode] = useState<"default" | "custom" | "all">("default");
   const [selectedMonthYears, setSelectedMonthYears] = useState<number[]>([]);
   const [showMonthGrid, setShowMonthGrid] = useState(true);
 
@@ -191,10 +196,17 @@ export function CardTransactionsPage({
   const [confirmPaidHistory, setConfirmPaidHistory] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
-  const searchUrlKey = typeof window !== "undefined" ? window.location.search : "";
+  const searchUrlKey = urlSearch ?? (typeof window !== "undefined" ? window.location.search : "");
   useEffect(() => {
-    const next = readCardUrlParams();
-    setFilterCardId(next.cardId);
+    const next = readCardUrlParams(searchUrlKey);
+    setFilterCardId((prev) => {
+      if (prev !== next.cardId) {
+        setPeriodMode("default");
+        setSelectedMonthYears([]);
+        setCheckedTxIds([]);
+      }
+      return next.cardId;
+    });
     if (view === "index") {
       setFilterCategoryIds(next.categoryIds);
       setFilterEntityIds(next.entityIds);
@@ -247,6 +259,7 @@ export function CardTransactionsPage({
       advFilters,
       sortField,
       sortDirection,
+      periodMode,
       selectedMonthYears,
     ],
     enabled: view === "index",
@@ -257,7 +270,8 @@ export function CardTransactionsPage({
       const toInst = parseCurrencyToCents(advFilters.toPrice);
       return listCardInstallmentIndex({
         user_card_id: filterCardId ? Number(filterCardId) : undefined,
-        month_years: selectedMonthYears,
+        month_years: periodMode === "custom" ? selectedMonthYears : undefined,
+        all_month_years: periodMode === "all" ? true : undefined,
         paid: advFilters.paidFilter === "all" ? undefined : advFilters.paidFilter === "paid",
         search: search.trim() || undefined,
         category_ids: filterCategoryIds.map(Number).filter((n) => Number.isFinite(n)),
@@ -314,6 +328,20 @@ export function CardTransactionsPage({
     ? indexData.pay_in_advance_windows
     : [];
   const totalFilteredCents = indexData?.total_filtered_cents ?? 0;
+
+  const effectiveActiveMonthYears = useMemo(() => {
+    if (periodMode === "custom") return selectedMonthYears;
+    if (periodMode === "all") return [];
+    return indexData?.active_month_years ?? [];
+  }, [periodMode, selectedMonthYears, indexData?.active_month_years]);
+
+  useEffect(() => {
+    if (periodMode !== "default") return;
+    const anchor = indexData?.active_month_years?.[0] ?? indexData?.default_month_year;
+    if (anchor && anchor > 190000) {
+      setFilterYear(Math.floor(anchor / 100));
+    }
+  }, [periodMode, indexData?.active_month_years, indexData?.default_month_year]);
 
   const countsByMonthForYear = useMemo(() => {
     const counts: Record<number, number> = {};
@@ -820,7 +848,7 @@ export function CardTransactionsPage({
     Boolean(search.trim()) ||
     filterCategoryIds.length > 0 ||
     filterEntityIds.length > 0 ||
-    selectedMonthYears.length > 0 ||
+    periodMode !== "default" ||
     advFilters.paidFilter !== "all" ||
     Boolean(advFilters.fromCtPrice) ||
     Boolean(advFilters.toCtPrice) ||
@@ -834,6 +862,7 @@ export function CardTransactionsPage({
     setSearch("");
     setFilterCategoryIds([]);
     setFilterEntityIds([]);
+    setPeriodMode("default");
     setSelectedMonthYears([]);
     setAdvFilters(DEFAULT_ADV_FILTERS);
     setAdvDraft(DEFAULT_ADV_FILTERS);
@@ -878,375 +907,408 @@ export function CardTransactionsPage({
   const activeErrorText = errorText ?? queryErrorText;
 
   return (
-    <div className="w-full">
-      {/* 1. Floating top-right bookmark displaying sum of everything filtered */}
+    <div className="w-full space-y-6">
+      {/* 1. Floating bookmark rendered into outer PageCard slot */}
       <FloatingTotalBookmark
         totalCents={totalFilteredCents}
         intlLocale={intlLocale}
         label={isPt ? "Total filtrado" : "Filtered total"}
       />
 
-      {/* 0. No "Card Transactions" page title heading */}
-      <Card>
-        <CardContent className="space-y-4 pt-5">
-          {activeErrorText && (
-            <div
-              role="alert"
-              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-            >
-              {activeErrorText}
-            </div>
-          )}
+      {activeErrorText && (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+        >
+          {activeErrorText}
+        </div>
+      )}
 
-          {/* 2 & 3. Toggle Period Grid anchored left alongside permanent Fiscal Import + New Transaction buttons on right */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setShowMonthGrid((v) => !v)}
-            >
-              <CalendarDays className="h-3.5 w-3.5" />
-              {showMonthGrid
-                ? isPt
-                  ? "Ocultar grade de períodos"
-                  : "Hide period grid"
-                : isPt
-                  ? "Exibir grade de períodos"
-                  : "Show period grid"}
-            </Button>
+      {/* 0. No outer Page title or enclosing outer Card; standalone top filter/period container */}
+      <div className="space-y-4 rounded-lg border border-border bg-card p-4 shadow-xs">
+        {/* 2 & 3. Toggle Period Grid anchored left alongside permanent Fiscal Import + New Transaction buttons on right */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setShowMonthGrid((v) => !v)}
+          >
+            <CalendarDays className="h-3.5 w-3.5" />
+            {showMonthGrid
+              ? isPt
+                ? "Ocultar grade de períodos"
+                : "Hide period grid"
+              : isPt
+                ? "Exibir grade de períodos"
+                : "Show period grid"}
+          </Button>
 
-            <div className="flex flex-wrap items-center gap-2">{periodGridRightButtons}</div>
-          </div>
+          <div className="flex flex-wrap items-center gap-2">{periodGridRightButtons}</div>
+        </div>
 
-          {showMonthGrid && (
-            <MonthYearSelector
-              year={filterYear}
-              month={null}
-              selectedMonthYears={selectedMonthYears}
-              years={availableYears}
-              countsByMonth={countsByMonthForYear}
-              onChangeYear={(y) => {
-                setFilterYear(y);
-              }}
-              onSelectMonth={() => {}}
-              onToggleMonthYear={(my) =>
-                setSelectedMonthYears((prev) =>
-                  prev.includes(my) ? prev.filter((item) => item !== my) : [...prev, my],
-                )
+        {showMonthGrid && (
+          <MonthYearSelector
+            year={filterYear}
+            month={null}
+            selectedMonthYears={effectiveActiveMonthYears}
+            years={availableYears}
+            countsByMonth={countsByMonthForYear}
+            onChangeYear={(y) => {
+              setFilterYear(y);
+            }}
+            onSelectMonth={() => {}}
+            onToggleMonthYear={(my) => {
+              const base = effectiveActiveMonthYears;
+              const next = base.includes(my) ? base.filter((item) => item !== my) : [...base, my];
+              if (next.length === 0) {
+                setPeriodMode("all");
+                setSelectedMonthYears([]);
+              } else {
+                setPeriodMode("custom");
+                setSelectedMonthYears(next);
               }
-              onSelectOnlyMonthYear={(my) => setSelectedMonthYears([my])}
-              onToggleMonthYearRange={(fromMy, toMy) => {
-                const startM = Math.max(1, fromMy % 100);
-                const endM = Math.min(12, toMy % 100);
-                const yr = Math.floor(fromMy / 100);
-                const range = Array.from(
-                  { length: endM - startM + 1 },
-                  (_, idx) => yr * 100 + startM + idx,
-                );
-                setSelectedMonthYears((prev) => {
-                  const next = new Set(prev);
-                  for (const item of range) {
-                    if (next.has(item)) next.delete(item);
-                    else next.add(item);
-                  }
-                  return Array.from(next);
-                });
-              }}
-              onSelectAll={() => setSelectedMonthYears([])}
-            />
-          )}
-
-          {/* 4. Filter bar: search_term (desc/comment), categories MultiSelect, entities MultiSelect, permanent Clear + Advanced Filter */}
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 p-3">
-            <Input
-              id="search_term"
-              aria-label={t.searchPlaceholder}
-              className="min-w-48 flex-1 bg-background sm:max-w-xs"
-              placeholder={
-                isPt
-                  ? "Buscar por descrição ou comentário..."
-                  : "Search description or comment..."
+            }}
+            onSelectOnlyMonthYear={(my) => {
+              setPeriodMode("custom");
+              setSelectedMonthYears([my]);
+            }}
+            onToggleMonthYearRange={(fromMy, toMy) => {
+              const startM = Math.max(1, fromMy % 100);
+              const endM = Math.min(12, toMy % 100);
+              const yr = Math.floor(fromMy / 100);
+              const range = Array.from(
+                { length: endM - startM + 1 },
+                (_, idx) => yr * 100 + startM + idx,
+              );
+              const next = new Set(effectiveActiveMonthYears);
+              for (const item of range) {
+                if (next.has(item)) next.delete(item);
+                else next.add(item);
               }
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+              const arr = Array.from(next);
+              if (arr.length === 0) {
+                setPeriodMode("all");
+                setSelectedMonthYears([]);
+              } else {
+                setPeriodMode("custom");
+                setSelectedMonthYears(arr);
+              }
+            }}
+            onSelectAll={() => {
+              setPeriodMode("all");
+              setSelectedMonthYears([]);
+            }}
+          />
+        )}
 
-            <MultiSelect
-              ariaLabel={t.subCategories}
-              className="w-full sm:w-52"
-              placeholder={isPt ? "Categorias" : "Categories"}
-              values={filterCategoryIds}
-              onValuesChange={setFilterCategoryIds}
-              options={categoryOptions}
-              selectAllLabel={t.allMonths}
-            />
-
-            <MultiSelect
-              ariaLabel={t.subEntities}
-              className="w-full sm:w-52"
-              placeholder={isPt ? "Entidades" : "Entities"}
-              values={filterEntityIds}
-              onValuesChange={setFilterEntityIds}
-              options={entityOptions}
-              selectAllLabel={t.allMonths}
-            />
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-9"
-              disabled={!hasActiveFilters}
-              onClick={clearAllFilters}
-            >
-              <X className="h-3.5 w-3.5" />
-              {isPt ? "Limpar" : "Clear"}
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-9 w-9 p-0"
-              aria-label={isPt ? "Filtros avançados" : "Advanced filters"}
-              title={isPt ? "Filtros avançados" : "Advanced filters"}
-              onClick={() => {
-                setAdvDraft(advFilters);
-                setAdvModalOpen(true);
-              }}
-            >
-              <Filter className="h-4 w-4" />
-            </Button>
-          </div>
-
-          {/* 5. Order strip with stylized Selects */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold uppercase tracking-wide text-muted-foreground">
-                {isPt ? "Ordenar por" : "Order"}
-              </span>
-              <Select
-                ariaLabel={isPt ? "Ordenar por" : "Order by"}
-                className="w-52"
-                searchable={false}
-                value={sortField}
-                onValueChange={(v) => setSortField(v as CardSortField)}
-                options={[
-                  {
-                    value: "installment_date",
-                    label: isPt ? "Data da Parcela" : "Card Installment Date",
-                  },
-                  {
-                    value: "transaction_date",
-                    label: isPt ? "Data da Compra" : "Card Transaction Date",
-                  },
-                  { value: "description", label: t.descriptionLabel },
-                  { value: "price", label: t.amountLabel },
-                ]}
-              />
-              <Select
-                ariaLabel={isPt ? "Direção" : "Direction"}
-                className="w-36"
-                searchable={false}
-                value={sortDirection}
-                onValueChange={(v) => setSortDirection(v as SortDirection)}
-                options={[
-                  { value: "asc", label: isPt ? "Crescente" : "Ascending" },
-                  { value: "desc", label: isPt ? "Decrescente" : "Descending" },
-                ]}
-              />
-            </div>
-
-            {selectedMonthYears.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1">
-                {selectedMonthYears.map((my) => (
-                  <Badge key={my} variant="secondary">
-                    {String(my % 100).padStart(2, "0")}/{Math.floor(my / 100)}
-                  </Badge>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <BulkActionBar
-            selectedIds={checkedTxIds}
-            selectedSumCents={selectedSumCents}
-            totalRowCount={installmentRows.length}
-            pending={bulkPayMutation.isPending || bulkSubscribeMutation.isPending}
-            subscriptions={subscriptions}
-            onSelectAll={() =>
-              setCheckedTxIds(
-                Array.from(new Set(installmentRows.map((r) => r.card_transaction_id))),
-              )
+        {/* 4. Filter bar: search_term (desc/comment), categories MultiSelect, entities MultiSelect, permanent Clear + Advanced Filter */}
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 p-3">
+          <Input
+            id="search_term"
+            aria-label={t.searchPlaceholder}
+            className="min-w-48 flex-1 bg-background sm:max-w-xs"
+            placeholder={
+              isPt
+                ? "Buscar por descrição ou comentário..."
+                : "Search description or comment..."
             }
-            onClearSelection={() => setCheckedTxIds([])}
-            onBulkPay={() => bulkPayMutation.mutate()}
-            onBulkAttachSubscription={(id) => bulkSubscribeMutation.mutate(id)}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
           />
 
-          {/* 6. Grouped per-ref_month_year DataTables */}
-          {groupedByPeriod.length === 0 ? (
-            <div className="rounded-lg border border-border p-8 text-center text-sm text-muted-foreground">
-              {t.noTransactions}
-            </div>
-          ) : (
-            <div className="space-y-6">
-              {groupedByPeriod.map((group) => {
-                const rawLabel = monthFmtHeader.format(new Date(group.year, group.month - 1, 1));
-                const periodLabel = rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
-                const advanceWin = isBx
-                  ? payWindows.find(
-                      (w) => w.year === group.year && w.month === group.month && w.available,
-                    )
-                  : undefined;
+          <MultiSelect
+            ariaLabel={t.subCategories}
+            className="w-full sm:w-52"
+            placeholder={isPt ? "Categorias" : "Categories"}
+            values={filterCategoryIds}
+            onValuesChange={setFilterCategoryIds}
+            options={categoryOptions}
+            selectAllLabel={t.allMonths}
+          />
 
-                return (
-                  <fieldset
-                    key={group.monthYear}
-                    className="rounded-lg border border-border bg-card/40 p-3"
-                  >
-                    {/* 6i. Far-left period & total badges; far-right Pay Card In Advance (BX only) */}
-                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                      <MonthYearHeader periodLabel={periodLabel} totalCents={group.totalCents} />
-                      {isBx && advanceWin && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setAdvanceWindow(advanceWin)}
-                        >
-                          {isPt ? "Adiantar Fatura" : "Pay Card In Advance"}
-                        </Button>
-                      )}
-                    </div>
+          <MultiSelect
+            ariaLabel={t.subEntities}
+            className="w-full sm:w-52"
+            placeholder={isPt ? "Entidades" : "Entities"}
+            values={filterEntityIds}
+            onValuesChange={setFilterEntityIds}
+            options={entityOptions}
+            selectAllLabel={t.allMonths}
+          />
 
-                    <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-xs">
-                      <table className="w-full border-collapse text-sm">
-                        <thead>
-                          <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                            <th className="w-24 px-3 py-2 text-left">{t.dateLabel}</th>
-                            <th className="px-3 py-2 text-center">{t.descriptionLabel}</th>
-                            <th className="px-3 py-2 text-center">{t.subCategories}</th>
-                            <th className="px-3 py-2 text-center">{t.subEntities}</th>
-                            <th className="px-3 py-2 text-right">{t.amountLabel}</th>
-                            <th className="w-28 px-3 py-2 text-right" aria-label="Actions" />
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border/70">
-                          {group.rows.map((row) => {
-                            const checked = checkedTxIds.includes(row.card_transaction_id);
-                            return (
-                              <tr
-                                key={row.installment_id}
-                                onMouseDown={(e) => {
-                                  if (e.shiftKey || shiftPressedRef.current) e.preventDefault();
-                                }}
-                                className="hover:bg-muted/30"
-                              >
-                                {/* <checkbox and date/time> */}
-                                <td className="px-3 py-2.5 whitespace-nowrap">
-                                  <div className="flex items-center gap-2">
-                                    <input
-                                      type="checkbox"
-                                      aria-label={`Select ${row.description} ${row.number}/${row.card_installments_count}`}
-                                      checked={checked}
-                                      onChange={(e) =>
-                                        toggleCheckedRow(
-                                          row,
-                                          e.target.checked,
-                                          (e.nativeEvent as MouseEvent).shiftKey ?? false,
-                                        )
-                                      }
-                                      className="h-4 w-4 rounded border-border"
-                                    />
-                                    <div className="leading-tight">
-                                      <div className="text-xs font-medium text-foreground">
-                                        {formatShorterDate(row.installment_date, locale)}
-                                      </div>
-                                      <div className="text-[11px] text-muted-foreground">
-                                        {row.installment_time}
-                                      </div>
-                                    </div>
-                                  </div>
-                                </td>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-9"
+            disabled={!hasActiveFilters}
+            onClick={clearAllFilters}
+          >
+            <X className="h-3.5 w-3.5" />
+            {isPt ? "Limpar" : "Clear"}
+          </Button>
 
-                                {/* 6ii1. Description centered, hover comment, link to #edit, installment badge, and BY card badge */}
-                                <td className="px-3 py-2.5 text-center">
-                                  <div className="flex flex-wrap items-center justify-center gap-2">
-                                    {!isBx && (
-                                      <SafeLink
-                                        to={`/card-transactions?user_card_id=${row.user_card_id}`}
-                                        className="rounded border border-sky-700/40 bg-sky-700 px-2 py-0.5 text-xs font-semibold text-white hover:bg-sky-800"
-                                      >
-                                        {row.user_card_name}
-                                      </SafeLink>
-                                    )}
-                                    <SafeLink
-                                      to={`/card-transactions/${row.card_transaction_id}/edit`}
-                                      title={row.comment ?? undefined}
-                                      className="font-medium underline underline-offset-3 hover:text-primary"
-                                    >
-                                      {row.description}
-                                    </SafeLink>
-                                    <Badge
-                                      variant="outline"
-                                      className={
-                                        row.card_installments_count === 1 ? "opacity-50" : ""
-                                      }
-                                    >
-                                      {row.number}/{row.card_installments_count}
-                                    </Badge>
-                                  </div>
-                                </td>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-9 w-9 p-0"
+            aria-label={isPt ? "Filtros avançados" : "Advanced filters"}
+            title={isPt ? "Filtros avançados" : "Advanced filters"}
+            onClick={() => {
+              setAdvDraft(advFilters);
+              setAdvModalOpen(true);
+            }}
+          >
+            <Filter className="h-4 w-4" />
+          </Button>
+        </div>
 
-                                {/* 6ii2. Categories */}
-                                <td className="px-3 py-2.5 text-center">
-                                  <CategoryPopoverCell categories={row.categories} />
-                                </td>
+        {/* 5. Order strip with stylized Selects */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold uppercase tracking-wide text-muted-foreground">
+              {isPt ? "Ordenar por" : "Order"}
+            </span>
+            <Select
+              ariaLabel={isPt ? "Ordenar por" : "Order by"}
+              className="w-52"
+              searchable={false}
+              value={sortField}
+              onValueChange={(v) => setSortField(v as CardSortField)}
+              options={[
+                {
+                  value: "installment_date",
+                  label: isPt ? "Data da Parcela" : "Card Installment Date",
+                },
+                {
+                  value: "transaction_date",
+                  label: isPt ? "Data da Compra" : "Card Transaction Date",
+                },
+                { value: "description", label: t.descriptionLabel },
+                { value: "price", label: t.amountLabel },
+              ]}
+            />
+            <Select
+              ariaLabel={isPt ? "Direção" : "Direction"}
+              className="w-36"
+              searchable={false}
+              value={sortDirection}
+              onValueChange={(v) => setSortDirection(v as SortDirection)}
+              options={[
+                { value: "asc", label: isPt ? "Crescente" : "Ascending" },
+                { value: "desc", label: isPt ? "Decrescente" : "Descending" },
+              ]}
+            />
+          </div>
 
-                                {/* 6ii3. Entities with real avatars */}
-                                <td className="px-3 py-2.5 text-center">
-                                  <EntityPopoverCell
-                                    entities={row.entities}
-                                    userCardId={isBx ? Number(filterCardId) : undefined}
-                                  />
-                                </td>
-
-                                {/* 6ii4. Price with hover total card_transaction price */}
-                                <td
-                                  className="px-3 py-2.5 text-right font-mono font-bold whitespace-nowrap"
-                                  title={
-                                    row.card_installments_count > 1
-                                      ? formatCents(row.transaction_price, intlLocale)
-                                      : undefined
-                                  }
-                                >
-                                  {formatCents(row.price, intlLocale)}
-                                </td>
-
-                                {/* 6ii5. Show, Duplicate, Destroy (no Edit icon) */}
-                                <td className="px-3 py-2.5 text-right">
-                                  <CardInstallmentRowActions
-                                    txId={row.card_transaction_id}
-                                    description={row.description}
-                                    userCardId={isBx ? filterCardId : undefined}
-                                    onDelete={() => setDeleteTarget(row)}
-                                  />
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </fieldset>
-                );
-              })}
+          {effectiveActiveMonthYears.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1">
+              {effectiveActiveMonthYears.map((my) => (
+                <Badge key={my} variant="secondary">
+                  {String(my % 100).padStart(2, "0")}/{Math.floor(my / 100)}
+                </Badge>
+              ))}
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </div>
+
+      <BulkActionBar
+        selectedIds={checkedTxIds}
+        selectedSumCents={selectedSumCents}
+        totalRowCount={installmentRows.length}
+        pending={bulkPayMutation.isPending || bulkSubscribeMutation.isPending}
+        subscriptions={subscriptions}
+        onSelectAll={() =>
+          setCheckedTxIds(
+            Array.from(new Set(installmentRows.map((r) => r.card_transaction_id))),
+          )
+        }
+        onClearSelection={() => setCheckedTxIds([])}
+        onBulkPay={() => bulkPayMutation.mutate()}
+        onBulkAttachSubscription={(id) => bulkSubscribeMutation.mutate(id)}
+      />
+
+      {/* 6. Grouped per-ref_month_year DataTables directly inside outer PageCard */}
+      {groupedByPeriod.length === 0 ? (
+        <div className="rounded-lg border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+          {t.noTransactions}
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {groupedByPeriod.map((group) => {
+            const rawLabel = monthFmtHeader.format(new Date(group.year, group.month - 1, 1));
+            const periodLabel = rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
+            const advanceWin = isBx
+              ? payWindows.find(
+                  (w) => w.year === group.year && w.month === group.month && w.available,
+                )
+              : undefined;
+
+            return (
+              <fieldset
+                key={group.monthYear}
+                className="rounded-lg border border-border bg-card/40 p-3"
+              >
+                {/* 6i. Far-left period & total badges; far-right Pay Card In Advance (BX only) */}
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <MonthYearHeader periodLabel={periodLabel} totalCents={group.totalCents} />
+                  {isBx && advanceWin && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setAdvanceWindow(advanceWin)}
+                    >
+                      {isPt ? "Adiantar Fatura" : "Pay Card In Advance"}
+                    </Button>
+                  )}
+                </div>
+
+                <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-xs">
+                  <table className="w-full border-collapse text-sm">
+                    <thead>
+                      <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <th className="w-24 px-3 py-2 text-left">{t.dateLabel}</th>
+                        <th className="px-3 py-2 text-center">{t.descriptionLabel}</th>
+                        <th className="px-3 py-2 text-center">{t.subCategories}</th>
+                        <th className="px-3 py-2 text-center">{t.subEntities}</th>
+                        <th className="px-3 py-2 text-right">{t.amountLabel}</th>
+                        <th className="w-28 px-3 py-2 text-right" aria-label="Actions" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/70">
+                      {group.rows.map((row) => {
+                        const checked = checkedTxIds.includes(row.card_transaction_id);
+                        const inlineRowStyle = rowColourStyle(row.categories, rowColorMode);
+                        const isColoured = Boolean(inlineRowStyle);
+                        const prettyInstallments = `${String(row.number).padStart(2, "0")}/${String(row.card_installments_count).padStart(2, "0")}`;
+
+                        return (
+                          <tr
+                            key={row.installment_id}
+                            data-tx-row
+                            data-paid={String(row.paid)}
+                            style={inlineRowStyle}
+                            onMouseDown={(e) => {
+                              if (e.shiftKey || shiftPressedRef.current) e.preventDefault();
+                            }}
+                            className={
+                              isColoured
+                                ? "transition-all hover:brightness-95"
+                                : "hover:bg-muted/30"
+                            }
+                          >
+                            {/* <checkbox and date/time> */}
+                            <td className="px-3 py-2.5 whitespace-nowrap">
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Select ${row.description} ${row.number}/${row.card_installments_count}`}
+                                  checked={checked}
+                                  onChange={(e) =>
+                                    toggleCheckedRow(
+                                      row,
+                                      e.target.checked,
+                                      (e.nativeEvent as MouseEvent).shiftKey ?? false,
+                                    )
+                                  }
+                                  className="h-4 w-4 rounded border-border"
+                                />
+                                <div className="leading-tight">
+                                  <div
+                                    className={`text-xs font-medium ${isColoured ? "" : "text-foreground"}`}
+                                  >
+                                    {formatShorterDate(row.installment_date, locale)}
+                                  </div>
+                                  <div
+                                    className={`text-[11px] ${isColoured ? "opacity-80" : "text-muted-foreground"}`}
+                                  >
+                                    {row.installment_time}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+
+                            {/* 6ii1. Description centered, hover comment, link to #edit, aligned zero-padded installment badge, and BY card badge */}
+                            <td className="px-3 py-2.5">
+                              <div className="flex items-center gap-2">
+                                {!isBx && (
+                                  <SafeLink
+                                    to={`/card-transactions?user_card_id=${row.user_card_id}`}
+                                    className="shrink-0 rounded border border-sky-700/40 bg-sky-700 px-2 py-0.5 text-xs font-semibold text-white hover:bg-sky-800"
+                                  >
+                                    {row.user_card_name}
+                                  </SafeLink>
+                                )}
+                                <div className="min-w-0 flex-1 text-center">
+                                  <SafeLink
+                                    to={`/card-transactions/${row.card_transaction_id}/edit`}
+                                    title={row.comment ?? undefined}
+                                    className="font-medium underline underline-offset-3 hover:opacity-80"
+                                  >
+                                    {row.description}
+                                  </SafeLink>
+                                </div>
+                                <span
+                                  className={`ml-auto shrink-0 rounded-sm border px-1.5 py-0.5 font-mono text-xs font-semibold ${
+                                    isColoured
+                                      ? "border-black/30 bg-white text-black"
+                                      : "border-border bg-background text-foreground"
+                                  } ${row.card_installments_count === 1 ? "opacity-40" : ""}`}
+                                >
+                                  {prettyInstallments}
+                                </span>
+                              </div>
+                            </td>
+
+                            {/* 6ii2. Categories */}
+                            <td className="px-3 py-2.5 text-center">
+                              <CategoryPopoverCell categories={row.categories} />
+                            </td>
+
+                            {/* 6ii3. Entities with real avatars */}
+                            <td className="px-3 py-2.5 text-center">
+                              <EntityPopoverCell
+                                entities={row.entities}
+                                userCardId={isBx ? Number(filterCardId) : undefined}
+                              />
+                            </td>
+
+                            {/* 6ii4. Price with hover total card_transaction price */}
+                            <td
+                              className="px-3 py-2.5 text-right font-mono font-bold whitespace-nowrap"
+                              title={
+                                row.card_installments_count > 1
+                                  ? formatCents(row.transaction_price, intlLocale)
+                                  : undefined
+                              }
+                            >
+                              {formatCents(row.price, intlLocale)}
+                            </td>
+
+                            {/* 6ii5. Show, Duplicate, Destroy (no Edit icon) */}
+                            <td className="px-3 py-2.5 text-right">
+                              <CardInstallmentRowActions
+                                txId={row.card_transaction_id}
+                                description={row.description}
+                                userCardId={isBx ? filterCardId : undefined}
+                                onDelete={() => setDeleteTarget(row)}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </fieldset>
+            );
+          })}
+        </div>
+      )}
 
       <MobileFloatingNav
         onCreate={() =>

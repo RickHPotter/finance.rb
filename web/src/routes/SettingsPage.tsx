@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import {
   ApiClientError,
   archiveContextApi,
@@ -66,6 +67,7 @@ export function SettingsPage({
   const [timezone, setTimezone] = useState("UTC");
   const [theme, setTheme] = useState("light");
   const [landingPage, setLandingPage] = useState("cash_transactions");
+  const [rowColorMode, setRowColorMode] = useState<"row_coloured" | "badges_only">("row_coloured");
   const [newContextName, setNewContextName] = useState("");
   const [pushEndpoint, setPushEndpoint] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -81,6 +83,11 @@ export function SettingsPage({
     if (profileQuery.data?.preference) {
       setTheme(profileQuery.data.preference.theme);
       setLandingPage(profileQuery.data.preference.landing_page);
+      setRowColorMode(
+        profileQuery.data.preference.row_color_mode === "badges_only"
+          ? "badges_only"
+          : "row_coloured",
+      );
     }
   }, [profileQuery.data]);
 
@@ -128,6 +135,7 @@ export function SettingsPage({
         preference: {
           theme,
           landing_page: landingPage,
+          row_color_mode: rowColorMode,
         },
       }),
     onSuccess: async () => {
@@ -223,15 +231,17 @@ export function SettingsPage({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="locale-select">{t.localeLabel}</Label>
-              <select
+              <Select
                 id="locale-select"
-                className="flex h-9 w-full rounded-md border border-border bg-background px-3 text-sm"
+                ariaLabel={t.localeLabel}
+                searchable={false}
                 value={profileLocale}
-                onChange={(e) => setProfileLocale(e.target.value)}
-              >
-                <option value="en">English (en)</option>
-                <option value="pt-BR">Português (pt-BR)</option>
-              </select>
+                onValueChange={setProfileLocale}
+                options={[
+                  { value: "en", label: "English (en)" },
+                  { value: "pt-BR", label: "Português (pt-BR)" },
+                ]}
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="timezone-input">{t.timezoneLabel}</Label>
@@ -243,32 +253,60 @@ export function SettingsPage({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="theme-select">{t.themeLabel}</Label>
-              <select
+              <Select
                 id="theme-select"
-                className="flex h-9 w-full rounded-md border border-border bg-background px-3 text-sm"
+                ariaLabel={t.themeLabel}
+                searchable={false}
                 value={theme}
-                onChange={(e) => setTheme(e.target.value)}
-              >
-                <option value="system">system</option>
-                <option value="light">light</option>
-                <option value="dark">dark</option>
-              </select>
+                onValueChange={setTheme}
+                options={[
+                  { value: "system", label: "system" },
+                  { value: "light", label: "light" },
+                  { value: "dark", label: "dark" },
+                ]}
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="landing-select">{t.landingPageLabel}</Label>
-              <select
+              <Select
                 id="landing-select"
-                className="flex h-9 w-full rounded-md border border-border bg-background px-3 text-sm"
+                ariaLabel={t.landingPageLabel}
+                searchable={false}
                 value={landingPage}
-                onChange={(e) => setLandingPage(e.target.value)}
-              >
-                <option value="cash_transactions">cash_transactions</option>
-                <option value="card_transactions">card_transactions</option>
-                <option value="balance">balance</option>
-                <option value="investments">investments</option>
-                <option value="budgets">budgets</option>
-                <option value="subscriptions">subscriptions</option>
-              </select>
+                onValueChange={setLandingPage}
+                options={[
+                  { value: "cash_transactions", label: "cash_transactions" },
+                  { value: "card_transactions", label: "card_transactions" },
+                  { value: "balance", label: "balance" },
+                  { value: "investments", label: "investments" },
+                  { value: "budgets", label: "budgets" },
+                  { value: "subscriptions", label: "subscriptions" },
+                ]}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="row-color-mode-select">
+                {locale === "pt-BR" ? "Cor das linhas" : "Row color mode"}
+              </Label>
+              <Select
+                id="row-color-mode-select"
+                ariaLabel={locale === "pt-BR" ? "Cor das linhas" : "Row color mode"}
+                searchable={false}
+                value={rowColorMode}
+                onValueChange={(v) =>
+                  setRowColorMode(v === "badges_only" ? "badges_only" : "row_coloured")
+                }
+                options={[
+                  {
+                    value: "row_coloured",
+                    label: locale === "pt-BR" ? "Linha colorida" : "Row coloured",
+                  },
+                  {
+                    value: "badges_only",
+                    label: locale === "pt-BR" ? "Apenas badges" : "Badges only",
+                  },
+                ]}
+              />
             </div>
             <div className="sm:col-span-2">
               <Button type="submit" disabled={saveProfileMutation.isPending}>

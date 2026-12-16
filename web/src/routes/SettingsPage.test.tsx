@@ -105,6 +105,9 @@ describe("SettingsPage", () => {
     await waitFor(() => {
       expect(screen.getByDisplayValue("Orochimaru")).toBeInTheDocument();
       expect(screen.getByDisplayValue("America/Sao_Paulo")).toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: "Row color mode" })).toHaveTextContent(
+        "Row coloured",
+      );
       expect(screen.getByText("Personal Main")).toBeInTheDocument();
     });
   });

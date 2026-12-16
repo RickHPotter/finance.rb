@@ -1,5 +1,6 @@
 import { Bookmark, ChevronDown, Copy, Eye, ReceiptText, Trash2, User } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { DatetimePickerInput } from "@/components/DatetimePickerInput";
 import { ModalDialog } from "@/components/ModalDialog";
@@ -25,6 +26,26 @@ export interface CardAdvancedFilterState {
   exchangeBoundType: "all" | "bound" | "unbound";
 }
 
+export type RowColorMode = "row_coloured" | "badges_only";
+
+export function resolveRowColorMode(raw?: string | null): RowColorMode {
+  return raw === "badges_only" ? "badges_only" : "row_coloured";
+}
+
+export function rowColourStyle(
+  categories: TxCategoryChipDto[],
+  mode: RowColorMode,
+): CSSProperties | undefined {
+  if (mode !== "row_coloured" || categories.length === 0) {
+    return undefined;
+  }
+  const primary = categories[0];
+  return {
+    backgroundColor: primary.colour,
+    color: primary.resolved_text_colour,
+  };
+}
+
 export function FloatingTotalBookmark({
   totalCents,
   intlLocale,
@@ -35,22 +56,29 @@ export function FloatingTotalBookmark({
   label: string;
 }) {
   const isPositive = totalCents > 0;
-  return (
-    <div className="pointer-events-none flex justify-end px-2 -mb-2 relative z-20">
-      <div
-        aria-label={label}
-        title={label}
-        className={`pointer-events-auto inline-flex items-center gap-2 rounded-t-md rounded-b-lg border px-3.5 py-1.5 font-mono text-sm font-bold shadow-md ${
-          isPositive
-            ? "border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-700"
-            : "border-rose-700 bg-rose-700 text-white dark:border-rose-600 dark:bg-rose-800"
-        }`}
-      >
-        <Bookmark className="h-3.5 w-3.5 fill-current opacity-90" />
-        <span>{formatCents(totalCents, intlLocale)}</span>
-      </div>
+  const badgeNode = (
+    <div
+      id="totalPriceSum"
+      aria-label={label}
+      title={label}
+      className={`pointer-events-auto inline-flex items-center gap-2 rounded-t-lg border px-3 py-1.5 font-mono text-sm font-bold shadow-md ${
+        isPositive
+          ? "border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-700"
+          : "border-yellow-600 bg-yellow-400 text-black"
+      }`}
+    >
+      <Bookmark className="h-3.5 w-3.5 fill-current opacity-90" />
+      <span>{formatCents(totalCents, intlLocale)}</span>
     </div>
   );
+
+  const slot =
+    typeof document !== "undefined" ? document.getElementById("page_bookmark_slot") : null;
+  if (slot) {
+    return createPortal(badgeNode, slot);
+  }
+
+  return <div className="pointer-events-none mb-2 flex justify-end">{badgeNode}</div>;
 }
 
 export function FiscalImportPeriodMenu({ isPt }: { isPt: boolean }) {

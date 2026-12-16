@@ -4,4 +4,4 @@ import type { Cents } from "./Cents";
 import type { MonthYearCountDto } from "./MonthYearCountDto";
 import type { PayInAdvanceWindowDto } from "./PayInAdvanceWindowDto";
 
-export type CardInstallmentIndexResponse = { rows: Array<CardInstallmentIndexItemDto>, month_year_counts: Array<MonthYearCountDto>, available_years: Array<number>, pay_in_advance_windows: Array<PayInAdvanceWindowDto>, total_filtered_cents: Cents, };
+export type CardInstallmentIndexResponse = { rows: Array<CardInstallmentIndexItemDto>, month_year_counts: Array<MonthYearCountDto>, available_years: Array<number>, default_month_year: number | null, active_month_years: Array<number>, pay_in_advance_windows: Array<PayInAdvanceWindowDto>, total_filtered_cents: Cents, };

@@ -544,6 +544,7 @@ export function listCardInstallmentIndex(filters: {
   year?: number;
   month?: number;
   month_years?: number[];
+  all_month_years?: boolean;
   paid?: boolean;
   search?: string;
   category_ids?: number[];
@@ -561,6 +562,7 @@ export function listCardInstallmentIndex(filters: {
   return apiFetch<CardInstallmentIndexResponse>(
     `/api/v1/card_installments${buildQuery({
       ...filters,
+      all_month_years: filters.all_month_years ? true : undefined,
       month_years:
         filters.month_years && filters.month_years.length > 0
           ? filters.month_years.join(",")

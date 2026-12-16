@@ -78,6 +78,7 @@ pub struct CardInstallmentIndexFilter {
     pub year: Option<i32>,
     pub month: Option<i32>,
     pub month_years: Vec<i32>,
+    pub all_month_years: bool,
     pub paid: Option<bool>,
     pub search: Option<String>,
     pub category_ids: Vec<i64>,
@@ -158,6 +159,8 @@ pub struct CardInstallmentIndexResult {
     pub entities_by_tx: HashMap<i64, Vec<TxEntityChip>>,
     pub month_year_counts: Vec<MonthYearCount>,
     pub available_years: Vec<i32>,
+    pub default_month_year: Option<i32>,
+    pub active_month_years: Vec<i32>,
     pub pay_in_advance_windows: Vec<PayInAdvanceWindow>,
     pub total_filtered_cents: Cents,
 }
@@ -1865,11 +1868,42 @@ pub async fn list_card_installment_index(
         entry.total_cents = Cents::new(entry.total_cents.as_i64() + i64::from(row.price));
     }
 
-    let month_year_set: BTreeSet<i32> = filter.month_years.iter().copied().collect();
+    let card_record = if let Some(uc_id) = filter.user_card_id {
+        fetch_owned_card(pool, user_id, uc_id).await?
+    } else {
+        None
+    };
+
+    let today = chrono::Utc::now().with_timezone(&APP_TIMEZONE).date_naive();
+    let default_month_year = compute_default_month_year(
+        pool,
+        context_id,
+        card_record.as_ref(),
+        &all_matching,
+        today,
+    )
+    .await?;
+
+    let mut active_month_years = if filter.all_month_years {
+        Vec::new()
+    } else if !filter.month_years.is_empty() {
+        filter.month_years.clone()
+    } else if filter.year.is_some() || filter.month.is_some() {
+        Vec::new()
+    } else {
+        default_month_year.into_iter().collect()
+    };
+    active_month_years.sort_unstable();
+    active_month_years.dedup();
+
+    let month_year_set: BTreeSet<i32> = active_month_years.iter().copied().collect();
     let visible_rows: Vec<CardInstallmentIndexRow> = all_matching
         .into_iter()
         .filter(|row| {
             let my = row.year * 100 + row.month;
+            if filter.all_month_years {
+                return true;
+            }
             if !month_year_set.is_empty() {
                 return month_year_set.contains(&my);
             }
@@ -1899,10 +1933,10 @@ pub async fn list_card_installment_index(
         fetch_card_allocations_for_tx_ids(pool, &tx_ids).await?;
 
     let mut pay_in_advance_windows = Vec::new();
-    if let Some(uc_id) = filter.user_card_id
-        && let Some(card) = fetch_owned_card(pool, user_id, uc_id).await?
+    if let Some(ref card) = card_record
         && card.card_kind == "credit"
     {
+        let uc_id = card.id;
         let visible_periods: BTreeSet<(i32, i32)> =
             visible_rows.iter().map(|r| (r.year, r.month)).collect();
         if !visible_periods.is_empty() {
@@ -1989,9 +2023,76 @@ pub async fn list_card_installment_index(
         entities_by_tx,
         month_year_counts: counts_map.into_values().collect(),
         available_years: years_set.into_iter().collect(),
+        default_month_year,
+        active_month_years,
         pay_in_advance_windows,
         total_filtered_cents,
     })
+}
+
+async fn compute_default_month_year(
+    pool: &PgPool,
+    context_id: i64,
+    user_card: Option<&UserCardRecord>,
+    all_matching: &[CardInstallmentIndexRow],
+    today: NaiveDate,
+) -> Result<Option<i32>, DbError> {
+    if all_matching.is_empty() {
+        return Ok(None);
+    }
+    let today_my = today.year() * 100 + i32::try_from(today.month()).unwrap_or(1);
+    let max_my = all_matching
+        .iter()
+        .map(|r| r.year * 100 + r.month)
+        .max()
+        .unwrap_or(today_my);
+
+    if let Some(card) = user_card {
+        if card.card_kind == "prepaid" || card.card_kind == "debit" {
+            return Ok(Some(max_my));
+        }
+
+        if max_my > today_my {
+            let refs = sqlx::query_as::<_, ReferenceRecord>(
+                r#"SELECT id, user_card_id, context_id, month, year, reference_closing_date, reference_date
+                   FROM "references"
+                   WHERE context_id = $1 AND user_card_id = $2
+                   ORDER BY reference_date ASC"#,
+            )
+            .bind(context_id)
+            .bind(card.id)
+            .fetch_all(pool)
+            .await?;
+
+            let unpaid_periods: BTreeSet<(i32, i32)> = all_matching
+                .iter()
+                .filter(|r| !r.paid)
+                .map(|r| (r.year, r.month))
+                .collect();
+
+            let days_until = i64::from(card.days_until_due_date.unwrap_or(0));
+            if let Some(shifted) = refs.iter().find(|r| {
+                if r.reference_date < today || !unpaid_periods.contains(&(r.year, r.month)) {
+                    return false;
+                }
+                let expected_closing = r.reference_date - chrono::Duration::days(days_until);
+                let expected_month_start = expected_closing.with_day(1).unwrap_or(expected_closing);
+                r.reference_closing_date < expected_month_start
+            }) {
+                return Ok(Some(shifted.year * 100 + shifted.month));
+            }
+
+            if let Some(next_ref) = refs
+                .iter()
+                .filter(|r| r.reference_closing_date > today)
+                .min_by_key(|r| r.reference_closing_date)
+            {
+                return Ok(Some(next_ref.year * 100 + next_ref.month));
+            }
+        }
+    }
+
+    Ok(Some(today_my.min(max_my)))
 }
 
 #[allow(clippy::too_many_lines)]

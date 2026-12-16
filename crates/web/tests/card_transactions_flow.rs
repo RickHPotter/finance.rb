@@ -500,11 +500,26 @@ async fn card_installment_index_filters_sorts_and_pay_in_advance() {
     .await;
     assert!(created["transaction"]["id"].is_number());
 
-    // Comment search matches + multi-period installment index returns both installments with totals
-    let (idx_status, idx_body) = get_json(
+    // Default load returns default ref_month_year only (Jan 2027 open billing ref)
+    let (def_status, def_body) = get_json(
         &app,
         &format!(
             "/api/v1/card_installments?user_card_id={}&search=transfer&sort=description&direction=asc",
+            seeded.credit_card_id
+        ),
+        &seeded.token,
+    )
+    .await;
+    assert_eq!(def_status, StatusCode::OK);
+    assert!(def_body["default_month_year"].is_number());
+    assert_eq!(def_body["active_month_years"].as_array().unwrap().len(), 1);
+    assert_eq!(def_body["rows"].as_array().unwrap().len(), 1);
+
+    // Comment search matches + all_month_years returns both installments with totals
+    let (idx_status, idx_body) = get_json(
+        &app,
+        &format!(
+            "/api/v1/card_installments?user_card_id={}&all_month_years=true&search=transfer&sort=description&direction=asc",
             seeded.credit_card_id
         ),
         &seeded.token,

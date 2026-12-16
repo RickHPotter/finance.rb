@@ -35,6 +35,7 @@ pub struct ListCardInstallmentsQuery {
     pub year: Option<i32>,
     pub month: Option<i32>,
     pub month_years: Option<String>,
+    pub all_month_years: Option<bool>,
     pub paid: Option<bool>,
     pub search: Option<String>,
     pub category_id: Option<i64>,
@@ -232,6 +233,8 @@ pub struct CardInstallmentIndexResponse {
     pub rows: Vec<CardInstallmentIndexItemDto>,
     pub month_year_counts: Vec<MonthYearCountDto>,
     pub available_years: Vec<i32>,
+    pub default_month_year: Option<i32>,
+    pub active_month_years: Vec<i32>,
     pub pay_in_advance_windows: Vec<PayInAdvanceWindowDto>,
     pub total_filtered_cents: Cents,
 }
@@ -399,6 +402,7 @@ pub async fn installments_index(
         year: query.year,
         month: query.month,
         month_years: parse_i32_csv(query.month_years.as_deref()),
+        all_month_years: query.all_month_years.unwrap_or(false),
         paid: query.paid,
         search: query.search,
         category_ids: parse_i64_csv(query.category_ids.as_deref(), query.category_id),
@@ -469,6 +473,8 @@ pub async fn installments_index(
             })
             .collect(),
         available_years: result.available_years,
+        default_month_year: result.default_month_year,
+        active_month_years: result.active_month_years,
         pay_in_advance_windows: result
             .pay_in_advance_windows
             .iter()

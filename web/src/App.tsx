@@ -191,12 +191,20 @@ const cashRoute = createRoute({
   ),
 });
 
+function CardTransactionsRouteView() {
+  const searchStr = useRouterState({
+    select: (s) => (typeof s.location.searchStr === "string" ? s.location.searchStr : ""),
+  });
+  const cardKey = new URLSearchParams(searchStr).get("user_card_id") ?? "search";
+  return <CardTransactionsPage key={cardKey} urlSearch={searchStr} />;
+}
+
 const cardTransactionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/card-transactions",
   component: () => (
     <ProtectedRoute>
-      <CardTransactionsPage />
+      <CardTransactionsRouteView />
     </ProtectedRoute>
   ),
 });

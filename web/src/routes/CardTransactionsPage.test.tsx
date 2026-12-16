@@ -132,6 +132,8 @@ function buildMockFetch() {
           { year: 2027, month: 2, month_year: 202702, count: 1, total_cents: -6000 },
         ],
         available_years: [2026, 2027, 2028],
+        default_month_year: 202701,
+        active_month_years: [202701, 202702],
         pay_in_advance_windows: isBx
           ? [
               {
@@ -254,13 +256,17 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
       expect(screen.queryByRole("button", { name: "Pay Card In Advance" })).not.toBeInTheDocument();
     });
 
-    // 6ii1: BY shows user_card badge, description link to #edit with comment tooltip, and installment badges
+    // 6ii1: BY shows user_card badge, description link to #edit with comment tooltip, aligned zero-padded installment badges, and row colouring
     expect(screen.getAllByRole("link", { name: "Nubank Platinum" }).length).toBeGreaterThan(0);
     const descLinks = screen.getAllByRole("link", { name: "Bookstore" });
     expect(descLinks[0]).toHaveAttribute("href", "/card-transactions/20/edit");
     expect(descLinks[0]).toHaveAttribute("title", "Gift purchase");
-    expect(screen.getByText("1/2")).toBeInTheDocument();
-    expect(screen.getByText("2/2")).toBeInTheDocument();
+    expect(screen.getByText("01/02")).toBeInTheDocument();
+    expect(screen.getByText("02/02")).toBeInTheDocument();
+    expect(descLinks[0].closest("tr")).toHaveStyle({
+      backgroundColor: "#1d4ed8",
+      color: "#ffffff",
+    });
 
     // 6ii3 & 6ii4 & 6ii5: real entity avatars, installment price with hover total price, and Show/Duplicate/Delete without Edit icon
     expect(screen.getAllByAltText("Bookshop")[0]).toHaveAttribute("src", "/avatars/people/0.png");
