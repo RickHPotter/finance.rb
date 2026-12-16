@@ -84,7 +84,7 @@ export function MonthYearSelector({
   const isAllActive = selectedMonthYears ? selectedMonthYears.length === 0 : month === null;
 
   return (
-    <div className="w-full space-y-3 rounded-lg border border-border bg-card p-3">
+    <div className="w-full space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
