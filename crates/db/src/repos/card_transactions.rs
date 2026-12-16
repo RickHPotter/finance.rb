@@ -134,6 +134,7 @@ pub struct TxEntityChip {
     pub avatar_name: String,
     pub exchanges_count: i32,
     pub price_to_be_returned: Cents,
+    pub exchange_bound_type: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -1675,6 +1676,7 @@ struct EntChipDbRow {
     avatar_name: String,
     exchanges_count: i32,
     price_to_be_returned: i32,
+    exchange_bound_type: Option<String>,
 }
 
 #[allow(clippy::too_many_lines)]
@@ -1731,7 +1733,14 @@ pub async fn fetch_card_allocations_for_tx_ids(
     let ent_rows = sqlx::query_as::<_, EntChipDbRow>(
         "SELECT DISTINCT ON (et.transactable_id, e.id) \
                 et.transactable_id, e.id, e.entity_name, e.avatar_name, \
-                et.exchanges_count, et.price_to_be_returned \
+                et.exchanges_count, et.price_to_be_returned, \
+                ( \
+                  SELECT ex.bound_type \
+                  FROM exchanges ex \
+                  WHERE ex.entity_transaction_id = et.id \
+                  ORDER BY ex.number ASC, ex.id ASC \
+                  LIMIT 1 \
+                ) AS exchange_bound_type \
          FROM entity_transactions et \
          INNER JOIN entities e ON e.id = et.entity_id \
          WHERE et.transactable_type = 'CardTransaction' AND et.transactable_id = ANY($1) \
@@ -1751,6 +1760,7 @@ pub async fn fetch_card_allocations_for_tx_ids(
                 avatar_name: r.avatar_name,
                 exchanges_count: r.exchanges_count,
                 price_to_be_returned: Cents::from(r.price_to_be_returned),
+                exchange_bound_type: r.exchange_bound_type,
             });
     }
     for ents in entities_by_tx.values_mut() {

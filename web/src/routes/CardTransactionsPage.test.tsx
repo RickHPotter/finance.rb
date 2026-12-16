@@ -91,6 +91,7 @@ function buildMockFetch() {
                 avatar_name: "people/0.png",
                 exchanges_count: 2,
                 price_to_be_returned: 5000,
+                exchange_bound_type: "card_bound",
               },
             ],
           },
@@ -131,6 +132,7 @@ function buildMockFetch() {
                 avatar_name: "people/0.png",
                 exchanges_count: 2,
                 price_to_be_returned: 5000,
+                exchange_bound_type: "standalone",
               },
             ],
           },
@@ -280,16 +282,15 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
     expect(screen.getByText("LEND REQUEST")).toBeInTheDocument();
     expect(screen.queryByText("EXCHANGE")).not.toBeInTheDocument();
 
-    // 6ii3 & 6ii4 & 6ii5: real entity avatars, entity links to #new prefilled, exchange badge, installment price with hover total price, and Show/Duplicate/Delete without Edit icon
+    // 6ii3 & 6ii4 & 6ii5: real entity avatars, entity links to #new prefilled, exchange bound-type badge without /exchanges link, installment price with hover total price, and Show/Duplicate/Delete without Edit icon
     expect(screen.getAllByAltText("Bookshop")[0]).toHaveAttribute("src", "/avatars/people/0.png");
     expect(screen.getAllByRole("link", { name: /Bookshop/i })[0]).toHaveAttribute(
       "href",
       "/card-transactions/new?entity_id=7",
     );
-    expect(screen.getAllByRole("link", { name: /\[R\$50\.00\] \(2\)/i })[0]).toHaveAttribute(
-      "href",
-      "/exchanges?entity_id=7",
-    );
+    expect(screen.getByLabelText("Card-bound")).toHaveTextContent("[R$50.00] (2)");
+    expect(screen.getByLabelText("Standalone")).toHaveTextContent("[R$50.00] (2)");
+    expect(document.querySelector('a[href*="/exchanges"]')).toBeNull();
     // Order icon button is disabled instead of an "ORDER" text label
     expect(screen.getByRole("button", { name: "Order by" })).toBeDisabled();
     expect(screen.getAllByRole("cell", { name: "-R$60.00" })[0]).toHaveAttribute(
@@ -441,6 +442,15 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
                   avatar_name: "people/0.png",
                   exchanges_count: 1,
                   price_to_be_returned: 2500,
+                  exchange_bound_type: "card_bound",
+                },
+                {
+                  id: 8,
+                  entity_name: "Cinema",
+                  avatar_name: "people/1.png",
+                  exchanges_count: 1,
+                  price_to_be_returned: 1500,
+                  exchange_bound_type: "standalone",
                 },
               ],
             },
@@ -488,14 +498,16 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
 
     await waitFor(() => {
       expect(screen.getByText("PEDIDO EMPRÉSTIMO")).toBeInTheDocument();
+      // Multi-entity cell opens via hover in a document.body portal (z-[90]) without row stacking bleed or /exchanges links
+      const multiTrigger = screen.getByRole("button", { name: /\+1/i });
+      fireEvent.mouseEnter(multiTrigger);
       expect(screen.getByRole("link", { name: /Bookshop/i })).toHaveAttribute(
         "href",
         "/card-transactions/new?entity_id=7&user_card_id=5",
       );
-      expect(screen.getByRole("link", { name: /\[R\$\s*25,00\] \(1\)/i })).toHaveAttribute(
-        "href",
-        "/exchanges?entity_id=7",
-      );
+      expect(screen.getByLabelText("Vínculo com cartão")).toHaveTextContent(/\[R\$\s*25,00\] \(1\)/i);
+      expect(screen.getByLabelText("Avulsa")).toHaveTextContent(/\[R\$\s*15,00\] \(1\)/i);
+      expect(document.querySelector('a[href*="/exchanges"]')).toBeNull();
     });
 
     cleanup();

@@ -47,7 +47,7 @@ Shared structure across all four screens:
   - Columns:
     - `<checkbox + installment date/time>` (`format: :shorter`, e.g. `03 Feb` + `HH:MM`) + **Description** (centered header like `A1–A4`; click opens `#edit` `/card-transactions/:id/edit`; hover tooltip shows `comment`; followed by `no/count` installment badge; prefixed in `BY` by clickable `user_card` badge linking to `BX`).
     - **Categories** (clean colour badge/popover without floating WCAG contrast numbers, displaying localized built-in `category_name` via i18n).
-    - **Entities** (real `/avatars/<avatar_name>` icons + popover linking entity name to `#new` prefilled with `entity_id` and active `user_card_id`, plus exchange summary `[amount] (count)` linking to `/exchanges?entity_id=<id>` when `exchanges_count > 0`).
+    - **Entities** (real `/avatars/<avatar_name>` icons + hover-triggered `document.body` portal popover at `z-[90]` avoiding sibling row stacking bleed/flicker; entity name links to `#new` prefilled with `entity_id` and active `user_card_id`; exchange summary displays non-link bound-type icon (`CreditCard` for `card_bound`, `RefreshCw` for `standalone`) before `[amount] (count)` when `exchanges_count > 0`).
     - **Price** (`installment.price`; hover tooltip reveals total `card_transaction.price` when split across installments).
     - **Actions** (blank column header; **Show**, **Duplicate**, **Destroy** icon buttons — no Edit button because Description links to `#edit`).
 

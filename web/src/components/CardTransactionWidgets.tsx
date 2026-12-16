@@ -1,4 +1,14 @@
-import { Bookmark, ChevronDown, Copy, Eye, ReceiptText, Trash2, User } from "lucide-react";
+import {
+  Bookmark,
+  ChevronDown,
+  Copy,
+  CreditCard,
+  Eye,
+  ReceiptText,
+  RefreshCw,
+  Trash2,
+  User,
+} from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { CurrencyInput } from "@/components/CurrencyInput";
@@ -167,19 +177,116 @@ function CategoryChip({ cat, locale }: { cat: TxCategoryChipDto; locale: Locale 
   );
 }
 
-export function CategoryPopoverCell({ categories }: { categories: TxCategoryChipDto[] }) {
-  const { locale } = useAuth();
+function useHoverPortalPopover(align: "center" | "end") {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; right: number }>({
+    top: 0,
+    left: 0,
+    right: 0,
+  });
+  const triggerRef = useRef<HTMLDivElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current !== null) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const syncPosition = () => {
+    const el = triggerRef.current;
+    if (!el || typeof window === "undefined") return;
+    const rect = el.getBoundingClientRect();
+    const top = Math.max(8, rect.bottom + 4);
+    const left = align === "center" ? rect.left + rect.width / 2 : rect.left;
+    const right = Math.max(8, window.innerWidth - rect.right);
+    setPos({ top, left, right });
+  };
+
+  const openMenu = () => {
+    clearCloseTimer();
+    syncPosition();
+    setOpen(true);
+  };
+
+  const scheduleClose = () => {
+    clearCloseTimer();
+    closeTimerRef.current = setTimeout(() => setOpen(false), 120);
+  };
+
+  const toggleMenu = () => {
+    clearCloseTimer();
+    setOpen((prev) => {
+      if (!prev) syncPosition();
+      return !prev;
+    });
+  };
+
+  const closeNow = () => {
+    clearCloseTimer();
+    setOpen(false);
+  };
+
+  useEffect(() => {
+    return () => clearCloseTimer();
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (
+        triggerRef.current &&
+        !triggerRef.current.contains(target) &&
+        (!menuRef.current || !menuRef.current.contains(target))
+      ) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    const onScrollOrResize = (e: Event) => {
+      if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) {
+        return;
+      }
+      setOpen(false);
     };
     document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScrollOrResize, true);
+    window.addEventListener("resize", onScrollOrResize);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScrollOrResize, true);
+      window.removeEventListener("resize", onScrollOrResize);
+    };
   }, [open]);
+
+  const portalStyle: CSSProperties =
+    align === "center"
+      ? { top: pos.top, left: pos.left, transform: "translateX(-50%)" }
+      : { top: pos.top, right: pos.right };
+
+  return {
+    open,
+    triggerRef,
+    menuRef,
+    portalStyle,
+    openMenu,
+    scheduleClose,
+    toggleMenu,
+    closeNow,
+  };
+}
+
+export function CategoryPopoverCell({ categories }: { categories: TxCategoryChipDto[] }) {
+  const { locale } = useAuth();
+  const { open, triggerRef, menuRef, portalStyle, openMenu, scheduleClose, toggleMenu } =
+    useHoverPortalPopover("center");
 
   if (categories.length === 0) {
     return <span className="text-xs text-muted-foreground">-</span>;
@@ -196,22 +303,35 @@ export function CategoryPopoverCell({ categories }: { categories: TxCategoryChip
   }
 
   return (
-    <div ref={ref} className="relative flex items-center justify-center">
+    <div
+      ref={triggerRef}
+      className="relative flex items-center justify-center"
+      onMouseEnter={openMenu}
+      onMouseLeave={scheduleClose}
+    >
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggleMenu}
         className="inline-flex items-center gap-1 rounded hover:opacity-90"
       >
         <CategoryChip cat={categories[0]} locale={locale} />
         <Badge variant="outline">+{categories.length - 1}</Badge>
       </button>
-      {open && (
-        <div className="absolute left-1/2 top-full z-50 mt-1 flex -translate-x-1/2 flex-col gap-1.5 rounded-md border border-border bg-card p-2 shadow-lg">
-          {categories.slice(1).map((cat) => (
-            <CategoryChip key={cat.id} cat={cat} locale={locale} />
-          ))}
-        </div>
-      )}
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            onMouseEnter={openMenu}
+            onMouseLeave={scheduleClose}
+            style={portalStyle}
+            className="fixed z-[90] flex flex-col gap-1.5 rounded-md border border-border bg-card p-2 shadow-lg"
+          >
+            {categories.slice(1).map((cat) => (
+              <CategoryChip key={cat.id} cat={cat} locale={locale} />
+            ))}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
@@ -243,18 +363,28 @@ function EntityItemRow({
   ent,
   userCardId,
   intlLocale,
+  isPt,
   onNavigate,
   compact = false,
 }: {
   ent: TxEntityChipDto;
   userCardId?: number;
   intlLocale: "pt-BR" | "en-US";
+  isPt: boolean;
   onNavigate?: () => void;
   compact?: boolean;
 }) {
   const newTxHref = userCardId
     ? `/card-transactions/new?entity_id=${ent.id}&user_card_id=${userCardId}`
     : `/card-transactions/new?entity_id=${ent.id}`;
+  const isCardBound = ent.exchange_bound_type === "card_bound";
+  const boundLabel = isCardBound
+    ? isPt
+      ? "Vínculo com cartão"
+      : "Card-bound"
+    : isPt
+      ? "Avulsa"
+      : "Standalone";
 
   return (
     <div
@@ -273,13 +403,20 @@ function EntityItemRow({
         <span className={compact ? "max-w-28 truncate" : "truncate"}>{ent.entity_name}</span>
       </SafeLink>
       {ent.exchanges_count > 0 && (
-        <SafeLink
-          to={`/exchanges?entity_id=${ent.id}`}
-          onClick={onNavigate}
-          className="inline-flex shrink-0 items-center rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-900 hover:bg-amber-200 dark:bg-amber-950/70 dark:text-amber-200"
+        <span
+          title={boundLabel}
+          aria-label={boundLabel}
+          className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-900 dark:bg-amber-950/70 dark:text-amber-200"
         >
-          [{formatCents(ent.price_to_be_returned, intlLocale)}] ({ent.exchanges_count})
-        </SafeLink>
+          {isCardBound ? (
+            <CreditCard className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          ) : (
+            <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          )}
+          <span>
+            [{formatCents(ent.price_to_be_returned, intlLocale)}] ({ent.exchanges_count})
+          </span>
+        </span>
       )}
     </div>
   );
@@ -293,18 +430,10 @@ export function EntityPopoverCell({
   userCardId?: number;
 }) {
   const { locale } = useAuth();
-  const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
+  const isPt = locale === "pt-BR";
+  const intlLocale = isPt ? "pt-BR" : "en-US";
+  const { open, triggerRef, menuRef, portalStyle, openMenu, scheduleClose, toggleMenu, closeNow } =
+    useHoverPortalPopover("end");
 
   if (entities.length === 0) {
     return <span className="text-xs text-muted-foreground">-</span>;
@@ -317,6 +446,7 @@ export function EntityPopoverCell({
           ent={entities[0]}
           userCardId={userCardId}
           intlLocale={intlLocale}
+          isPt={isPt}
           compact
         />
       </div>
@@ -324,10 +454,15 @@ export function EntityPopoverCell({
   }
 
   return (
-    <div ref={ref} className="relative flex items-center justify-center">
+    <div
+      ref={triggerRef}
+      className="relative flex items-center justify-center"
+      onMouseEnter={openMenu}
+      onMouseLeave={scheduleClose}
+    >
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggleMenu}
         className="inline-flex items-center gap-1 rounded-md border border-border bg-background/95 px-2 py-0.5 text-xs font-medium text-foreground shadow-2xs hover:bg-accent"
       >
         <div className="flex -space-x-1.5">
@@ -337,19 +472,28 @@ export function EntityPopoverCell({
         </div>
         <span>+{entities.length - 1}</span>
       </button>
-      {open && (
-        <div className="absolute right-0 top-full z-50 mt-1 flex min-w-52 flex-col gap-1 rounded-md border border-border bg-card p-2 shadow-lg">
-          {entities.map((ent) => (
-            <EntityItemRow
-              key={ent.id}
-              ent={ent}
-              userCardId={userCardId}
-              intlLocale={intlLocale}
-              onNavigate={() => setOpen(false)}
-            />
-          ))}
-        </div>
-      )}
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            onMouseEnter={openMenu}
+            onMouseLeave={scheduleClose}
+            style={portalStyle}
+            className="fixed z-[90] flex min-w-52 flex-col gap-1 rounded-md border border-border bg-card p-2 shadow-lg"
+          >
+            {entities.map((ent) => (
+              <EntityItemRow
+                key={ent.id}
+                ent={ent}
+                userCardId={userCardId}
+                intlLocale={intlLocale}
+                isPt={isPt}
+                onNavigate={closeNow}
+              />
+            ))}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
