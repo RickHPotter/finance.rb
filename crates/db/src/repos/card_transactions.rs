@@ -55,6 +55,8 @@ pub struct CardTransactionFilter {
     pub month: Option<i32>,
     pub paid: Option<bool>,
     pub search: Option<String>,
+    pub category_id: Option<i64>,
+    pub entity_id: Option<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -147,6 +149,19 @@ pub async fn list_card_transactions(
            AND ($5::integer IS NULL OR month = $5) \
            AND ($6::boolean IS NULL OR paid = $6) \
            AND ($7::text IS NULL OR description ILIKE $7) \
+           AND ($8::bigint IS NULL OR EXISTS ( \
+             SELECT 1 FROM category_transactions ct \
+             LEFT JOIN categories c ON c.id = ct.category_id \
+             WHERE ct.transactable_type = 'CardTransaction' \
+               AND ct.transactable_id = card_transactions.id \
+               AND (ct.category_id = $8 OR c.parent_category_id = $8) \
+           )) \
+           AND ($9::bigint IS NULL OR EXISTS ( \
+             SELECT 1 FROM entity_transactions et \
+             WHERE et.transactable_type = 'CardTransaction' \
+               AND et.transactable_id = card_transactions.id \
+               AND et.entity_id = $9 \
+           )) \
          ORDER BY date DESC, id DESC",
     )
     .bind(user_id)
@@ -156,6 +171,8 @@ pub async fn list_card_transactions(
     .bind(filter.month)
     .bind(filter.paid)
     .bind(search_pattern)
+    .bind(filter.category_id)
+    .bind(filter.entity_id)
     .fetch_all(pool)
     .await?;
 

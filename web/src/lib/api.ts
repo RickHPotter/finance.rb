@@ -47,6 +47,10 @@ import type { CreateUserBankAccountRequest } from "@/types/generated/CreateUserB
 import type { CreateUserCardRequest } from "@/types/generated/CreateUserCardRequest";
 import type { EntityDto } from "@/types/generated/EntityDto";
 import type { EntityListResponse } from "@/types/generated/EntityListResponse";
+import type { EntityMergeApplyRequest } from "@/types/generated/EntityMergeApplyRequest";
+import type { EntityMergeApplyResponseDto } from "@/types/generated/EntityMergeApplyResponseDto";
+import type { EntityMergePlanDto } from "@/types/generated/EntityMergePlanDto";
+import type { EntityMergePreviewRequest } from "@/types/generated/EntityMergePreviewRequest";
 import type { EntityTransactionDto } from "@/types/generated/EntityTransactionDto";
 import type { EntityTransactionListResponse } from "@/types/generated/EntityTransactionListResponse";
 import type { ExecuteMessageActionRequest } from "@/types/generated/ExecuteMessageActionRequest";
@@ -92,10 +96,13 @@ import type { UpdateBudgetRequest } from "@/types/generated/UpdateBudgetRequest"
 import type { UpdateCardTransactionRequest } from "@/types/generated/UpdateCardTransactionRequest";
 import type { UpdateCashTransactionRequest } from "@/types/generated/UpdateCashTransactionRequest";
 import type { UpdateCategoryRequest } from "@/types/generated/UpdateCategoryRequest";
+import type { UpdateEntityRequest } from "@/types/generated/UpdateEntityRequest";
 import type { UpdateFriendshipRequest } from "@/types/generated/UpdateFriendshipRequest";
 import type { UpdatePiggyBankRequest } from "@/types/generated/UpdatePiggyBankRequest";
 import type { UpdateProfileRequest } from "@/types/generated/UpdateProfileRequest";
 import type { UpdateSubscriptionRequest } from "@/types/generated/UpdateSubscriptionRequest";
+import type { UpdateUserBankAccountRequest } from "@/types/generated/UpdateUserBankAccountRequest";
+import type { UpdateUserCardRequest } from "@/types/generated/UpdateUserCardRequest";
 import type { UpsertEntityTransactionRequest } from "@/types/generated/UpsertEntityTransactionRequest";
 import type { UpsertPushSubscriptionRequest } from "@/types/generated/UpsertPushSubscriptionRequest";
 import type { UserBankAccountDto } from "@/types/generated/UserBankAccountDto";
@@ -368,12 +375,32 @@ export function listUserBankAccounts(): Promise<UserBankAccountDto[]> {
   return apiFetch<UserBankAccountDto[]>("/api/v1/user_bank_accounts");
 }
 
+export function getUserBankAccount(id: number): Promise<UserBankAccountDto> {
+  return apiFetch<UserBankAccountDto>(`/api/v1/user_bank_accounts/${id}`);
+}
+
 export function createUserBankAccountApi(
   payload: CreateUserBankAccountRequest,
 ): Promise<UserBankAccountDto> {
   return apiFetch<UserBankAccountDto>("/api/v1/user_bank_accounts", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+export function updateUserBankAccountApi(
+  id: number,
+  payload: UpdateUserBankAccountRequest,
+): Promise<UserBankAccountDto> {
+  return apiFetch<UserBankAccountDto>(`/api/v1/user_bank_accounts/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteUserBankAccountApi(id: number): Promise<void> {
+  return apiFetch<void>(`/api/v1/user_bank_accounts/${id}`, {
+    method: "DELETE",
   });
 }
 
@@ -391,10 +418,30 @@ export function listUserCards(): Promise<UserCardDto[]> {
   return apiFetch<UserCardDto[]>("/api/v1/user_cards");
 }
 
+export function getUserCard(id: number): Promise<UserCardDto> {
+  return apiFetch<UserCardDto>(`/api/v1/user_cards/${id}`);
+}
+
 export function createUserCardApi(payload: CreateUserCardRequest): Promise<UserCardDto> {
   return apiFetch<UserCardDto>("/api/v1/user_cards", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+export function updateUserCardApi(
+  id: number,
+  payload: UpdateUserCardRequest,
+): Promise<UserCardDto> {
+  return apiFetch<UserCardDto>(`/api/v1/user_cards/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteUserCardApi(id: number): Promise<void> {
+  return apiFetch<void>(`/api/v1/user_cards/${id}`, {
+    method: "DELETE",
   });
 }
 
@@ -428,6 +475,9 @@ export function listCashTransactions(filters: {
   month?: number;
   paid?: boolean;
   search?: string;
+  user_bank_account_id?: number;
+  category_id?: number;
+  entity_id?: number;
 } = {}): Promise<CashTransactionListResponse> {
   return apiFetch<CashTransactionListResponse>(`/api/v1/cash_transactions${buildQuery(filters)}`);
 }
@@ -481,6 +531,8 @@ export function listCardTransactions(filters: {
   month?: number;
   paid?: boolean;
   search?: string;
+  category_id?: number;
+  entity_id?: number;
 } = {}): Promise<CardTransactionListResponse> {
   return apiFetch<CardTransactionListResponse>(`/api/v1/card_transactions${buildQuery(filters)}`);
 }
@@ -543,8 +595,48 @@ export function listEntities(): Promise<EntityListResponse> {
   return apiFetch<EntityListResponse>("/api/v1/entities");
 }
 
+export function getEntity(id: number): Promise<EntityDto> {
+  return apiFetch<EntityDto>(`/api/v1/entities/${id}`);
+}
+
 export function createEntityApi(payload: CreateEntityRequest): Promise<EntityDto> {
   return apiFetch<EntityDto>("/api/v1/entities", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateEntityApi(
+  id: number,
+  payload: UpdateEntityRequest,
+): Promise<EntityDto> {
+  return apiFetch<EntityDto>(`/api/v1/entities/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteEntityApi(id: number): Promise<void> {
+  return apiFetch<void>(`/api/v1/entities/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export function previewEntityMergeApi(
+  sourceId: number,
+  payload: EntityMergePreviewRequest,
+): Promise<EntityMergePlanDto> {
+  return apiFetch<EntityMergePlanDto>(`/api/v1/entities/${sourceId}/merge/preview`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function applyEntityMergeApi(
+  sourceId: number,
+  payload: EntityMergeApplyRequest,
+): Promise<EntityMergeApplyResponseDto> {
+  return apiFetch<EntityMergeApplyResponseDto>(`/api/v1/entities/${sourceId}/merge`, {
     method: "POST",
     body: JSON.stringify(payload),
   });

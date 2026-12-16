@@ -2,9 +2,8 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use finance_db::{
-    BudgetError, BudgetWithAllocations, CreateBudgetInput, EntityRecord, UpdateBudgetInput,
-    create_budgets, create_entity_for_user, delete_budget, find_budget, list_budgets,
-    list_entities_for_user, update_budget,
+    BudgetError, BudgetWithAllocations, CreateBudgetInput, UpdateBudgetInput, create_budgets,
+    delete_budget, find_budget, list_budgets, update_budget,
 };
 use finance_domain::{Cents, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -25,32 +24,6 @@ pub struct ListBudgetsQuery {
 pub struct MonthYearInput {
     pub year: i32,
     pub month: i32,
-}
-
-#[derive(Debug, Deserialize, TS)]
-#[ts(export)]
-pub struct CreateEntityRequest {
-    pub entity_name: String,
-    #[ts(type = "number | null", optional)]
-    pub friendship_id: Option<i64>,
-}
-
-#[derive(Debug, Serialize, TS)]
-#[ts(export)]
-pub struct EntityDto {
-    #[ts(type = "number")]
-    pub id: i64,
-    pub entity_name: String,
-    pub built_in: bool,
-    pub active: bool,
-    #[ts(type = "number | null")]
-    pub friendship_id: Option<i64>,
-}
-
-#[derive(Debug, Serialize, TS)]
-#[ts(export)]
-pub struct EntityListResponse {
-    pub entities: Vec<EntityDto>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -121,18 +94,6 @@ pub struct BudgetListResponse {
     pub budgets: Vec<BudgetDto>,
 }
 
-impl From<&EntityRecord> for EntityDto {
-    fn from(e: &EntityRecord) -> Self {
-        Self {
-            id: e.id,
-            entity_name: e.entity_name.clone(),
-            built_in: e.built_in,
-            active: e.active,
-            friendship_id: e.friendship_id,
-        }
-    }
-}
-
 impl From<&BudgetWithAllocations> for BudgetDto {
     fn from(b: &BudgetWithAllocations) -> Self {
         Self {
@@ -161,49 +122,20 @@ fn map_budget_error(err: BudgetError) -> ApiError {
         BudgetError::DuplicateBudget => {
             ApiError::new(StatusCode::CONFLICT, ErrorCode::Conflict, "duplicate_budget")
         }
-        BudgetError::DuplicateName => {
-            ApiError::new(StatusCode::CONFLICT, ErrorCode::Conflict, "duplicate_name")
-        }
         other => {
             let key = match other {
                 BudgetError::InvalidMonthYear => "invalid_month_year",
                 BudgetError::ValueMustBeNonPositive => "budget_value_must_be_non_positive",
                 BudgetError::MissingAllocations => "missing_categories_or_entities",
                 BudgetError::InvalidName => "invalid_name",
+                BudgetError::DuplicateName => "duplicate_name",
                 BudgetError::CategoryNotOwned
                 | BudgetError::EntityNotOwned
-                | BudgetError::DuplicateBudget
-                | BudgetError::DuplicateName => unreachable!(),
+                | BudgetError::DuplicateBudget => unreachable!(),
             };
             ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::Validation, key)
         }
     }
-}
-
-pub async fn entities_index(
-    State(state): State<AppState>,
-    active: ActiveContext,
-) -> Result<Json<EntityListResponse>, ApiError> {
-    let rows = list_entities_for_user(&state.db, active.user_id).await?;
-    Ok(Json(EntityListResponse {
-        entities: rows.iter().map(EntityDto::from).collect(),
-    }))
-}
-
-pub async fn entities_create(
-    State(state): State<AppState>,
-    active: ActiveContext,
-    Json(payload): Json<CreateEntityRequest>,
-) -> Result<(StatusCode, Json<EntityDto>), ApiError> {
-    let created = create_entity_for_user(
-        &state.db,
-        active.user_id,
-        &payload.entity_name,
-        payload.friendship_id,
-    )
-    .await?
-    .map_err(map_budget_error)?;
-    Ok((StatusCode::CREATED, Json(EntityDto::from(&created))))
 }
 
 pub async fn index(

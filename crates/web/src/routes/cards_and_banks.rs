@@ -1,15 +1,17 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use chrono::NaiveDate;
+use chrono::{Days, Local, NaiveDate};
 use finance_db::{
     BankRecord, CardOrBankError, CardRecord, CreateBankAccountInput, CreateUserCardInput,
-    ReferenceRecord, UpdateUserCardInput, UserBankAccountRecord, UserCardRecord,
-    create_user_bank_account, create_user_card, find_or_create_reference_for_date, list_banks,
-    list_cards, list_references_for_card, list_user_bank_accounts, list_user_cards,
-    set_user_bank_account_active, update_user_card,
+    ReferenceRecord, UpdateBankAccountInput, UpdateUserCardInput, UserBankAccountDetailRecord,
+    UserCardDetailRecord, create_user_bank_account, create_user_card, delete_user_bank_account,
+    delete_user_card, find_or_create_reference_for_date, find_owned_user_bank_account_detailed,
+    find_owned_user_card_detailed, list_banks, list_cards, list_references_for_card,
+    list_user_bank_accounts_detailed, list_user_cards_detailed, set_user_bank_account_active,
+    update_user_bank_account, update_user_card,
 };
-use finance_domain::{CardKind, Cents, ErrorCode};
+use finance_domain::{APP_TIMEZONE, CardKind, Cents, ErrorCode, add_months_clamped};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -44,6 +46,7 @@ pub struct UserBankAccountDto {
     pub id: i64,
     #[ts(type = "number")]
     pub bank_id: i64,
+    pub bank_name: String,
     pub name: Option<String>,
     pub agency_number: Option<i32>,
     pub account_number: Option<i32>,
@@ -51,6 +54,10 @@ pub struct UserBankAccountDto {
     pub balance: Cents,
     pub cash_transactions_count: i32,
     pub cash_transactions_total: Cents,
+    #[ts(type = "number")]
+    pub income_total: i64,
+    #[ts(type = "number")]
+    pub outcome_total: i64,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -60,6 +67,7 @@ pub struct UserCardDto {
     pub id: i64,
     #[ts(type = "number")]
     pub card_id: i64,
+    pub card_brand_name: String,
     pub name: String,
     pub card_kind: String,
     pub due_date_day: Option<i32>,
@@ -71,6 +79,8 @@ pub struct UserCardDto {
     pub active: bool,
     pub card_transactions_count: i32,
     pub card_transactions_total: Cents,
+    pub current_closing_date: Option<String>,
+    pub current_due_date: Option<String>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -100,6 +110,23 @@ pub struct CreateUserBankAccountRequest {
     pub account_number: Option<i32>,
     #[ts(optional)]
     pub initial_balance: Option<Cents>,
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[ts(export)]
+pub struct UpdateUserBankAccountRequest {
+    #[ts(type = "number", optional)]
+    pub bank_id: Option<i64>,
+    #[ts(optional)]
+    pub name: Option<String>,
+    #[ts(optional)]
+    pub agency_number: Option<Option<i32>>,
+    #[ts(optional)]
+    pub account_number: Option<Option<i32>>,
+    #[ts(optional)]
+    pub active: Option<bool>,
+    #[ts(optional)]
+    pub balance: Option<Cents>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -175,11 +202,36 @@ impl From<&CardRecord> for CardDto {
     }
 }
 
-impl From<&UserBankAccountRecord> for UserBankAccountDto {
-    fn from(a: &UserBankAccountRecord) -> Self {
+fn compute_cycle_dates(
+    card_kind: &str,
+    due_date_day: Option<i32>,
+    days_until_due_date: Option<i32>,
+) -> (Option<String>, Option<String>) {
+    if card_kind != "credit" {
+        return (None, None);
+    }
+    let (Some(day), Some(days)) = (due_date_day, days_until_due_date) else {
+        return (None, None);
+    };
+    let today = Local::now().with_timezone(&APP_TIMEZONE).date_naive();
+    let Some(due) = u32::try_from(day).ok().and_then(|d| add_months_clamped(today, 0, d)) else {
+        return (None, None);
+    };
+    let closing = u64::try_from(days.max(0))
+        .ok()
+        .and_then(|d| due.checked_sub_days(Days::new(d)));
+    (
+        closing.map(|d| d.to_string()),
+        Some(due.to_string()),
+    )
+}
+
+impl From<&UserBankAccountDetailRecord> for UserBankAccountDto {
+    fn from(a: &UserBankAccountDetailRecord) -> Self {
         Self {
             id: a.id,
             bank_id: a.bank_id,
+            bank_name: a.bank_name.clone(),
             name: a.user_bank_account_name.clone(),
             agency_number: a.agency_number,
             account_number: a.account_number,
@@ -187,15 +239,20 @@ impl From<&UserBankAccountRecord> for UserBankAccountDto {
             balance: Cents::from(a.balance),
             cash_transactions_count: a.cash_transactions_count,
             cash_transactions_total: Cents::from(a.cash_transactions_total),
+            income_total: a.income_total,
+            outcome_total: a.outcome_total,
         }
     }
 }
 
-impl From<&UserCardRecord> for UserCardDto {
-    fn from(c: &UserCardRecord) -> Self {
+impl From<&UserCardDetailRecord> for UserCardDto {
+    fn from(c: &UserCardDetailRecord) -> Self {
+        let (current_closing_date, current_due_date) =
+            compute_cycle_dates(&c.card_kind, c.due_date_day, c.days_until_due_date);
         Self {
             id: c.id,
             card_id: c.card_id,
+            card_brand_name: c.card_brand_name.clone(),
             name: c.user_card_name.clone(),
             card_kind: c.card_kind.clone(),
             due_date_day: c.due_date_day,
@@ -206,6 +263,8 @@ impl From<&UserCardRecord> for UserCardDto {
             active: c.active,
             card_transactions_count: c.card_transactions_count,
             card_transactions_total: Cents::from(c.card_transactions_total),
+            current_closing_date,
+            current_due_date,
         }
     }
 }
@@ -234,6 +293,16 @@ fn map_card_bank_error(err: CardOrBankError) -> ApiError {
             ErrorCode::Conflict,
             "user_card_name_taken",
         ),
+        CardOrBankError::BankAccountInUse => ApiError::new(
+            StatusCode::CONFLICT,
+            ErrorCode::Conflict,
+            "bank_account_has_transactions",
+        ),
+        CardOrBankError::CardInUse => ApiError::new(
+            StatusCode::CONFLICT,
+            ErrorCode::Conflict,
+            "user_card_has_transactions",
+        ),
         other => {
             let key = match other {
                 CardOrBankError::InvalidBankAccountName => "invalid_bank_account_name",
@@ -252,7 +321,9 @@ fn map_card_bank_error(err: CardOrBankError) -> ApiError {
                 CardOrBankError::BankNotFound
                 | CardOrBankError::CardNotFound
                 | CardOrBankError::BankAccountNotOwned
-                | CardOrBankError::DuplicateCardName => unreachable!(),
+                | CardOrBankError::DuplicateCardName
+                | CardOrBankError::BankAccountInUse
+                | CardOrBankError::CardInUse => unreachable!(),
             };
             ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::Validation, key)
         }
@@ -279,8 +350,19 @@ pub async fn bank_accounts_index(
     State(state): State<AppState>,
     auth: BearerAuth,
 ) -> Result<Json<Vec<UserBankAccountDto>>, ApiError> {
-    let rows = list_user_bank_accounts(&state.db, auth.user_id).await?;
+    let rows = list_user_bank_accounts_detailed(&state.db, auth.user_id).await?;
     Ok(Json(rows.iter().map(UserBankAccountDto::from).collect()))
+}
+
+pub async fn bank_accounts_show(
+    State(state): State<AppState>,
+    auth: BearerAuth,
+    Path(id): Path<i64>,
+) -> Result<Json<UserBankAccountDto>, ApiError> {
+    let row = find_owned_user_bank_account_detailed(&state.db, auth.user_id, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("user_bank_account"))?;
+    Ok(Json(UserBankAccountDto::from(&row)))
 }
 
 pub async fn bank_accounts_create(
@@ -302,7 +384,37 @@ pub async fn bank_accounts_create(
     .await?
     .map_err(map_card_bank_error)?;
 
-    Ok((StatusCode::CREATED, Json(UserBankAccountDto::from(&created))))
+    let detail = find_owned_user_bank_account_detailed(&state.db, auth.user_id, created.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("user_bank_account"))?;
+
+    Ok((StatusCode::CREATED, Json(UserBankAccountDto::from(&detail))))
+}
+
+pub async fn bank_accounts_update(
+    State(state): State<AppState>,
+    auth: BearerAuth,
+    Path(id): Path<i64>,
+    Json(payload): Json<UpdateUserBankAccountRequest>,
+) -> Result<Json<UserBankAccountDto>, ApiError> {
+    let updated = update_user_bank_account(
+        &state.db,
+        auth.user_id,
+        id,
+        UpdateBankAccountInput {
+            bank_id: payload.bank_id,
+            name: payload.name,
+            agency_number: payload.agency_number,
+            account_number: payload.account_number,
+            active: payload.active,
+            balance: payload.balance,
+        },
+    )
+    .await?
+    .ok_or_else(|| ApiError::not_found("user_bank_account"))?
+    .map_err(map_card_bank_error)?;
+
+    Ok(Json(UserBankAccountDto::from(&updated)))
 }
 
 pub async fn bank_accounts_set_active(
@@ -314,15 +426,41 @@ pub async fn bank_accounts_set_active(
     let updated = set_user_bank_account_active(&state.db, auth.user_id, id, payload.active)
         .await?
         .ok_or_else(|| ApiError::not_found("user_bank_account"))?;
-    Ok(Json(UserBankAccountDto::from(&updated)))
+    let detail = find_owned_user_bank_account_detailed(&state.db, auth.user_id, updated.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("user_bank_account"))?;
+    Ok(Json(UserBankAccountDto::from(&detail)))
+}
+
+pub async fn bank_accounts_destroy(
+    State(state): State<AppState>,
+    auth: BearerAuth,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    delete_user_bank_account(&state.db, auth.user_id, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("user_bank_account"))?
+        .map_err(map_card_bank_error)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn user_cards_index(
     State(state): State<AppState>,
     auth: BearerAuth,
 ) -> Result<Json<Vec<UserCardDto>>, ApiError> {
-    let rows = list_user_cards(&state.db, auth.user_id).await?;
+    let rows = list_user_cards_detailed(&state.db, auth.user_id).await?;
     Ok(Json(rows.iter().map(UserCardDto::from).collect()))
+}
+
+pub async fn user_cards_show(
+    State(state): State<AppState>,
+    auth: BearerAuth,
+    Path(id): Path<i64>,
+) -> Result<Json<UserCardDto>, ApiError> {
+    let row = find_owned_user_card_detailed(&state.db, auth.user_id, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("user_card"))?;
+    Ok(Json(UserCardDto::from(&row)))
 }
 
 pub async fn user_cards_create(
@@ -350,7 +488,11 @@ pub async fn user_cards_create(
     .await?
     .map_err(map_card_bank_error)?;
 
-    Ok((StatusCode::CREATED, Json(UserCardDto::from(&created))))
+    let detail = find_owned_user_card_detailed(&state.db, auth.user_id, created.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("user_card"))?;
+
+    Ok((StatusCode::CREATED, Json(UserCardDto::from(&detail))))
 }
 
 pub async fn user_cards_update(
@@ -386,7 +528,23 @@ pub async fn user_cards_update(
     .ok_or_else(|| ApiError::not_found("user_card"))?
     .map_err(map_card_bank_error)?;
 
-    Ok(Json(UserCardDto::from(&updated)))
+    let detail = find_owned_user_card_detailed(&state.db, auth.user_id, updated.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("user_card"))?;
+
+    Ok(Json(UserCardDto::from(&detail)))
+}
+
+pub async fn user_cards_destroy(
+    State(state): State<AppState>,
+    auth: BearerAuth,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    delete_user_card(&state.db, auth.user_id, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("user_card"))?
+        .map_err(map_card_bank_error)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn user_card_references_index(

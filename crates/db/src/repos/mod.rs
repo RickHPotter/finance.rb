@@ -10,6 +10,7 @@ pub mod categories;
 pub mod category_merges;
 pub mod contexts;
 pub mod conversations;
+pub mod entities;
 pub mod exchanges;
 pub mod fiscal_drafts;
 pub mod fiscal_links;

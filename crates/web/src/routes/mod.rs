@@ -10,6 +10,7 @@ pub mod categories;
 pub mod contexts;
 pub mod contract;
 pub mod conversations;
+pub mod entities;
 pub mod exchanges;
 pub mod fiscal_drafts;
 pub mod fiscal_imports;

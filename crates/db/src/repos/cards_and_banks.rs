@@ -34,10 +34,45 @@ pub struct UserBankAccountRecord {
 }
 
 #[derive(Debug, Clone, FromRow)]
+pub struct UserBankAccountDetailRecord {
+    pub id: i64,
+    pub user_id: i64,
+    pub bank_id: i64,
+    pub bank_name: String,
+    pub user_bank_account_name: Option<String>,
+    pub agency_number: Option<i32>,
+    pub account_number: Option<i32>,
+    pub active: bool,
+    pub balance: i32,
+    pub cash_transactions_count: i32,
+    pub cash_transactions_total: i32,
+    pub income_total: i64,
+    pub outcome_total: i64,
+}
+
+#[derive(Debug, Clone, FromRow)]
 pub struct UserCardRecord {
     pub id: i64,
     pub user_id: i64,
     pub card_id: i64,
+    pub user_card_name: String,
+    pub card_kind: String,
+    pub due_date_day: Option<i32>,
+    pub days_until_due_date: Option<i32>,
+    pub min_spend: Option<i32>,
+    pub credit_limit: Option<i32>,
+    pub user_bank_account_id: Option<i64>,
+    pub active: bool,
+    pub card_transactions_count: i32,
+    pub card_transactions_total: i32,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct UserCardDetailRecord {
+    pub id: i64,
+    pub user_id: i64,
+    pub card_id: i64,
+    pub card_brand_name: String,
     pub user_card_name: String,
     pub card_kind: String,
     pub due_date_day: Option<i32>,
@@ -78,6 +113,18 @@ pub enum CardOrBankError {
     BankAccountForbiddenForCardKind,
     CardKindLockedByUsage,
     NotCreditCard,
+    BankAccountInUse,
+    CardInUse,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct UpdateBankAccountInput {
+    pub bank_id: Option<i64>,
+    pub name: Option<String>,
+    pub agency_number: Option<Option<i32>>,
+    pub account_number: Option<Option<i32>>,
+    pub active: Option<bool>,
+    pub balance: Option<Cents>,
 }
 
 #[derive(Debug, Clone)]
@@ -214,6 +261,23 @@ pub async fn list_cards(pool: &PgPool) -> Result<Vec<CardRecord>, DbError> {
     Ok(rows)
 }
 
+const BANK_ACCOUNT_DETAIL_SELECT: &str = "\
+    SELECT uba.id, uba.user_id, uba.bank_id, b.bank_name, uba.user_bank_account_name, \
+           uba.agency_number, uba.account_number, uba.active, uba.balance, \
+           uba.cash_transactions_count, uba.cash_transactions_total, \
+           COALESCE((SELECT SUM(ct.price)::bigint FROM cash_transactions ct WHERE ct.user_bank_account_id = uba.id AND ct.price > 0), 0) AS income_total, \
+           COALESCE((SELECT SUM(ct.price)::bigint FROM cash_transactions ct WHERE ct.user_bank_account_id = uba.id AND ct.price < 0), 0) AS outcome_total \
+    FROM user_bank_accounts uba \
+    INNER JOIN banks b ON b.id = uba.bank_id";
+
+const USER_CARD_DETAIL_SELECT: &str = "\
+    SELECT uc.id, uc.user_id, uc.card_id, c.card_name AS card_brand_name, uc.user_card_name, \
+           uc.card_kind, uc.due_date_day, uc.days_until_due_date, uc.min_spend, \
+           uc.credit_limit, uc.user_bank_account_id, uc.active, \
+           uc.card_transactions_count, uc.card_transactions_total \
+    FROM user_cards uc \
+    INNER JOIN cards c ON c.id = uc.card_id";
+
 pub async fn list_user_bank_accounts(
     pool: &PgPool,
     user_id: i64,
@@ -229,6 +293,180 @@ pub async fn list_user_bank_accounts(
     .fetch_all(pool)
     .await?;
     Ok(rows)
+}
+
+pub async fn list_user_bank_accounts_detailed(
+    pool: &PgPool,
+    user_id: i64,
+) -> Result<Vec<UserBankAccountDetailRecord>, DbError> {
+    let sql = format!("{BANK_ACCOUNT_DETAIL_SELECT} WHERE uba.user_id = $1 ORDER BY uba.active DESC, uba.id ASC");
+    sqlx::query_as::<_, UserBankAccountDetailRecord>(&sql)
+        .bind(user_id)
+        .fetch_all(pool)
+        .await
+        .map_err(DbError::Sqlx)
+}
+
+pub async fn find_owned_user_bank_account_detailed(
+    pool: &PgPool,
+    user_id: i64,
+    account_id: i64,
+) -> Result<Option<UserBankAccountDetailRecord>, DbError> {
+    let sql = format!("{BANK_ACCOUNT_DETAIL_SELECT} WHERE uba.id = $1 AND uba.user_id = $2 LIMIT 1");
+    sqlx::query_as::<_, UserBankAccountDetailRecord>(&sql)
+        .bind(account_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(DbError::Sqlx)
+}
+
+pub async fn update_user_bank_account(
+    pool: &PgPool,
+    user_id: i64,
+    account_id: i64,
+    input: UpdateBankAccountInput,
+) -> Result<Option<Result<UserBankAccountDetailRecord, CardOrBankError>>, DbError> {
+    let Some(existing) = find_owned_user_bank_account_detailed(pool, user_id, account_id).await? else {
+        return Ok(None);
+    };
+
+    let next_bank_id = input.bank_id.unwrap_or(existing.bank_id);
+    if input.bank_id.is_some() {
+        let bank_exists: Option<i64> = sqlx::query_scalar("SELECT id FROM banks WHERE id = $1 LIMIT 1")
+            .bind(next_bank_id)
+            .fetch_optional(pool)
+            .await?;
+        if bank_exists.is_none() {
+            return Ok(Some(Err(CardOrBankError::BankNotFound)));
+        }
+    }
+
+    let next_name = match input.name {
+        Some(raw) => match validate_non_empty_name(&raw) {
+            Some(valid) => Some(valid),
+            None => return Ok(Some(Err(CardOrBankError::InvalidBankAccountName))),
+        },
+        None => existing.user_bank_account_name,
+    };
+
+    let next_agency = input.agency_number.unwrap_or(existing.agency_number);
+    let next_account = input.account_number.unwrap_or(existing.account_number);
+    let next_active = input.active.unwrap_or(existing.active);
+    let next_balance = match input.balance {
+        Some(b) => match cents_to_pg(b) {
+            Ok(v) => v,
+            Err(_) => return Ok(Some(Err(CardOrBankError::InvalidCreditAmount))),
+        },
+        None => existing.balance,
+    };
+
+    sqlx::query(
+        "UPDATE user_bank_accounts \
+         SET bank_id = $1, user_bank_account_name = $2, agency_number = $3, account_number = $4, \
+             active = $5, balance = $6, updated_at = NOW() \
+         WHERE id = $7 AND user_id = $8",
+    )
+    .bind(next_bank_id)
+    .bind(next_name)
+    .bind(next_agency)
+    .bind(next_account)
+    .bind(next_active)
+    .bind(next_balance)
+    .bind(account_id)
+    .bind(user_id)
+    .execute(pool)
+    .await?;
+
+    Ok(find_owned_user_bank_account_detailed(pool, user_id, account_id)
+        .await?
+        .map(Ok))
+}
+
+pub async fn delete_user_bank_account(
+    pool: &PgPool,
+    user_id: i64,
+    account_id: i64,
+) -> Result<Option<Result<(), CardOrBankError>>, DbError> {
+    if !bank_account_owned_by_user(pool, user_id, account_id).await? {
+        return Ok(None);
+    }
+
+    let in_use: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM cash_transactions WHERE user_bank_account_id = $1) \
+             OR EXISTS(SELECT 1 FROM user_cards WHERE user_bank_account_id = $1)",
+    )
+    .bind(account_id)
+    .fetch_one(pool)
+    .await?;
+
+    if in_use {
+        return Ok(Some(Err(CardOrBankError::BankAccountInUse)));
+    }
+
+    sqlx::query("DELETE FROM user_bank_accounts WHERE id = $1 AND user_id = $2")
+        .bind(account_id)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+
+    Ok(Some(Ok(())))
+}
+
+pub async fn list_user_cards_detailed(
+    pool: &PgPool,
+    user_id: i64,
+) -> Result<Vec<UserCardDetailRecord>, DbError> {
+    let sql = format!("{USER_CARD_DETAIL_SELECT} WHERE uc.user_id = $1 ORDER BY uc.active DESC, uc.id ASC");
+    sqlx::query_as::<_, UserCardDetailRecord>(&sql)
+        .bind(user_id)
+        .fetch_all(pool)
+        .await
+        .map_err(DbError::Sqlx)
+}
+
+pub async fn find_owned_user_card_detailed(
+    pool: &PgPool,
+    user_id: i64,
+    user_card_id: i64,
+) -> Result<Option<UserCardDetailRecord>, DbError> {
+    let sql = format!("{USER_CARD_DETAIL_SELECT} WHERE uc.id = $1 AND uc.user_id = $2 LIMIT 1");
+    sqlx::query_as::<_, UserCardDetailRecord>(&sql)
+        .bind(user_card_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(DbError::Sqlx)
+}
+
+pub async fn delete_user_card(
+    pool: &PgPool,
+    user_id: i64,
+    user_card_id: i64,
+) -> Result<Option<Result<(), CardOrBankError>>, DbError> {
+    if find_owned_user_card(pool, user_id, user_card_id)
+        .await?
+        .is_none()
+    {
+        return Ok(None);
+    }
+
+    if user_card_has_transactions(pool, user_card_id).await? {
+        return Ok(Some(Err(CardOrBankError::CardInUse)));
+    }
+
+    sqlx::query(r#"DELETE FROM "references" WHERE user_card_id = $1"#)
+        .bind(user_card_id)
+        .execute(pool)
+        .await?;
+
+    sqlx::query("DELETE FROM user_cards WHERE id = $1 AND user_id = $2")
+        .bind(user_card_id)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+
+    Ok(Some(Ok(())))
 }
 
 pub async fn create_user_bank_account(

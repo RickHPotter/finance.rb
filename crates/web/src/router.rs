@@ -14,7 +14,7 @@ use crate::context::CONTEXT_ID_HEADER;
 use crate::error::ApiError;
 use crate::routes::{
     attachments, audits, auth, balances, budgets, card_transactions, cards_and_banks, cash_transactions,
-    categories, contexts, contract, conversations, exchanges, fiscal_drafts, fiscal_imports,
+    categories, contexts, contract, conversations, entities, exchanges, fiscal_drafts, fiscal_imports,
     friendships, health, line_items, monthly_analysis, piggy_banks, profile, references, reminders,
     subscriptions,
 };
@@ -25,6 +25,7 @@ const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
 
 pub fn api_routes() -> Router<AppState> {
     auth_and_social_routes()
+        .merge(data_routes())
         .merge(ledger_routes())
         .merge(audit_exchange_and_piggy_routes())
         .merge(fiscal_and_reminder_routes())
@@ -89,7 +90,7 @@ fn auth_and_social_routes() -> Router<AppState> {
         )
 }
 
-fn ledger_routes() -> Router<AppState> {
+fn data_routes() -> Router<AppState> {
     Router::new()
         .route("/banks", get(cards_and_banks::banks_index))
         .route("/cards", get(cards_and_banks::cards_index))
@@ -97,6 +98,12 @@ fn ledger_routes() -> Router<AppState> {
             "/user_bank_accounts",
             get(cards_and_banks::bank_accounts_index)
                 .post(cards_and_banks::bank_accounts_create),
+        )
+        .route(
+            "/user_bank_accounts/{id}",
+            get(cards_and_banks::bank_accounts_show)
+                .patch(cards_and_banks::bank_accounts_update)
+                .delete(cards_and_banks::bank_accounts_destroy),
         )
         .route(
             "/user_bank_accounts/{id}/active",
@@ -108,7 +115,9 @@ fn ledger_routes() -> Router<AppState> {
         )
         .route(
             "/user_cards/{id}",
-            patch(cards_and_banks::user_cards_update),
+            get(cards_and_banks::user_cards_show)
+                .patch(cards_and_banks::user_cards_update)
+                .delete(cards_and_banks::user_cards_destroy),
         )
         .route(
             "/user_cards/{id}/references",
@@ -123,6 +132,10 @@ fn ledger_routes() -> Router<AppState> {
             "/user_cards/{id}/references/merge",
             post(references::merge),
         )
+}
+
+fn ledger_routes() -> Router<AppState> {
+    Router::new()
         .route(
             "/cash_transactions",
             get(cash_transactions::index).post(cash_transactions::create),
@@ -171,7 +184,21 @@ fn ledger_routes() -> Router<AppState> {
         )
         .route(
             "/entities",
-            get(budgets::entities_index).post(budgets::entities_create),
+            get(entities::index).post(entities::create),
+        )
+        .route(
+            "/entities/{id}",
+            get(entities::show)
+                .patch(entities::update)
+                .delete(entities::destroy),
+        )
+        .route(
+            "/entities/{id}/merge/preview",
+            post(entities::merge_preview),
+        )
+        .route(
+            "/entities/{id}/merge",
+            post(entities::merge_apply),
         )
         .route("/budgets", get(budgets::index).post(budgets::create))
         .route(

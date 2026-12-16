@@ -23,6 +23,8 @@ pub struct ListCardTransactionsQuery {
     pub month: Option<i32>,
     pub paid: Option<bool>,
     pub search: Option<String>,
+    pub category_id: Option<i64>,
+    pub entity_id: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -201,6 +203,8 @@ pub async fn index(
         month: query.month,
         paid: query.paid,
         search: query.search,
+        category_id: query.category_id,
+        entity_id: query.entity_id,
     };
 
     let rows = list_card_transactions(&state.db, active.user_id, active.id(), &filter).await?;

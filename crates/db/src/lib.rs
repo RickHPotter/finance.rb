@@ -37,10 +37,19 @@ pub use repos::card_transactions::{
 };
 pub use repos::cards_and_banks::{
     BankRecord, CardOrBankError, CardRecord, CreateBankAccountInput, CreateUserCardInput,
-    ReferenceRecord, UpdateUserCardInput, UserBankAccountRecord, UserCardRecord,
-    create_user_bank_account, create_user_card, find_or_create_reference_for_date,
-    find_owned_user_card, list_banks, list_cards, list_references_for_card,
-    list_user_bank_accounts, list_user_cards, set_user_bank_account_active, update_user_card,
+    ReferenceRecord, UpdateBankAccountInput, UpdateUserCardInput, UserBankAccountDetailRecord,
+    UserBankAccountRecord, UserCardDetailRecord, UserCardRecord, create_user_bank_account,
+    create_user_card, delete_user_bank_account, delete_user_card,
+    find_or_create_reference_for_date, find_owned_user_bank_account_detailed,
+    find_owned_user_card, find_owned_user_card_detailed, list_banks, list_cards,
+    list_references_for_card, list_user_bank_accounts, list_user_bank_accounts_detailed,
+    list_user_cards, list_user_cards_detailed, set_user_bank_account_active,
+    update_user_bank_account, update_user_card,
+};
+pub use repos::entities::{
+    EntityDetailRecord, EntityError, EntityMergeApplyOutcome, EntityMergePlan, EntityMergeRowPlan,
+    UpdateEntityInput, apply_entity_merge, delete_entity, find_entity_detailed,
+    list_entities_detailed, preview_entity_merge, update_entity,
 };
 pub use repos::cash_transactions::{
     CashInstallmentRecord, CashTransactionFilter, CashTransactionRecord, CashTxError,

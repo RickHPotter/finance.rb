@@ -49,6 +49,9 @@ pub struct CashTransactionFilter {
     pub month: Option<i32>,
     pub paid: Option<bool>,
     pub search: Option<String>,
+    pub user_bank_account_id: Option<i64>,
+    pub category_id: Option<i64>,
+    pub entity_id: Option<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -142,6 +145,20 @@ pub async fn list_cash_transactions(
            AND ($4::integer IS NULL OR month = $4) \
            AND ($5::boolean IS NULL OR paid = $5) \
            AND ($6::text IS NULL OR description ILIKE $6) \
+           AND ($7::bigint IS NULL OR user_bank_account_id = $7) \
+           AND ($8::bigint IS NULL OR EXISTS ( \
+             SELECT 1 FROM category_transactions ct \
+             LEFT JOIN categories c ON c.id = ct.category_id \
+             WHERE ct.transactable_type = 'CashTransaction' \
+               AND ct.transactable_id = cash_transactions.id \
+               AND (ct.category_id = $8 OR c.parent_category_id = $8) \
+           )) \
+           AND ($9::bigint IS NULL OR EXISTS ( \
+             SELECT 1 FROM entity_transactions et \
+             WHERE et.transactable_type = 'CashTransaction' \
+               AND et.transactable_id = cash_transactions.id \
+               AND et.entity_id = $9 \
+           )) \
          ORDER BY date DESC, id DESC",
     )
     .bind(user_id)
@@ -150,6 +167,9 @@ pub async fn list_cash_transactions(
     .bind(filter.month)
     .bind(filter.paid)
     .bind(search_pattern)
+    .bind(filter.user_bank_account_id)
+    .bind(filter.category_id)
+    .bind(filter.entity_id)
     .fetch_all(pool)
     .await?;
 
