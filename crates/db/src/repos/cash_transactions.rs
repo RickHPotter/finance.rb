@@ -936,12 +936,10 @@ async fn apply_partial_pay_tx(
     owned_ids: &[i64],
     total_cents: i64,
     paid_total: i64,
-    payment_date: NaiveDate,
+    payment_dt: NaiveDateTime,
     split_installment_id: Option<i64>,
 ) -> Result<Result<(), CashTxError>, DbError> {
-    let Some(payment_ts) = payment_date.and_hms_opt(0, 0, 0) else {
-        return Ok(Err(CashTxError::InvalidBulkDate));
-    };
+    let payment_date = payment_dt.date();
     let pay_year = payment_date.year();
     let pay_month = i32::try_from(payment_date.month()).unwrap_or(1);
     let target_id = split_installment_id.unwrap_or(rows[0].id);
@@ -972,7 +970,7 @@ async fn apply_partial_pay_tx(
             "UPDATE installments SET paid = true, date = $1, year = $2, month = $3, updated_at = NOW() \
              WHERE id = ANY($4)",
         )
-        .bind(payment_ts)
+        .bind(payment_dt)
         .bind(pay_year)
         .bind(pay_month)
         .bind(&other_ids)
@@ -985,7 +983,7 @@ async fn apply_partial_pay_tx(
          WHERE id = $5",
     )
     .bind(paid_part_i32)
-    .bind(payment_ts)
+    .bind(payment_dt)
     .bind(pay_year)
     .bind(pay_month)
     .bind(target.id)
@@ -1001,7 +999,7 @@ pub async fn pay_multiple_cash_installments(
     user_id: i64,
     context_id: i64,
     installment_ids: &[i64],
-    payment_date: NaiveDate,
+    payment_dt: NaiveDateTime,
     price_cents: Option<i64>,
     split_installment_id: Option<i64>,
 ) -> Result<Result<usize, CashTxError>, DbError> {
@@ -1029,11 +1027,8 @@ pub async fn pay_multiple_cash_installments(
     }
 
     let total_cents: i64 = rows.iter().map(|r| i64::from(r.price)).sum();
-    let Some(payment_ts) = payment_date.and_hms_opt(0, 0, 0) else {
-        return Ok(Err(CashTxError::InvalidBulkDate));
-    };
-    let pay_year = payment_date.year();
-    let pay_month = i32::try_from(payment_date.month()).unwrap_or(1);
+    let pay_year = payment_dt.year();
+    let pay_month = i32::try_from(payment_dt.month()).unwrap_or(1);
 
     let mut tx = pool.begin().await?;
     let owned_ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
@@ -1043,7 +1038,7 @@ pub async fn pay_multiple_cash_installments(
             "UPDATE installments SET paid = true, date = $1, year = $2, month = $3, updated_at = NOW() \
              WHERE id = ANY($4)",
         )
-        .bind(payment_ts)
+        .bind(payment_dt)
         .bind(pay_year)
         .bind(pay_month)
         .bind(&owned_ids)
@@ -1056,7 +1051,7 @@ pub async fn pay_multiple_cash_installments(
             &owned_ids,
             total_cents,
             paid_total,
-            payment_date,
+            payment_dt,
             split_installment_id,
         )
         .await?
@@ -1088,7 +1083,7 @@ pub async fn transfer_multiple_cash_installments(
     installment_ids: &[i64],
     reference_year: i32,
     reference_month: i32,
-    new_date: NaiveDate,
+    new_ts: NaiveDateTime,
 ) -> Result<Result<usize, CashTxError>, DbError> {
     if installment_ids.is_empty() {
         return Ok(Err(CashTxError::InvalidBulkSelection));
@@ -1096,9 +1091,6 @@ pub async fn transfer_multiple_cash_installments(
     if !(1..=12).contains(&reference_month) {
         return Ok(Err(CashTxError::InvalidBulkDate));
     }
-    let Some(new_ts) = new_date.and_hms_opt(0, 0, 0) else {
-        return Ok(Err(CashTxError::InvalidBulkDate));
-    };
 
     let mut tx = pool.begin().await?;
     let res = sqlx::query(

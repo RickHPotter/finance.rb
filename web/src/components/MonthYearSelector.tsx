@@ -1,6 +1,5 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth-context";
-import { getTranslations } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
 
 export function MonthYearHeader({
@@ -69,10 +68,25 @@ export function MonthYearSelector({
   onSelectAll: () => void;
 }) {
   const { locale } = useAuth();
-  const t = getTranslations(locale);
-  const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
+  const isPt = locale === "pt-BR";
+  const intlLocale = isPt ? "pt-BR" : "en-US";
   const dragStartRef = useRef<number | null>(null);
   const [dragEndHandled, setDragEndHandled] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== "s") return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
+      e.preventDefault();
+      onSelectAll();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onSelectAll]);
 
   const availableYears =
     years && years.length > 0 ? years : [year - 1, year, year + 1];
@@ -111,13 +125,14 @@ export function MonthYearSelector({
           <button
             type="button"
             onClick={onSelectAll}
-            className={`rounded-sm p-1 text-lg leading-none shadow-sm ring-1 transition-colors ${
+            title={isPt ? "Selecionar todos (s)" : "Select All (s)"}
+            className={`rounded-sm px-2 py-1 text-lg leading-none shadow-sm ring-1 transition-colors ${
               isAllActive
                 ? "bg-blue-200 font-semibold text-blue-900 ring-purple-600 dark:bg-sky-900 dark:text-sky-100 dark:ring-slate-500"
                 : "text-slate-900 ring-purple-600 hover:bg-gray-100 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
             }`}
           >
-            {t.allMonths}
+            {isPt ? "Selecionar todos" : "Select All"}
           </button>
         </div>
 

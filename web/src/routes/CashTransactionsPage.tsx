@@ -74,6 +74,13 @@ import { useNotifications } from "@/lib/notifications";
 import type { BudgetDto } from "@/types/generated/BudgetDto";
 import type { CashInstallmentIndexItemDto } from "@/types/generated/CashInstallmentIndexItemDto";
 
+function currentDateTimeLocal(): string {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  return `${todayIsoDate()}T${hh}:${mm}`;
+}
+
 type CashSortField = "installment_date" | "transaction_date" | "description" | "price";
 type SortDirection = "asc" | "desc";
 
@@ -1399,7 +1406,7 @@ export function CashTransactionsPage({
         onClearSelection={() => setCheckedInstallmentIds([])}
         onBulkPay={() => bulkTogglePaidMutation.mutate()}
         onOpenPayModal={() => {
-          setPayDate(todayIsoDate());
+          setPayDate(currentDateTimeLocal());
           setPayAmountCents(selectedSumCents);
           setSplitInstallmentId(
             selectedRows[0] ? String(selectedRows[0].installment_id) : "",
@@ -1411,7 +1418,7 @@ export function CashTransactionsPage({
           setTransferReferenceDate(
             `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`,
           );
-          setTransferDate(todayIsoDate());
+          setTransferDate(currentDateTimeLocal());
           setTransferModalOpen(true);
         }}
         onOpenAllocations={() => setAllocationsOpen(true)}
@@ -1622,6 +1629,7 @@ export function CashTransactionsPage({
                                 txId={row.cash_transaction_id}
                                 description={row.description}
                                 paid={row.paid}
+                                canUnpay={row.investment_type_id === null}
                                 canBeDestroyed={row.can_be_destroyed}
                                 isPt={isPt}
                                 onTogglePaid={() =>
@@ -1748,6 +1756,7 @@ export function CashTransactionsPage({
             label={isPt ? "Data de pagamento" : "Payment date"}
             value={payDate}
             onChange={setPayDate}
+            showTime
             required
           />
 
@@ -1791,6 +1800,7 @@ export function CashTransactionsPage({
             label={t.dateLabel}
             value={transferDate}
             onChange={setTransferDate}
+            showTime
             required
           />
 

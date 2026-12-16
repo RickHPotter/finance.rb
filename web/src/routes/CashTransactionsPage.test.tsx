@@ -145,6 +145,35 @@ function buildMockFetch() {
             line_items: [],
             attachments_count: 0,
           },
+          {
+            installment_id: 203,
+            cash_transaction_id: 13,
+            user_bank_account_id: 3,
+            user_bank_account_name: "Nubank",
+            user_card_id: null,
+            cash_transaction_type: null,
+            description: "CDB Invest",
+            comment: null,
+            installment_date: "2027-02-05",
+            installment_time: "12:00",
+            transaction_date: "2027-02-05",
+            month: 2,
+            year: 2027,
+            number: 1,
+            cash_installments_count: 1,
+            price: -50000,
+            transaction_price: -50000,
+            balance: 80000,
+            paid: true,
+            transaction_paid: true,
+            order_id: 3,
+            investment_type_id: 1,
+            can_be_destroyed: false,
+            categories: [],
+            entities: [],
+            line_items: [],
+            attachments_count: 0,
+          },
         ],
         month_year_counts: [
           {
@@ -360,6 +389,12 @@ describe("CashTransactionsPage", () => {
     expect(budgetProgressBar).toHaveAttribute("aria-valuenow", "40");
     expect(screen.getByText("40%")).toBeInTheDocument();
 
+    // Investment row (paid) hides "Mark unpaid" in three-dot menu
+    fireEvent.click(screen.getByRole("button", { name: "Actions for CDB Invest" }));
+    expect(screen.getByRole("menuitem", { name: "Show" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Mark unpaid" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Actions for CDB Invest" }));
+
     // Vertical three-dot action menu opens Show, Pay, Duplicate, Delete (for can_be_destroyed)
     fireEvent.click(screen.getByRole("button", { name: "Actions for Monthly Rent" }));
     expect(screen.getByRole("menuitem", { name: "Show" })).toHaveAttribute("href", "/cash/10");
@@ -400,10 +435,12 @@ describe("CashTransactionsPage", () => {
     expect(screen.getByRole("button", { name: "Allocations" })).toBeInTheDocument();
     expect(document.querySelectorAll("#totalPriceSum")).toHaveLength(1);
 
-    // Pay button opens Pay selected modal (date + amount) and posts to /api/v1/cash_installments/pay_multiple
+    // Pay button opens Pay selected modal (separate date + time + amount) and posts to /api/v1/cash_installments/pay_multiple
     fireEvent.click(screen.getByRole("button", { name: "Pay" }));
     const payDialog = screen.getByRole("dialog", { name: "Pay selected" });
     expect(payDialog).toBeInTheDocument();
+    expect(document.getElementById("bulk-pay-date")).toHaveAttribute("type", "date");
+    expect(document.getElementById("bulk-pay-date-time")).toHaveAttribute("type", "time");
     fireEvent.change(document.getElementById("bulk-pay-amount") as HTMLInputElement, {
       target: { value: "500.00" },
     });
@@ -417,10 +454,12 @@ describe("CashTransactionsPage", () => {
       expect(String(payCall?.[1]?.body)).toContain('"price_cents":-50000');
     });
 
-    // Re-select row -> Transfer modal opens
+    // Re-select row -> Transfer modal opens with separate date + time inputs
     fireEvent.click(screen.getByLabelText("Select Monthly Rent 1/2"));
     fireEvent.click(screen.getByRole("button", { name: "Transfer" }));
     expect(screen.getByRole("dialog", { name: "Transfer installments" })).toBeInTheDocument();
+    expect(document.getElementById("bulk-transfer-date")).toHaveAttribute("type", "date");
+    expect(document.getElementById("bulk-transfer-date-time")).toHaveAttribute("type", "time");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     // Allocations modal includes Transfer bank account & Add to subscription

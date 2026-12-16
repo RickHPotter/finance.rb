@@ -51,6 +51,14 @@ describe("OROCHIMARU-10 Slice 1 financial inputs & chrome", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Expense (-)" }));
     expect(onChange).toHaveBeenLastCalledWith(25075);
+
+    // Words are stripped and '-' / '+' toggles Expense/Income
+    fireEvent.change(input, { target: { value: "abc12.34-" } });
+    expect((input as HTMLInputElement).value).toBe("12.34");
+    expect(onChange).toHaveBeenLastCalledWith(-1234);
+
+    fireEvent.keyDown(input, { key: "+" });
+    expect(onChange).toHaveBeenLastCalledWith(1234);
   });
 
   it("navigates years, picks months, and shows period summary header", () => {
@@ -84,8 +92,11 @@ describe("OROCHIMARU-10 Slice 1 financial inputs & chrome", () => {
     fireEvent.click(screen.getByTitle("April: 120"));
     expect(onMonth).toHaveBeenCalledWith(null);
 
-    fireEvent.click(screen.getByRole("button", { name: "All" }));
-    expect(onAll).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Select All" }));
+    expect(onAll).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(window, { key: "s" });
+    expect(onAll).toHaveBeenCalledTimes(2);
 
     const onOnly = vi.fn();
     render(

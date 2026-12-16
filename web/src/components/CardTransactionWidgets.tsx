@@ -793,6 +793,7 @@ export function CashInstallmentRowActionsMenu({
   txId,
   description,
   paid,
+  canUnpay = true,
   canBeDestroyed,
   isPt,
   onTogglePaid,
@@ -801,6 +802,7 @@ export function CashInstallmentRowActionsMenu({
   txId: number;
   description: string;
   paid: boolean;
+  canUnpay?: boolean;
   canBeDestroyed: boolean;
   isPt: boolean;
   onTogglePaid: () => void;
@@ -839,26 +841,28 @@ export function CashInstallmentRowActionsMenu({
               <Eye className="h-3.5 w-3.5" />
               <span>{isPt ? "Visualizar" : "Show"}</span>
             </SafeLink>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                closeNow();
-                onTogglePaid();
-              }}
-              className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs font-medium hover:bg-accent hover:text-accent-foreground"
-            >
-              <CheckSquare className="h-3.5 w-3.5" />
-              <span>
-                {paid
-                  ? isPt
-                    ? "Marcar como não pago"
-                    : "Mark unpaid"
-                  : isPt
-                    ? "Pagar"
-                    : "Pay"}
-              </span>
-            </button>
+            {(!paid || canUnpay) && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  closeNow();
+                  onTogglePaid();
+                }}
+                className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+              >
+                <CheckSquare className="h-3.5 w-3.5" />
+                <span>
+                  {paid
+                    ? isPt
+                      ? "Marcar como não pago"
+                      : "Mark unpaid"
+                    : isPt
+                      ? "Pagar"
+                      : "Pay"}
+                </span>
+              </button>
+            )}
             <SafeLink
               to={`/cash/new?duplicate_from=${txId}`}
               role="menuitem"
@@ -1286,6 +1290,7 @@ export function PayInAdvanceModal({
           label={isPt ? "Data do pagamento" : "Payment date"}
           value={date}
           onChange={setDate}
+          showTime
           required
         />
 

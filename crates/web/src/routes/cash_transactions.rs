@@ -1,7 +1,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveDateTime};
 use finance_db::{
     CashInstallmentIndexFilter, CashInstallmentRecord, CashTransactionFilter,
     CashTransactionRecord, CashTxError, CreateCashTransactionInput, UpdateCashTransactionInput,
@@ -584,19 +584,38 @@ pub struct BulkCashInstallmentUpdateResponse {
     pub updated_count: usize,
 }
 
+fn parse_datetime(raw: &str) -> Result<NaiveDateTime, ApiError> {
+    let trimmed = raw.trim();
+    if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M") {
+        return Ok(dt);
+    }
+    if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M:%S") {
+        return Ok(dt);
+    }
+    parse_date(trimmed).and_then(|d| {
+        d.and_hms_opt(0, 0, 0).ok_or_else(|| {
+            ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                ErrorCode::Validation,
+                "invalid_date",
+            )
+        })
+    })
+}
+
 pub async fn pay_multiple(
     State(state): State<AppState>,
     active: ActiveContext,
     Json(body): Json<PayMultipleCashInstallmentsRequest>,
 ) -> Result<Json<BulkCashInstallmentUpdateResponse>, ApiError> {
     active.ensure_writable()?;
-    let payment_date = parse_date(&body.date)?;
+    let payment_dt = parse_datetime(&body.date)?;
     let updated_count = pay_multiple_cash_installments(
         &state.db,
         active.user_id,
         active.id(),
         &body.installment_ids,
-        payment_date,
+        payment_dt,
         body.price_cents,
         body.split_installment_id,
     )
@@ -611,7 +630,7 @@ pub async fn transfer_multiple(
     Json(body): Json<TransferMultipleCashInstallmentsRequest>,
 ) -> Result<Json<BulkCashInstallmentUpdateResponse>, ApiError> {
     active.ensure_writable()?;
-    let new_date = parse_date(&body.date)?;
+    let new_dt = parse_datetime(&body.date)?;
     let mut parts = body.reference_date.trim().split('-');
     let reference_year: i32 = parts
         .next()
@@ -642,7 +661,7 @@ pub async fn transfer_multiple(
         &body.installment_ids,
         reference_year,
         reference_month,
-        new_date,
+        new_dt,
     )
     .await?
     .map_err(map_cash_tx_error)?;

@@ -99,10 +99,51 @@ export function CurrencyInput({
             inputMode="decimal"
             value={text}
             onFocus={(e) => e.currentTarget.select()}
+            onKeyDown={(e) => {
+              if (e.ctrlKey || e.metaKey || e.altKey) return;
+              if (e.key === "-" && !forceExpense) {
+                e.preventDefault();
+                setIsExpense(true);
+                applySignedValue(text, true);
+                return;
+              }
+              if (e.key === "+" && !forceExpense) {
+                e.preventDefault();
+                setIsExpense(false);
+                applySignedValue(text, false);
+                return;
+              }
+              const allowedControl = [
+                "Backspace",
+                "Delete",
+                "Tab",
+                "Enter",
+                "Escape",
+                "ArrowLeft",
+                "ArrowRight",
+                "ArrowUp",
+                "ArrowDown",
+                "Home",
+                "End",
+              ];
+              if (allowedControl.includes(e.key)) return;
+              if (!/^[0-9.,]$/.test(e.key)) {
+                e.preventDefault();
+              }
+            }}
             onChange={(e) => {
-              const next = e.target.value;
-              setText(next);
-              applySignedValue(next, isExpense);
+              const raw = e.target.value;
+              let nextMode = isExpense;
+              if (!forceExpense) {
+                if (raw.includes("-")) nextMode = true;
+                else if (raw.includes("+")) nextMode = false;
+              }
+              if (nextMode !== isExpense) {
+                setIsExpense(nextMode);
+              }
+              const sanitized = raw.replace(/[^0-9.,]/g, "");
+              setText(sanitized);
+              applySignedValue(sanitized, nextMode);
             }}
             className="pl-8 font-mono"
           />

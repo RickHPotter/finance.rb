@@ -571,7 +571,8 @@ pub async fn pay_in_advance(
     Json(payload): Json<PayCardInAdvanceRequest>,
 ) -> Result<(StatusCode, Json<CardTransactionDetailResponse>), ApiError> {
     active.ensure_writable()?;
-    let date = parse_date(&payload.date)?;
+    let date_prefix = payload.date.trim().split('T').next().unwrap_or("");
+    let date = parse_date(date_prefix)?;
 
     let (parent, installments) = pay_card_in_advance(
         &state.db,
@@ -633,7 +634,8 @@ pub async fn create(
     Json(payload): Json<CreateCardTransactionRequest>,
 ) -> Result<(StatusCode, Json<CardTransactionDetailResponse>), ApiError> {
     active.ensure_writable()?;
-    let date = parse_date(&payload.date)?;
+    let date_prefix = payload.date.trim().split('T').next().unwrap_or("");
+    let date = parse_date(date_prefix)?;
 
     let (parent, installments) = create_card_transaction(
         &state.db,
