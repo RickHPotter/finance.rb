@@ -69,6 +69,15 @@ Shared structure across all four screens:
   - **Filters & Bulk Selection**: Clean header + `New Subscription`, `#search_term`, localized `Categories` `MultiSelect`, `Entities` `MultiSelect` with avatars, stylized `Status` `<Select>`, permanent `Clear`, and floating `BulkActionBar` (`Pause` / `Resume` / `Finish`) with Shift-click selection.
   - **Category Colours & Icon Actions**: Honours `row_color_mode` (`row_coloured` default using primary/main category colour vs `badges_only`), renders `main_category_name` + deduplicated `CategoryPopoverCell` on a single horizontal row, refined tinted status/kind pills (`Active`/`Paused`/`Finished` with status dots; `Income`/`Expense` with directional icons), `EntityPopoverCell`, and replaces text action buttons with compact `h-7 w-7` icon buttons (`Show`, `Edit`, `Pause`/`Resume`/`Finish`, `Delete` when `can_be_destroyed`).
 
+### Group D — Hub (`D1–D4`)
+- **D1 — Hub: Balance (`/analysis`)**
+  - **Monthly Analysis**: Keep existing Monthly Analysis breakdown as-is.
+  - **History Content & Menu Icon**: Widen `BalanceTrendSvgChart` and `BalanceExtremesSvgChart` SVG `viewBox` (`width: 1200`) to fill full card width; make the **Low / Current / High** summary tiles more compact; change the `Balance` submenu icon in `AppTabs.tsx` from `TrendingUp` to `PieChart`.
+- **D2 — Hub: Contexts (`/contexts`)**
+  - Keep current Rust/React UI.
+  - **Audit Note**: `create_context` in `crates/db/src/repos/contexts.rs` currently inserts only the `contexts` row (`cloned_at = NOW()`) and does not yet deep-clone the source context's ledger data (`Logic::ContextCloneService` parity). Pending user decision whether to implement Rust deep-cloning in `D2` or defer.
+- **D3 & D4 — Hub: HealthCheck & Audit**
+  - Deferred to [`orochimaru-16`](file:///home/lovelace/personal/finance.rb/docs/sprints/6-orochimaru/orochimaru-16/01-product-and-data-contract.md) alongside specs parity, following [`orochimaru-14`](file:///home/lovelace/personal/finance.rb/docs/sprints/6-orochimaru/orochimaru-14/01-product-and-data-contract.md) (`#forms`) and [`orochimaru-15`](file:///home/lovelace/personal/finance.rb/docs/sprints/6-orochimaru/orochimaru-15/01-product-and-data-contract.md) (`#show`).
+
 ### Pending Screen Groups (to be expanded from upcoming user input files)
-- **D1–D4**: Hub (`Balance`, `Contexts`, `HealthCheck`, `Audit`)
 - **E1–E3**: Profile (`Me`, `Friendships`, `Conversations`)

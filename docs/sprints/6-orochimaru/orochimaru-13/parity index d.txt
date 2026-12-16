@@ -23,14 +23,20 @@ E3. Profile - Conversations
 ---
 
 D1
-Balance does not seem to need much work. Monthly Analysis Content, for example, seems better. History Content, tho, the graphs are smaller in width than they should.
-Low, Current, and High container are bigger than they should as well.
-In the menu item, the submenu for Balance is the same as Investment, it should be a pie graph.
+`Hub - Balance` (`/analysis`):
+- **Monthly Analysis**: keep current Monthly Analysis content as-is (already an upgrade over Rails).
+- **History Content**: widen `BalanceTrendSvgChart` and `BalanceExtremesSvgChart` SVG `viewBox` (`width: 1200`) so the graphs fill the full card width cleanly.
+- **Low / Current / High** summary container: compact summary tiles (less vertical padding/height than the current oversized cards).
+- **Menu Icon**: change the `Balance` submenu icon in `AppTabs.tsx` from `TrendingUp` (shared with Investment) to `PieChart`.
 
 D2
-it does not look like the orginal but that is NOT a problem. I actually prefer the new version. I just wonder if the functionality is working, lol. Back in the day, the creation of a context would take some minutes.
+`Hub - Contexts` (`/contexts`):
+- Keep the current Rust/React UI (preferred over the original Rails UI).
+- **Functionality audit**: `create_context` in `crates/db/src/repos/contexts.rs` currently only inserts a `contexts` row (`cloned_at = NOW()` when `source_context_id` is passed) and does **not** yet deep-clone the source context's ledger records (`cash_transactions`, `card_transactions`, `installments`, `line_items`, `budgets`, `investments`, `subscriptions`, `piggy_banks`, `category_transactions`, `entity_transactions`) like Rails `Logic::ContextCloneService` does. Pending decision: implement real Rust context cloning now in D2 or defer.
 
-D3
-Create an orochimaru-14 for #forms
-Create an orochimaru-15 for #show
-Create an orochimaru-16 for HealhCheck, Audit and specs parity
+D3 & D4
+`Hub - HealthCheck` (`/status`) & `Hub - Audit` (`/audits`):
+- Deferred to follow-up features:
+  - `orochimaru-14`: `#forms` parity (`#new` & `#edit` screens across the app).
+  - `orochimaru-15`: `#show` parity (`#show` detail screens across the app).
+  - `orochimaru-16`: `HealthCheck`, `Audit`, and full RSpec <-> Rust/Vitest specs parity.
