@@ -148,7 +148,7 @@ function CashBankAccountBadge({
   isPt: boolean;
 }) {
   const sharedWidth =
-    "inline-block w-28 sm:w-40 shrink-0 truncate rounded border px-2 py-0.5 text-center text-xs font-semibold leading-tight";
+    "inline-block w-12 sm:w-16 shrink-0 truncate rounded border px-1.5 py-0.5 text-center text-xs font-semibold leading-tight";
 
   if (accountId !== null && accountName) {
     const trimmed = accountName.trim();
@@ -168,13 +168,14 @@ function CashBankAccountBadge({
   return (
     <span
       title={emptyLabel}
+      aria-label={emptyLabel}
       className={`${sharedWidth} ${
         isColoured
           ? "border-black/25 bg-white/75 text-black/70"
           : "border-border bg-muted/60 text-muted-foreground"
       }`}
     >
-      {emptyLabel}
+      -
     </span>
   );
 }
@@ -1025,6 +1026,9 @@ export function CashTransactionsPage({
     month: "long",
     year: "numeric",
   });
+  const monthFmtShort = new Intl.DateTimeFormat(intlLocale, {
+    month: "short",
+  });
 
   const prefDefaultLabel = isPt ? "Padrão" : "Default";
   const sortOptions: SelectOption[] = [
@@ -1321,10 +1325,12 @@ export function CashTransactionsPage({
                         const investmentPeriodLabel =
                           row.investment_type_id !== null
                             ? (() => {
-                                const lbl = monthFmtHeader.format(
-                                  new Date(row.year, row.month - 1, 1),
-                                );
-                                return lbl.charAt(0).toUpperCase() + lbl.slice(1);
+                                const shortMonth = monthFmtShort
+                                  .format(new Date(row.year, row.month - 1, 1))
+                                  .replace(/\.$/, "");
+                                const capShort =
+                                  shortMonth.charAt(0).toUpperCase() + shortMonth.slice(1);
+                                return `${capShort} ${String(row.year).slice(-2)}`;
                               })()
                             : null;
 

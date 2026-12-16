@@ -138,7 +138,7 @@ function buildMockFetch() {
             paid: false,
             transaction_paid: false,
             order_id: 2,
-            investment_type_id: null,
+            investment_type_id: 1,
             can_be_destroyed: false,
             categories: [],
             entities: [],
@@ -288,7 +288,7 @@ describe("CashTransactionsPage", () => {
       "Default",
     );
 
-    // Fixed-width bank account badge stays present on every row, caps at 5 words, and exposes full name on hover
+    // Fixed-width bank account badge (2/5 width = w-12 sm:w-16) stays present on every row and exposes full name on hover
     const accountLink = screen.getByRole("link", {
       name: "Banco Inter Digital Conta Corrente...",
     });
@@ -296,9 +296,10 @@ describe("CashTransactionsPage", () => {
       "title",
       "Banco Inter Digital Conta Corrente Principal",
     );
-    expect(accountLink).toHaveClass("w-28", "sm:w-40", "truncate");
-    const missingAccountBadge = screen.getByText("No account");
-    expect(missingAccountBadge).toHaveClass("w-28", "sm:w-40", "truncate");
+    expect(accountLink).toHaveClass("w-12", "sm:w-16", "truncate");
+    const missingAccountBadge = screen.getByLabelText("No account");
+    expect(missingAccountBadge).toHaveTextContent("-");
+    expect(missingAccountBadge).toHaveClass("w-12", "sm:w-16", "truncate");
 
     // Line Items Breakdown icon + Paperclip attachments link + balance badge + installment badge
     expect(screen.getByRole("button", { name: "Line Items Breakdown" })).toBeInTheDocument();
@@ -308,10 +309,12 @@ describe("CashTransactionsPage", () => {
     );
     expect(screen.getByText("01/02")).toBeInTheDocument();
 
-    // Active unpaid row pulses; zeroed failed_return row does NOT pulse
+    // Active unpaid row pulses; zeroed failed_return row does NOT pulse and renders compact investment date ("Feb 27")
     const rows = document.querySelectorAll("tr[data-tx-row]");
     expect(rows[0]).toHaveClass("animate-pulse");
     expect(rows[1]).not.toHaveClass("animate-pulse");
+    expect(rows[1]).toHaveTextContent("Feb 27");
+    expect(rows[1]).not.toHaveTextContent("February 2027");
 
     // Vertical three-dot action menu opens Show, Pay, Duplicate, Delete (for can_be_destroyed)
     fireEvent.click(screen.getByRole("button", { name: "Actions for Monthly Rent" }));
