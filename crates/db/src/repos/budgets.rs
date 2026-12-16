@@ -1,10 +1,13 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use chrono::NaiveDate;
-use finance_domain::Cents;
+use chrono::{Datelike, NaiveDate};
+use finance_domain::{APP_TIMEZONE, Cents};
 use sqlx::{FromRow, PgPool};
 
 use crate::pool::DbError;
+use crate::repos::card_transactions::{
+    CatChipDbRow, MonthYearCount, TxCategoryChip, TxEntityChip, cat_chip_from_row,
+};
 use crate::repos::cash_transactions::recalculate_context_balances_tx;
 use crate::types::cents_to_pg;
 
@@ -980,6 +983,373 @@ async fn compute_composite_installments_sum_tx(
     .await?;
 
     Ok(composite_cash_sum + composite_card_sum)
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct BudgetIndexFilter {
+    pub year: Option<i32>,
+    pub month: Option<i32>,
+    pub month_years: Vec<i32>,
+    pub all_month_years: bool,
+    pub use_default_period: bool,
+    pub search: Option<String>,
+    pub category_ids: Vec<i64>,
+    pub entity_ids: Vec<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct BudgetIndexResult {
+    pub budgets: Vec<BudgetWithAllocations>,
+    pub categories_by_budget: HashMap<i64, Vec<TxCategoryChip>>,
+    pub entities_by_budget: HashMap<i64, Vec<TxEntityChip>>,
+    pub month_year_counts: Vec<MonthYearCount>,
+    pub available_years: Vec<i32>,
+    pub default_month_years: Vec<i32>,
+    pub active_month_years: Vec<i32>,
+    pub total_filtered_cents: Cents,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BulkBudgetAction {
+    MakeInclusive,
+    MakeExclusive,
+    FirstInstallmentOnly,
+    AllInstallments,
+    Destroy,
+}
+
+impl BulkBudgetAction {
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "make_inclusive" => Some(Self::MakeInclusive),
+            "make_exclusive" => Some(Self::MakeExclusive),
+            "first_installment_only" => Some(Self::FirstInstallmentOnly),
+            "all_installments" => Some(Self::AllInstallments),
+            "destroy" => Some(Self::Destroy),
+            _ => None,
+        }
+    }
+}
+
+#[derive(FromRow)]
+struct BudgetEntChipDbRow {
+    transactable_id: i64,
+    id: i64,
+    entity_name: String,
+    avatar_name: String,
+}
+
+pub(crate) fn compute_default_budget_month_years(min_year: i32, min_month: i32) -> Vec<i32> {
+    let first = min_year * 100 + min_month;
+    let (next_y, next_m) = if min_month >= 12 {
+        (min_year + 1, 1)
+    } else {
+        (min_year, min_month + 1)
+    };
+    vec![first, next_y * 100 + next_m]
+}
+
+async fn fetch_budget_chips_for_ids(
+    pool: &PgPool,
+    budget_ids: &[i64],
+) -> Result<
+    (
+        HashMap<i64, Vec<TxCategoryChip>>,
+        HashMap<i64, Vec<TxEntityChip>>,
+    ),
+    DbError,
+> {
+    let mut cats: HashMap<i64, Vec<TxCategoryChip>> = HashMap::new();
+    let mut ents: HashMap<i64, Vec<TxEntityChip>> = HashMap::new();
+    if budget_ids.is_empty() {
+        return Ok((cats, ents));
+    }
+
+    let cat_rows = sqlx::query_as::<_, CatChipDbRow>(
+        "SELECT DISTINCT bc.budget_id AS transactable_id, c.id, c.category_name, c.built_in, c.colour, \
+                c.text_colour_mode, c.text_colour, c.parent_category_id, \
+                parent.category_name AS parent_category_name, \
+                COALESCE(parent.built_in, false) AS parent_built_in \
+         FROM budget_categories bc \
+         INNER JOIN categories c ON c.id = bc.category_id \
+         LEFT JOIN categories parent ON parent.id = c.parent_category_id \
+         WHERE bc.budget_id = ANY($1) \
+         ORDER BY c.category_name ASC, c.id ASC",
+    )
+    .bind(budget_ids)
+    .fetch_all(pool)
+    .await?;
+
+    for row in cat_rows {
+        cats.entry(row.transactable_id)
+            .or_default()
+            .push(cat_chip_from_row(row));
+    }
+
+    let ent_rows = sqlx::query_as::<_, BudgetEntChipDbRow>(
+        "SELECT DISTINCT be.budget_id AS transactable_id, e.id, e.entity_name, e.avatar_name \
+         FROM budget_entities be \
+         INNER JOIN entities e ON e.id = be.entity_id \
+         WHERE be.budget_id = ANY($1) \
+         ORDER BY e.entity_name ASC, e.id ASC",
+    )
+    .bind(budget_ids)
+    .fetch_all(pool)
+    .await?;
+
+    for row in ent_rows {
+        ents.entry(row.transactable_id)
+            .or_default()
+            .push(TxEntityChip {
+                id: row.id,
+                entity_name: row.entity_name,
+                avatar_name: row.avatar_name,
+                exchanges_count: 0,
+                price_to_be_returned: Cents::ZERO,
+                exchange_bound_type: None,
+            });
+    }
+
+    Ok((cats, ents))
+}
+
+fn build_budget_period_summary(
+    rows: &[BudgetRecord],
+    filter: &BudgetIndexFilter,
+    default_month_years: &[i32],
+) -> (Vec<MonthYearCount>, Vec<i32>, Vec<i32>) {
+    let mut counts: BTreeMap<i32, MonthYearCount> = BTreeMap::new();
+    let mut years: BTreeSet<i32> = BTreeSet::new();
+
+    for row in rows {
+        let my = row.year * 100 + row.month;
+        years.insert(row.year);
+        let entry = counts.entry(my).or_insert(MonthYearCount {
+            year: row.year,
+            month: row.month,
+            month_year: my,
+            count: 0,
+            total_cents: Cents::ZERO,
+        });
+        entry.count += 1;
+        entry.total_cents = Cents::new(entry.total_cents.as_i64() + i64::from(row.value));
+    }
+
+    let mut active = if filter.all_month_years {
+        Vec::new()
+    } else if !filter.month_years.is_empty() {
+        filter.month_years.clone()
+    } else if filter.year.is_some() || filter.month.is_some() {
+        Vec::new()
+    } else if filter.use_default_period {
+        default_month_years.to_vec()
+    } else {
+        Vec::new()
+    };
+    active.sort_unstable();
+    active.dedup();
+
+    (
+        counts.into_values().collect(),
+        years.into_iter().collect(),
+        active,
+    )
+}
+
+pub async fn list_budgets_index(
+    pool: &PgPool,
+    user_id: i64,
+    context_id: i64,
+    filter: &BudgetIndexFilter,
+) -> Result<BudgetIndexResult, DbError> {
+    let mut tx = pool.begin().await?;
+    refresh_context_budgets_tx(&mut tx, context_id).await?;
+    tx.commit().await?;
+
+    let search_pattern = filter
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("%{s}%"));
+    let cat_filter = (!filter.category_ids.is_empty()).then_some(&filter.category_ids[..]);
+    let ent_filter = (!filter.entity_ids.is_empty()).then_some(&filter.entity_ids[..]);
+
+    let all_matching = sqlx::query_as::<_, BudgetRecord>(
+        "SELECT b.id, b.user_id, b.context_id, b.description, b.month, b.year, b.value, b.starting_value, \
+                b.remaining_value, b.balance, b.order_id, b.inclusive, b.first_installment_only, b.active \
+         FROM budgets b \
+         WHERE b.user_id = $1 AND b.context_id = $2 \
+           AND ($3::text IS NULL OR b.description ILIKE $3) \
+           AND ($4::bigint[] IS NULL OR EXISTS ( \
+             SELECT 1 FROM budget_categories bc \
+             LEFT JOIN categories c ON c.id = bc.category_id \
+             WHERE bc.budget_id = b.id AND (bc.category_id = ANY($4) OR c.parent_category_id = ANY($4)) \
+           )) \
+           AND ($5::bigint[] IS NULL OR EXISTS ( \
+             SELECT 1 FROM budget_entities be \
+             WHERE be.budget_id = b.id AND be.entity_id = ANY($5) \
+           )) \
+         ORDER BY b.year ASC, b.month ASC, b.order_id ASC NULLS LAST, b.id ASC",
+    )
+    .bind(user_id)
+    .bind(context_id)
+    .bind(search_pattern)
+    .bind(cat_filter)
+    .bind(ent_filter)
+    .fetch_all(pool)
+    .await?;
+
+    let today = chrono::Utc::now().with_timezone(&APP_TIMEZONE).date_naive();
+    let min_active = all_matching
+        .iter()
+        .filter(|b| b.active)
+        .map(|b| (b.year, b.month))
+        .min()
+        .unwrap_or((today.year(), i32::try_from(today.month()).unwrap_or(1)));
+    let default_month_years = compute_default_budget_month_years(min_active.0, min_active.1);
+
+    let (month_year_counts, available_years, active_month_years) =
+        build_budget_period_summary(&all_matching, filter, &default_month_years);
+    let active_set: BTreeSet<i32> = active_month_years.iter().copied().collect();
+
+    let visible: Vec<BudgetRecord> = all_matching
+        .into_iter()
+        .filter(|b| {
+            if filter.all_month_years {
+                return true;
+            }
+            if !active_set.is_empty() {
+                return active_set.contains(&(b.year * 100 + b.month));
+            }
+            if let Some(y) = filter.year
+                && b.year != y
+            {
+                return false;
+            }
+            if let Some(m) = filter.month
+                && b.month != m
+            {
+                return false;
+            }
+            true
+        })
+        .collect();
+
+    let total_filtered_cents = Cents::new(visible.iter().map(|b| i64::from(b.value)).sum());
+    let visible_ids: Vec<i64> = visible.iter().map(|b| b.id).collect();
+    let (categories_by_budget, entities_by_budget) =
+        fetch_budget_chips_for_ids(pool, &visible_ids).await?;
+
+    let mut budgets = Vec::with_capacity(visible.len());
+    for budget in visible {
+        let cat_ids = categories_by_budget
+            .get(&budget.id)
+            .map_or_default(|v| v.iter().map(|c| c.id).collect());
+        let ent_ids = entities_by_budget
+            .get(&budget.id)
+            .map_or_default(|v| v.iter().map(|e| e.id).collect());
+        budgets.push(BudgetWithAllocations {
+            budget,
+            category_ids: cat_ids,
+            entity_ids: ent_ids,
+        });
+    }
+
+    Ok(BudgetIndexResult {
+        budgets,
+        categories_by_budget,
+        entities_by_budget,
+        month_year_counts,
+        available_years,
+        default_month_years,
+        active_month_years,
+        total_filtered_cents,
+    })
+}
+
+pub async fn bulk_mutate_budgets(
+    pool: &PgPool,
+    user_id: i64,
+    context_id: i64,
+    ids: &[i64],
+    action: BulkBudgetAction,
+) -> Result<usize, DbError> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+
+    let mut tx = pool.begin().await?;
+    let owned_ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM budgets WHERE id = ANY($1) AND user_id = $2 AND context_id = $3",
+    )
+    .bind(ids)
+    .bind(user_id)
+    .bind(context_id)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    if owned_ids.is_empty() {
+        tx.commit().await?;
+        return Ok(0);
+    }
+
+    let affected = match action {
+        BulkBudgetAction::MakeInclusive => {
+            sqlx::query("UPDATE budgets SET inclusive = true, updated_at = NOW() WHERE id = ANY($1)")
+                .bind(&owned_ids)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected()
+        }
+        BulkBudgetAction::MakeExclusive => {
+            sqlx::query("UPDATE budgets SET inclusive = false, updated_at = NOW() WHERE id = ANY($1)")
+                .bind(&owned_ids)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected()
+        }
+        BulkBudgetAction::FirstInstallmentOnly => {
+            sqlx::query(
+                "UPDATE budgets SET first_installment_only = true, updated_at = NOW() WHERE id = ANY($1)",
+            )
+            .bind(&owned_ids)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+        }
+        BulkBudgetAction::AllInstallments => {
+            sqlx::query(
+                "UPDATE budgets SET first_installment_only = false, updated_at = NOW() WHERE id = ANY($1)",
+            )
+            .bind(&owned_ids)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+        }
+        BulkBudgetAction::Destroy => {
+            sqlx::query("DELETE FROM budget_categories WHERE budget_id = ANY($1)")
+                .bind(&owned_ids)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM budget_entities WHERE budget_id = ANY($1)")
+                .bind(&owned_ids)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM budgets WHERE id = ANY($1)")
+                .bind(&owned_ids)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected()
+        }
+    };
+
+    refresh_context_budgets_tx(&mut tx, context_id).await?;
+    recalculate_context_balances_tx(&mut tx, context_id).await?;
+    tx.commit().await?;
+
+    Ok(usize::try_from(affected).unwrap_or(0))
 }
 
 #[cfg(test)]

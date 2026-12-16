@@ -31,9 +31,10 @@ pub use repos::balances::{
     compute_balance_overview,
 };
 pub use repos::budgets::{
-    BudgetError, BudgetRecord, BudgetWithAllocations, CategoryRecord, CreateBudgetInput,
-    EntityRecord, UpdateBudgetInput, create_budgets, create_category_for_user,
-    create_entity_for_user, delete_budget, find_budget, list_budgets, list_categories_for_user,
+    BudgetError, BudgetIndexFilter, BudgetIndexResult, BudgetRecord, BudgetWithAllocations,
+    BulkBudgetAction, CategoryRecord, CreateBudgetInput, EntityRecord, UpdateBudgetInput,
+    bulk_mutate_budgets, create_budgets, create_category_for_user, create_entity_for_user,
+    delete_budget, find_budget, list_budgets, list_budgets_index, list_categories_for_user,
     list_entities_for_user, update_budget,
 };
 pub use repos::card_transactions::{

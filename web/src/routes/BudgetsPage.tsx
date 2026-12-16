@@ -1,33 +1,85 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
-import { BudgetPerformanceCard } from "@/components/BudgetPerformanceCard";
+import { CalendarDays, Copy, Pencil, Plus, Tags, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { AllocationMutationModal } from "@/components/AllocationMutationModal";
+import { BudgetPerformanceCard, computeBudgetMetrics } from "@/components/BudgetPerformanceCard";
+import {
+  buildAvailableYears,
+  buildCategoryOptions,
+  buildCountsByMonthForYear,
+  CategoryPopoverCell,
+  EntityPopoverCell,
+  FloatingTotalBookmark,
+  resolveRowColorMode,
+  useShiftKeyHeld,
+} from "@/components/CardTransactionWidgets";
 import { CurrencyInput } from "@/components/CurrencyInput";
-import { FormScreenShell, IndexActionLink, useSafeNavigate } from "@/components/ScreenChrome";
-import { Badge } from "@/components/ui/badge";
+import { ConfirmDeleteDialog } from "@/components/DataResourceTable";
+import { MobileFloatingNav } from "@/components/MobileFloatingNav";
+import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelector";
+import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MultiSelect, type SelectOption } from "@/components/ui/select";
 import {
   ApiClientError,
+  bulkBudgetsApi,
   createBudgetsApi,
   createCategoryApi,
   createEntityApi,
   deleteBudgetApi,
+  fetchBudget,
   listBudgets,
   listCategories,
   listEntities,
+  updateBudgetApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
+import { formatCents } from "@/lib/money";
+import { useNotifications } from "@/lib/notifications";
+import type { BudgetDto } from "@/types/generated/BudgetDto";
 
-export function BudgetsPage({ view = "index" }: { view?: "index" | "new" } = {}) {
+function readBudgetDuplicateId(): number | undefined {
+  if (typeof window === "undefined") return undefined;
+  const raw = new URLSearchParams(window.location.search).get("duplicate_from");
+  return raw && Number.isFinite(Number(raw)) ? Number(raw) : undefined;
+}
+
+export function BudgetsPage({
+  view = "index",
+  budgetId,
+}: {
+  view?: "index" | "new" | "show" | "edit";
+  budgetId?: number;
+} = {}) {
   const queryClient = useQueryClient();
   const navigate = useSafeNavigate();
-  const { locale } = useAuth();
+  const { locale, me } = useAuth();
+  const { notifyError, notifySuccess } = useNotifications();
   const t = getTranslations(locale);
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
+  const isPt = locale === "pt-BR";
+  const rowColorMode = resolveRowColorMode(me?.preference?.row_color_mode);
+  const duplicateFrom = view === "new" ? readBudgetDuplicateId() : undefined;
 
+  // #index filter & period state
+  const [search, setSearch] = useState("");
+  const [filterCategoryIds, setFilterCategoryIds] = useState<string[]>([]);
+  const [filterEntityIds, setFilterEntityIds] = useState<string[]>([]);
+  const [filterYear, setFilterYear] = useState(() => new Date().getFullYear());
+  const [periodMode, setPeriodMode] = useState<"default" | "custom" | "all">("default");
+  const [selectedMonthYears, setSelectedMonthYears] = useState<number[]>([]);
+  const [showMonthGrid, setShowMonthGrid] = useState(true);
+
+  const [checkedIds, setCheckedIds] = useState<number[]>([]);
+  const lastAnchorIdRef = useRef<number | null>(null);
+  const shiftPressedRef = useShiftKeyHeld();
+  const [allocationsOpen, setAllocationsOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<BudgetDto | null>(null);
+
+  // #new / #edit form state
   const [newCatName, setNewCatName] = useState("");
   const [newEntName, setNewEntName] = useState("");
   const [year, setYear] = useState(() => String(new Date().getFullYear()));
@@ -35,22 +87,139 @@ export function BudgetsPage({ view = "index" }: { view?: "index" | "new" } = {})
   const [valueCents, setValueCents] = useState(-50000);
   const [inclusive, setInclusive] = useState(true);
   const [firstOnly, setFirstOnly] = useState(false);
-  const [categoryIds, setCategoryIds] = useState<number[]>([]);
-  const [entityIds, setEntityIds] = useState<number[]>([]);
+  const [formCategoryIds, setFormCategoryIds] = useState<string[]>([]);
+  const [formEntityIds, setFormEntityIds] = useState<string[]>([]);
   const [errorText, setErrorText] = useState<string | null>(null);
 
-  const budgetsQuery = useQuery({
-    queryKey: ["budgets"],
-    queryFn: () => listBudgets(),
-  });
   const categoriesQuery = useQuery({ queryKey: ["categories"], queryFn: listCategories });
   const entitiesQuery = useQuery({ queryKey: ["entities"], queryFn: listEntities });
 
+  const detailTargetId = view === "show" || view === "edit" ? budgetId : duplicateFrom;
+  const detailQuery = useQuery({
+    queryKey: ["budget", detailTargetId],
+    queryFn: () => fetchBudget(detailTargetId!),
+    enabled: detailTargetId !== undefined,
+  });
+
+  useEffect(() => {
+    const b = detailQuery.data;
+    if (!b) return;
+    if (view === "edit" || (view === "new" && duplicateFrom !== undefined)) {
+      setYear(String(b.year));
+      setMonth(String(b.month));
+      setValueCents(b.value);
+      setInclusive(b.inclusive);
+      setFirstOnly(b.first_installment_only);
+      setFormCategoryIds(b.category_ids.map(String));
+      setFormEntityIds(b.entity_ids.map(String));
+    }
+  }, [detailQuery.data, view, duplicateFrom]);
+
+  const budgetsQuery = useQuery({
+    queryKey: [
+      "budgets",
+      search,
+      filterCategoryIds,
+      filterEntityIds,
+      periodMode,
+      selectedMonthYears,
+    ],
+    enabled: view === "index",
+    queryFn: () =>
+      listBudgets({
+        use_default_period: periodMode === "default",
+        all_month_years: periodMode === "all",
+        month_years: periodMode === "custom" ? selectedMonthYears : undefined,
+        search: search.trim() || undefined,
+        category_ids: filterCategoryIds.map(Number).filter((n) => Number.isFinite(n)),
+        entity_ids: filterEntityIds.map(Number).filter((n) => Number.isFinite(n)),
+      }),
+  });
+
+  const categories = Array.isArray(categoriesQuery.data?.categories)
+    ? categoriesQuery.data.categories
+    : [];
+  const entities = Array.isArray(entitiesQuery.data?.entities)
+    ? entitiesQuery.data.entities
+    : [];
+  const categoryOptions = useMemo(
+    () => buildCategoryOptions(categories, locale),
+    [categories, locale],
+  );
+  const entityOptions = useMemo<SelectOption[]>(
+    () =>
+      entities.map((e) => ({
+        value: String(e.id),
+        label: e.entity_name,
+        avatarName: e.avatar_name,
+      })),
+    [entities],
+  );
+
+  const indexData = budgetsQuery.data;
+  const budgets = Array.isArray(indexData?.budgets) ? indexData.budgets : [];
+  const totalFilteredCents = indexData?.total_filtered_cents ?? 0;
+
+  const effectiveActiveMonthYears = useMemo(() => {
+    if (periodMode === "custom") return selectedMonthYears;
+    if (periodMode === "all") return [];
+    return indexData?.active_month_years ?? [];
+  }, [periodMode, selectedMonthYears, indexData?.active_month_years]);
+
+  useEffect(() => {
+    if (periodMode !== "default") return;
+    const anchor = indexData?.active_month_years?.[0] ?? indexData?.default_month_years?.[0];
+    if (anchor && anchor > 190000) {
+      setFilterYear(Math.floor(anchor / 100));
+    }
+  }, [periodMode, indexData?.active_month_years, indexData?.default_month_years]);
+
+  const countsByMonthForYear = useMemo(
+    () => buildCountsByMonthForYear(indexData?.month_year_counts, filterYear),
+    [indexData?.month_year_counts, filterYear],
+  );
+
+  const availableYears = useMemo(
+    () => buildAvailableYears(indexData?.available_years, filterYear),
+    [indexData?.available_years, filterYear],
+  );
+
+  const groupedByPeriod = useMemo(() => {
+    const groups: Array<{
+      monthYear: number;
+      year: number;
+      month: number;
+      rows: BudgetDto[];
+      totalCents: number;
+    }> = [];
+    const idxByPeriod = new Map<number, number>();
+    for (const b of budgets) {
+      const my = b.year * 100 + b.month;
+      let idx = idxByPeriod.get(my);
+      if (idx === undefined) {
+        idx = groups.length;
+        idxByPeriod.set(my, idx);
+        groups.push({ monthYear: my, year: b.year, month: b.month, rows: [], totalCents: 0 });
+      }
+      groups[idx].rows.push(b);
+      groups[idx].totalCents += b.value;
+    }
+    return groups;
+  }, [budgets]);
+
   const handleApiError = (err: unknown) => {
-    if (err instanceof ApiClientError) {
-      setErrorText(translateErrorKey(locale, err.body.error_key));
-    } else {
-      setErrorText(translateErrorKey(locale));
+    const msg =
+      err instanceof ApiClientError
+        ? translateErrorKey(locale, err.body.error_key)
+        : translateErrorKey(locale);
+    setErrorText(msg);
+    notifyError(msg);
+  };
+
+  const invalidateBudgetQueries = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["budgets"] });
+    if (budgetId !== undefined) {
+      await queryClient.invalidateQueries({ queryKey: ["budget", budgetId] });
     }
   };
 
@@ -74,37 +243,109 @@ export function BudgetsPage({ view = "index" }: { view?: "index" | "new" } = {})
     onError: handleApiError,
   });
 
-  const budgetMutation = useMutation({
-    mutationFn: () =>
-      createBudgetsApi({
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const parsedCats = formCategoryIds.map(Number).filter((n) => Number.isFinite(n));
+      const parsedEnts = formEntityIds.map(Number).filter((n) => Number.isFinite(n));
+      if (view === "edit" && budgetId !== undefined) {
+        return updateBudgetApi(budgetId, {
+          year: Number(year),
+          month: Number(month),
+          value: Number(valueCents),
+          inclusive,
+          first_installment_only: firstOnly,
+          category_ids: parsedCats,
+          entity_ids: parsedEnts,
+        });
+      }
+      return createBudgetsApi({
         year: Number(year),
         month: Number(month),
         value: Number(valueCents),
         inclusive,
         first_installment_only: firstOnly,
-        category_ids: categoryIds,
-        entity_ids: entityIds,
-      }),
+        category_ids: parsedCats,
+        entity_ids: parsedEnts,
+      });
+    },
     onSuccess: async () => {
       setErrorText(null);
-      await queryClient.invalidateQueries({ queryKey: ["budgets"] });
-      if (view === "new") navigate("/budgets");
+      notifySuccess(t.savedNotice);
+      await invalidateBudgetQueries();
+      navigate("/budgets");
     },
     onError: handleApiError,
   });
 
-  const toggleNumber = (list: number[], setList: (next: number[]) => void, id: number) => {
-    setList(list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => deleteBudgetApi(id),
+    onSuccess: async () => {
+      setErrorText(null);
+      setDeleteTarget(null);
+      await invalidateBudgetQueries();
+      if (view === "show" || view === "edit") {
+        navigate("/budgets");
+      }
+    },
+    onError: handleApiError,
+  });
+
+  const bulkMutation = useMutation({
+    mutationFn: (action: string) => bulkBudgetsApi({ ids: checkedIds, action }),
+    onSuccess: async () => {
+      setErrorText(null);
+      setCheckedIds([]);
+      notifySuccess(t.savedNotice);
+      await invalidateBudgetQueries();
+    },
+    onError: handleApiError,
+  });
+
+  const toggleCheckedRow = (id: number, checked: boolean, shiftHeld: boolean) => {
+    const visible = groupedByPeriod.flatMap((g) => g.rows);
+    const currentIdx = visible.findIndex((r) => r.id === id);
+    const anchorIdx =
+      lastAnchorIdRef.current !== null
+        ? visible.findIndex((r) => r.id === lastAnchorIdRef.current)
+        : -1;
+
+    if ((shiftHeld || shiftPressedRef.current) && currentIdx !== -1 && anchorIdx !== -1) {
+      const start = Math.min(anchorIdx, currentIdx);
+      const end = Math.max(anchorIdx, currentIdx);
+      const rangeIds = visible.slice(start, end + 1).map((r) => r.id);
+      setCheckedIds((prev) => {
+        const next = new Set(prev);
+        for (const item of rangeIds) {
+          if (checked) next.add(item);
+          else next.delete(item);
+        }
+        return Array.from(next);
+      });
+    } else {
+      setCheckedIds((prev) =>
+        checked ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((x) => x !== id),
+      );
+    }
+    lastAnchorIdRef.current = id;
   };
 
-  const handleCreateBudget = (e: FormEvent) => {
-    e.preventDefault();
-    budgetMutation.mutate();
-  };
-
-  if (view === "new") {
+  // --- Dedicated #new / #edit view ---
+  if (view === "new" || view === "edit") {
+    const isEdit = view === "edit";
     return (
-      <FormScreenShell title={t.createBudget} backTo="/budgets" errorText={errorText}>
+      <FormScreenShell
+        title={
+          isEdit
+            ? `${t.editLabel}: ${detailQuery.data?.description ?? `#${budgetId}`}`
+            : duplicateFrom
+              ? isPt
+                ? "Duplicar Orçamento"
+                : "Duplicate Budget"
+              : t.createBudget
+        }
+        backTo="/budgets"
+        errorText={errorText}
+      >
         <div className="space-y-6">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="flex gap-2">
@@ -137,13 +378,24 @@ export function BudgetsPage({ view = "index" }: { view?: "index" | "new" } = {})
             </div>
           </div>
 
-          <form className="grid gap-3 sm:grid-cols-4" onSubmit={handleCreateBudget}>
+          <form
+            className="grid gap-4 sm:grid-cols-4"
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              saveMutation.mutate();
+            }}
+          >
             <div className="space-y-1">
-              <Label htmlFor="b-year">Year</Label>
-              <Input id="b-year" type="number" value={year} onChange={(e) => setYear(e.target.value)} />
+              <Label htmlFor="b-year">{isPt ? "Ano" : "Year"}</Label>
+              <Input
+                id="b-year"
+                type="number"
+                value={year}
+                onChange={(e) => setYear(e.target.value)}
+              />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="b-month">Month</Label>
+              <Label htmlFor="b-month">{isPt ? "Mês" : "Month"}</Label>
               <Input
                 id="b-month"
                 type="number"
@@ -162,6 +414,7 @@ export function BudgetsPage({ view = "index" }: { view?: "index" | "new" } = {})
                 forceExpense
               />
             </div>
+
             <div className="flex flex-wrap items-center gap-4 text-sm sm:col-span-4">
               <label className="flex items-center gap-2">
                 <input
@@ -180,39 +433,42 @@ export function BudgetsPage({ view = "index" }: { view?: "index" | "new" } = {})
                 <span>{t.firstInstallmentOnlyLabel}</span>
               </label>
             </div>
-            <div className="flex flex-wrap gap-2 text-xs sm:col-span-4">
-              {categoriesQuery.data?.categories.map((cat) => (
-                <button
-                  key={`bc-${cat.id}`}
-                  type="button"
-                  onClick={() => toggleNumber(categoryIds, setCategoryIds, cat.id)}
-                  className={`rounded border px-2 py-1 ${
-                    categoryIds.includes(cat.id)
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border"
-                  }`}
-                >
-                  {cat.category_name}
-                </button>
-              ))}
-              {entitiesQuery.data?.entities.map((ent) => (
-                <button
-                  key={`be-${ent.id}`}
-                  type="button"
-                  onClick={() => toggleNumber(entityIds, setEntityIds, ent.id)}
-                  className={`rounded border px-2 py-1 ${
-                    entityIds.includes(ent.id)
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border"
-                  }`}
-                >
-                  @{ent.entity_name}
-                </button>
-              ))}
+
+            <div className="space-y-1 sm:col-span-2">
+              <Label htmlFor="b-categories">{t.subCategories}</Label>
+              <MultiSelect
+                id="b-categories"
+                ariaLabel={t.subCategories}
+                placeholder={isPt ? "Categorias..." : "Categories..."}
+                values={formCategoryIds}
+                onValuesChange={setFormCategoryIds}
+                options={categoryOptions}
+                selectAllLabel={t.allMonths}
+                searchPlaceholder={t.searchPlaceholder}
+                emptyText={isPt ? "Sem opções" : "No options"}
+                selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
+              />
             </div>
-            <div className="sm:col-span-4">
-              <Button type="submit" disabled={budgetMutation.isPending}>
-                {t.createBudget}
+
+            <div className="space-y-1 sm:col-span-2">
+              <Label htmlFor="b-entities">{t.subEntities}</Label>
+              <MultiSelect
+                id="b-entities"
+                ariaLabel={t.subEntities}
+                placeholder={isPt ? "Entidades..." : "Entities..."}
+                values={formEntityIds}
+                onValuesChange={setFormEntityIds}
+                options={entityOptions}
+                selectAllLabel={t.allMonths}
+                searchPlaceholder={t.searchPlaceholder}
+                emptyText={isPt ? "Sem opções" : "No options"}
+                selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
+              />
+            </div>
+
+            <div className="flex justify-end sm:col-span-4">
+              <Button type="submit" disabled={saveMutation.isPending}>
+                {isEdit ? t.saveChanges : t.createBudget}
               </Button>
             </div>
           </form>
@@ -221,39 +477,436 @@ export function BudgetsPage({ view = "index" }: { view?: "index" | "new" } = {})
     );
   }
 
+  // --- Dedicated #show view ---
+  if (view === "show" && budgetId !== undefined) {
+    const b = detailQuery.data;
+    const metrics = b ? computeBudgetMetrics(b) : null;
+    return (
+      <FormScreenShell
+        title={b ? b.description : `#${budgetId}`}
+        backTo="/budgets"
+        errorText={errorText}
+      >
+        {b && metrics ? (
+          <div className="space-y-5 text-sm">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <div className="text-xs text-muted-foreground">{t.budgetDefinitionLabel}</div>
+                <div className="font-mono text-base font-bold">
+                  {formatCents(b.value, intlLocale)}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">{t.budgetActualLabel}</div>
+                <div className="font-mono text-base font-bold">
+                  {formatCents(-metrics.actualCents, intlLocale)}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">{t.remainingLabel}</div>
+                <div className="font-mono text-base font-bold">
+                  {formatCents(metrics.remainingCents, intlLocale)}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">{t.budgetUtilizationLabel}</div>
+                <div className="font-mono text-base font-bold">{metrics.utilizationPct}%</div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-4">
+              {(b.categories?.length ?? 0) > 0 && (
+                <div>
+                  <div className="mb-1 text-xs text-muted-foreground">{t.subCategories}</div>
+                  <CategoryPopoverCell categories={b.categories} />
+                </div>
+              )}
+              {(b.entities?.length ?? 0) > 0 && (
+                <div>
+                  <div className="mb-1 text-xs text-muted-foreground">{t.subEntities}</div>
+                  <EntityPopoverCell entities={b.entities} newTxBasePath="/budgets/new" />
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+              <SafeLink
+                to={`/budgets/${b.id}/edit`}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                {t.editLabel}
+              </SafeLink>
+              <SafeLink
+                to={`/budgets/new?duplicate_from=${b.id}`}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {isPt ? "Duplicar" : "Duplicate"}
+              </SafeLink>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                onClick={() => deleteMutation.mutate(b.id)}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {t.deleteItem}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">Loading...</p>
+        )}
+      </FormScreenShell>
+    );
+  }
+
+  // --- #index view (C2 parity) ---
+  const hasActiveFilters =
+    Boolean(search.trim()) ||
+    filterCategoryIds.length > 0 ||
+    filterEntityIds.length > 0 ||
+    periodMode !== "default";
+
+  const clearAllFilters = () => {
+    setSearch("");
+    setFilterCategoryIds([]);
+    setFilterEntityIds([]);
+    setPeriodMode("default");
+    setSelectedMonthYears([]);
+  };
+
+  const periodGridRightButtons = (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-8"
+        onClick={() => setShowMonthGrid((v) => !v)}
+      >
+        <CalendarDays className="h-3.5 w-3.5" />
+        {showMonthGrid
+          ? isPt
+            ? "Ocultar grade de períodos"
+            : "Hide period grid"
+          : isPt
+            ? "Exibir grade de períodos"
+            : "Show period grid"}
+      </Button>
+      <SafeLink
+        to="/budgets/new"
+        className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-xs hover:bg-primary/90"
+      >
+        <Plus className="h-3.5 w-3.5" />
+        <span>{t.newBudget}</span>
+      </SafeLink>
+    </>
+  );
+
+  const monthFmtHeader = new Intl.DateTimeFormat(intlLocale, {
+    month: "long",
+    year: "numeric",
+  });
+
+  const selectedSumCents = budgets
+    .filter((b) => checkedIds.includes(b.id))
+    .reduce((acc, b) => acc + b.value, 0);
+
   return (
     <div className="w-full space-y-6">
+      <FloatingTotalBookmark
+        totalCents={totalFilteredCents}
+        intlLocale={intlLocale}
+        label={isPt ? "Total filtrado" : "Filtered total"}
+      />
+
       {errorText && (
-        <Badge variant="destructive" className="w-full justify-start py-1.5">
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+        >
           {errorText}
-        </Badge>
+        </div>
       )}
 
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-          <CardTitle>{t.budgetsTitle}</CardTitle>
-          <IndexActionLink to="/budgets/new" label={t.newBudget} />
-        </CardHeader>
-        <CardContent>
-          <ul className="space-y-3">
-            {(Array.isArray(budgetsQuery.data?.budgets)
-              ? budgetsQuery.data.budgets
-              : []
-            ).map((b) => (
-              <BudgetPerformanceCard
-                key={b.id}
-                budget={b}
-                intlLocale={intlLocale}
-                onDelete={() => {
-                  void deleteBudgetApi(b.id)
-                    .then(() => queryClient.invalidateQueries({ queryKey: ["budgets"] }))
-                    .catch(handleApiError);
-                }}
-              />
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
+      <div className="space-y-3 rounded-lg border border-border bg-card p-3 shadow-xs">
+        {showMonthGrid ? (
+          <MonthYearSelector
+            year={filterYear}
+            month={null}
+            selectedMonthYears={effectiveActiveMonthYears}
+            years={availableYears}
+            countsByMonth={countsByMonthForYear}
+            rightSlot={periodGridRightButtons}
+            onChangeYear={(y) => setFilterYear(y)}
+            onSelectMonth={() => {}}
+            onToggleMonthYear={(my) => {
+              const base = effectiveActiveMonthYears;
+              const next = base.includes(my) ? base.filter((x) => x !== my) : [...base, my];
+              if (next.length === 0) {
+                setPeriodMode("all");
+                setSelectedMonthYears([]);
+              } else {
+                setPeriodMode("custom");
+                setSelectedMonthYears(next);
+              }
+            }}
+            onSelectOnlyMonthYear={(my) => {
+              setPeriodMode("custom");
+              setSelectedMonthYears([my]);
+            }}
+            onToggleMonthYearRange={(fromMy, toMy) => {
+              const startM = Math.max(1, fromMy % 100);
+              const endM = Math.min(12, toMy % 100);
+              const yr = Math.floor(fromMy / 100);
+              const range = Array.from(
+                { length: endM - startM + 1 },
+                (_, idx) => yr * 100 + startM + idx,
+              );
+              const next = new Set(effectiveActiveMonthYears);
+              for (const item of range) {
+                if (next.has(item)) next.delete(item);
+                else next.add(item);
+              }
+              const arr = Array.from(next);
+              if (arr.length === 0) {
+                setPeriodMode("all");
+                setSelectedMonthYears([]);
+              } else {
+                setPeriodMode("custom");
+                setSelectedMonthYears(arr);
+              }
+            }}
+            onSelectAll={() => {
+              setPeriodMode("all");
+              setSelectedMonthYears([]);
+            }}
+          />
+        ) : (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {periodGridRightButtons}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 p-2.5">
+          <Input
+            id="search_term"
+            aria-label={t.searchPlaceholder}
+            className="min-w-48 flex-1 bg-background sm:max-w-xs"
+            placeholder={isPt ? "Buscar orçamentos..." : "Search budgets..."}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+
+          <MultiSelect
+            ariaLabel={t.subCategories}
+            className="w-full sm:w-52"
+            placeholder={isPt ? "Categorias" : "Categories"}
+            values={filterCategoryIds}
+            onValuesChange={setFilterCategoryIds}
+            options={categoryOptions}
+            selectAllLabel={t.allMonths}
+            searchPlaceholder={t.searchPlaceholder}
+            emptyText={isPt ? "Sem opções" : "No options"}
+            selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
+          />
+
+          <MultiSelect
+            ariaLabel={t.subEntities}
+            className="w-full sm:w-52"
+            placeholder={isPt ? "Entidades" : "Entities"}
+            values={filterEntityIds}
+            onValuesChange={setFilterEntityIds}
+            options={entityOptions}
+            selectAllLabel={t.allMonths}
+            searchPlaceholder={t.searchPlaceholder}
+            emptyText={isPt ? "Sem opções" : "No options"}
+            selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
+          />
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-9"
+            disabled={!hasActiveFilters}
+            onClick={clearAllFilters}
+          >
+            <X className="h-3.5 w-3.5" />
+            {isPt ? "Limpar" : "Clear"}
+          </Button>
+        </div>
+      </div>
+
+      {checkedIds.length > 0 && (
+        <div
+          role="region"
+          aria-label={t.selectedCountLabel}
+          className="fixed inset-x-3 bottom-20 z-50 mx-auto max-w-4xl md:inset-x-auto md:bottom-6 md:left-1/2 md:-translate-x-1/2"
+        >
+          <div className="flex flex-col gap-2 rounded-2xl border border-border bg-card/95 px-5 py-3 text-xs shadow-2xl backdrop-blur">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <span className="text-sm font-semibold text-foreground">
+                  {checkedIds.length} {t.selectedCountLabel}
+                </span>
+                <span className="font-mono text-xs text-muted-foreground">
+                  {formatCents(selectedSumCents, intlLocale)}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    checkedIds.length === budgets.length
+                      ? setCheckedIds([])
+                      : setCheckedIds(budgets.map((b) => b.id))
+                  }
+                >
+                  {checkedIds.length === budgets.length
+                    ? t.clearSelectionLabel
+                    : t.selectAllLabel}
+                </Button>
+                {checkedIds.length < budgets.length && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setCheckedIds([])}
+                  >
+                    {t.clearSelectionLabel}
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={bulkMutation.isPending}
+                onClick={() => bulkMutation.mutate("make_inclusive")}
+              >
+                {isPt ? "Tornar inclusivo" : "Make inclusive"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={bulkMutation.isPending}
+                onClick={() => bulkMutation.mutate("make_exclusive")}
+              >
+                {isPt ? "Tornar exclusivo" : "Make exclusive"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={bulkMutation.isPending}
+                onClick={() => bulkMutation.mutate("first_installment_only")}
+              >
+                {t.firstInstallmentOnlyLabel}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={bulkMutation.isPending}
+                onClick={() => bulkMutation.mutate("all_installments")}
+              >
+                {isPt ? "Todas as parcelas" : "All installments"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={bulkMutation.isPending}
+                onClick={() => setAllocationsOpen(true)}
+              >
+                <Tags className="h-3.5 w-3.5" />
+                {t.allocationsLabel}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                disabled={bulkMutation.isPending}
+                onClick={() => bulkMutation.mutate("destroy")}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {t.deleteItem}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {groupedByPeriod.length === 0 ? (
+        <div className="rounded-lg border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+          {t.noTransactions}
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {groupedByPeriod.map((group) => {
+            const rawLabel = monthFmtHeader.format(new Date(group.year, group.month - 1, 1));
+            const periodLabel = rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
+            return (
+              <fieldset
+                key={group.monthYear}
+                className="rounded-lg border border-border bg-card/40 p-3"
+              >
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <MonthYearHeader periodLabel={periodLabel} totalCents={group.totalCents} />
+                </div>
+                <ul className="space-y-3">
+                  {group.rows.map((b) => (
+                    <BudgetPerformanceCard
+                      key={b.id}
+                      budget={b}
+                      intlLocale={intlLocale}
+                      rowColorMode={rowColorMode}
+                      checked={checkedIds.includes(b.id)}
+                      onToggleCheck={(nextChecked, shiftHeld) =>
+                        toggleCheckedRow(b.id, nextChecked, shiftHeld)
+                      }
+                      onDelete={() => setDeleteTarget(b)}
+                    />
+                  ))}
+                </ul>
+              </fieldset>
+            );
+          })}
+        </div>
+      )}
+
+      <MobileFloatingNav onCreate={() => navigate("/budgets/new")} />
+
+      <AllocationMutationModal
+        open={allocationsOpen}
+        ownerType="Budget"
+        ownerIds={checkedIds}
+        selectedRowCount={checkedIds.length}
+        categories={categories}
+        entities={entities}
+        onClose={() => setAllocationsOpen(false)}
+        onApplied={async () => {
+          setCheckedIds([]);
+          await invalidateBudgetQueries();
+        }}
+      />
+
+      <ConfirmDeleteDialog
+        open={deleteTarget !== null}
+        targetName={deleteTarget?.description ?? null}
+        pending={deleteMutation.isPending}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+      />
     </div>
   );
 }

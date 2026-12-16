@@ -213,6 +213,7 @@ fn ledger_routes() -> Router<AppState> {
             post(entities::merge_apply),
         )
         .route("/budgets", get(budgets::index).post(budgets::create))
+        .route("/budgets/bulk", post(budgets::bulk_update))
         .route(
             "/budgets/{id}",
             get(budgets::show)

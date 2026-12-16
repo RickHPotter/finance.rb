@@ -325,6 +325,24 @@ impl From<&TxCategoryChip> for TxCategoryChipDto {
     }
 }
 
+impl From<finance_db::MonthYearCount> for MonthYearCountDto {
+    fn from(c: finance_db::MonthYearCount) -> Self {
+        Self {
+            year: c.year,
+            month: c.month,
+            month_year: c.month_year,
+            count: c.count,
+            total_cents: c.total_cents,
+        }
+    }
+}
+
+pub(crate) fn parse_csv_ids(raw: &str) -> Vec<i64> {
+    raw.split(',')
+        .filter_map(|s| s.trim().parse::<i64>().ok())
+        .collect()
+}
+
 impl From<&TxLineItemChip> for TxLineItemDto {
     fn from(li: &TxLineItemChip) -> Self {
         Self {

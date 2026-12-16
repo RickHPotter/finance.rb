@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setAccessToken } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth-context";
@@ -16,13 +16,14 @@ function jsonResp(payload: unknown) {
 
 describe("BudgetsPage", () => {
   afterEach(() => {
+    cleanup();
     window.localStorage.clear();
     vi.restoreAllMocks();
   });
 
-  it("renders budgets with synthesized descriptions", async () => {
+  it("renders C2 parity #index with period grid, filters, reworked performance card, checkboxes, and bulk bar", async () => {
     setAccessToken("test-token");
-    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.endsWith("/api/v1/auth/me")) {
         return jsonResp({
@@ -35,9 +36,18 @@ describe("BudgetsPage", () => {
             timezone: "UTC",
             sex: "not_specified",
           },
-          preference: null,
+          preference: {
+            theme: "light",
+            landing_page: "budgets",
+            row_color_mode: "row_coloured",
+            default_card_transaction_date_order: "card_installment_date",
+            default_cash_transaction_date_order: "cash_installment_date",
+          },
           active_context: null,
         });
+      }
+      if (url.includes("/api/v1/budgets/bulk") && init?.method === "POST") {
+        return jsonResp({ affected_count: 1 });
       }
       if (url.includes("/api/v1/budgets")) {
         return jsonResp({
@@ -57,11 +67,55 @@ describe("BudgetsPage", () => {
               active: true,
               category_ids: [1],
               entity_ids: [2],
+              categories: [
+                {
+                  id: 1,
+                  category_name: "Groceries",
+                  built_in: false,
+                  colour: "#112233",
+                  resolved_text_colour: "#FFFFFF",
+                  parent_category_id: null,
+                  parent_category_name: null,
+                  parent_built_in: false,
+                },
+              ],
+              entities: [
+                {
+                  id: 2,
+                  entity_name: "Market",
+                  avatar_name: null,
+                  exchanges_count: 0,
+                  price_to_be_returned: 0,
+                  exchange_bound_type: null,
+                },
+              ],
+            },
+          ],
+          month_year_counts: [
+            { year: 2027, month: 2, month_year: 202702, count: 1, total_cents: -50000 },
+          ],
+          available_years: [2027],
+          default_month_years: [202702, 202703],
+          active_month_years: [202702, 202703],
+          total_filtered_cents: -50000,
+        });
+      }
+      if (url.includes("/api/v1/categories")) {
+        return jsonResp({
+          categories: [
+            {
+              id: 1,
+              category_name: "Groceries",
+              built_in: false,
+              active: true,
+              colour: "#112233",
+              text_colour_mode: "automatic",
+              resolved_text_colour: "#FFFFFF",
+              parent_category_id: null,
             },
           ],
         });
       }
-      if (url.includes("/api/v1/categories")) return jsonResp({ categories: [] });
       return jsonResp({ entities: [] });
     });
 
@@ -76,9 +130,42 @@ describe("BudgetsPage", () => {
 
     await waitFor(() => {
       expect(screen.getByText("[ Groceries ] && ( Market )")).toBeInTheDocument();
-      expect(screen.getByText("40%")).toBeInTheDocument();
-      expect(screen.getByText("Available")).toBeInTheDocument();
-      expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40");
+    });
+
+    // Period grid open without Fiscal Import; New budget link present; Filtered Total bookmark present
+    expect(screen.queryByRole("button", { name: /Fiscal Import/i })).toBeNull();
+    expect(screen.getByRole("link", { name: "New budget" })).toHaveAttribute("href", "/budgets/new");
+    expect(screen.getByLabelText("Filtered total")).toHaveTextContent("-R$500.00");
+
+    // Progress bar + utilization % + status + row colour + icon actions
+    expect(screen.getByText("40%")).toBeInTheDocument();
+    expect(screen.getByText("Available")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40");
+    expect(screen.getByRole("link", { name: "Show [ Groceries ] && ( Market )" })).toHaveAttribute(
+      "href",
+      "/budgets/3",
+    );
+    expect(
+      screen.getByRole("link", { name: "Duplicate [ Groceries ] && ( Market )" }),
+    ).toHaveAttribute("href", "/budgets/new?duplicate_from=3");
+
+    // Search + Categories + Entities + Clear button
+    expect(document.getElementById("search_term")).toBeInTheDocument();
+    const clearBtn = screen.getByRole("button", { name: "Clear" });
+    expect(clearBtn).toBeDisabled();
+
+    // Checkbox reveals floating bulk bar with exclusivity, installments, Allocations, and Delete
+    fireEvent.click(screen.getByLabelText("Select [ Groceries ] && ( Market )"));
+    expect(screen.getByRole("region", { name: "Selected" })).toHaveTextContent("1 Selected");
+    expect(screen.getByRole("button", { name: "Allocations" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Make exclusive" }));
+    await waitFor(() => {
+      const bulkCall = fetchSpy.mock.calls.find(
+        ([u, i]) => String(u).includes("/api/v1/budgets/bulk") && i?.method === "POST",
+      );
+      expect(bulkCall).toBeTruthy();
+      expect(String(bulkCall?.[1]?.body)).toContain('"action":"make_exclusive"');
     });
   });
 });

@@ -2,8 +2,9 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use finance_db::{
-    BudgetError, BudgetWithAllocations, CreateBudgetInput, UpdateBudgetInput, create_budgets,
-    delete_budget, find_budget, list_budgets, update_budget,
+    BudgetError, BudgetIndexFilter, BudgetWithAllocations, BulkBudgetAction, CreateBudgetInput,
+    UpdateBudgetInput, bulk_mutate_budgets, create_budgets, delete_budget, find_budget,
+    list_budgets_index, update_budget,
 };
 use finance_domain::{Cents, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -11,12 +12,21 @@ use ts_rs::TS;
 
 use crate::context::ActiveContext;
 use crate::error::ApiError;
+use crate::routes::card_transactions::{
+    MonthYearCountDto, TxCategoryChipDto, TxEntityChipDto, parse_csv_ids,
+};
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
 pub struct ListBudgetsQuery {
     pub year: Option<i32>,
     pub month: Option<i32>,
+    pub month_years: Option<String>,
+    pub all_month_years: Option<bool>,
+    pub use_default_period: Option<bool>,
+    pub search: Option<String>,
+    pub category_ids: Option<String>,
+    pub entity_ids: Option<String>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -86,32 +96,63 @@ pub struct BudgetDto {
     pub category_ids: Vec<i64>,
     #[ts(type = "number[]")]
     pub entity_ids: Vec<i64>,
+    pub categories: Vec<TxCategoryChipDto>,
+    pub entities: Vec<TxEntityChipDto>,
 }
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
 pub struct BudgetListResponse {
     pub budgets: Vec<BudgetDto>,
+    pub month_year_counts: Vec<MonthYearCountDto>,
+    pub available_years: Vec<i32>,
+    pub default_month_years: Vec<i32>,
+    pub active_month_years: Vec<i32>,
+    pub total_filtered_cents: Cents,
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[ts(export)]
+pub struct BulkBudgetsRequest {
+    #[ts(type = "number[]")]
+    pub ids: Vec<i64>,
+    pub action: String,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct BulkBudgetsResponse {
+    pub affected_count: usize,
+}
+
+fn budget_dto_with_chips(
+    b: &BudgetWithAllocations,
+    categories: Vec<TxCategoryChipDto>,
+    entities: Vec<TxEntityChipDto>,
+) -> BudgetDto {
+    BudgetDto {
+        id: b.budget.id,
+        context_id: b.budget.context_id,
+        description: b.budget.description.clone(),
+        month: b.budget.month,
+        year: b.budget.year,
+        value: Cents::from(b.budget.value),
+        starting_value: Cents::from(b.budget.starting_value),
+        remaining_value: Cents::from(b.budget.remaining_value),
+        balance: b.budget.balance.map(Cents::from),
+        inclusive: b.budget.inclusive,
+        first_installment_only: b.budget.first_installment_only,
+        active: b.budget.active,
+        category_ids: b.category_ids.clone(),
+        entity_ids: b.entity_ids.clone(),
+        categories,
+        entities,
+    }
 }
 
 impl From<&BudgetWithAllocations> for BudgetDto {
     fn from(b: &BudgetWithAllocations) -> Self {
-        Self {
-            id: b.budget.id,
-            context_id: b.budget.context_id,
-            description: b.budget.description.clone(),
-            month: b.budget.month,
-            year: b.budget.year,
-            value: Cents::from(b.budget.value),
-            starting_value: Cents::from(b.budget.starting_value),
-            remaining_value: Cents::from(b.budget.remaining_value),
-            balance: b.budget.balance.map(Cents::from),
-            inclusive: b.budget.inclusive,
-            first_installment_only: b.budget.first_installment_only,
-            active: b.budget.active,
-            category_ids: b.category_ids.clone(),
-            entity_ids: b.entity_ids.clone(),
-        }
+        budget_dto_with_chips(b, Vec::new(), Vec::new())
     }
 }
 
@@ -143,17 +184,82 @@ pub async fn index(
     active: ActiveContext,
     Query(query): Query<ListBudgetsQuery>,
 ) -> Result<Json<BudgetListResponse>, ApiError> {
-    let rows = list_budgets(
+    let month_years = query.month_years.as_deref().map_or_default(|s| {
+        parse_csv_ids(s)
+            .into_iter()
+            .filter_map(|v| i32::try_from(v).ok())
+            .collect::<Vec<_>>()
+    });
+
+    let result = list_budgets_index(
         &state.db,
         active.user_id,
         active.id(),
-        query.year,
-        query.month,
+        &BudgetIndexFilter {
+            year: query.year,
+            month: query.month,
+            month_years,
+            all_month_years: query.all_month_years.unwrap_or(false),
+            use_default_period: query.use_default_period.unwrap_or(false),
+            search: query.search,
+            category_ids: query.category_ids.as_deref().map_or_default(parse_csv_ids),
+            entity_ids: query.entity_ids.as_deref().map_or_default(parse_csv_ids),
+        },
     )
     .await?;
+
+    let budgets = result
+        .budgets
+        .iter()
+        .map(|b| {
+            let cats = result
+                .categories_by_budget
+                .get(&b.budget.id)
+                .map_or_default(|v| v.iter().map(TxCategoryChipDto::from).collect());
+            let ents = result
+                .entities_by_budget
+                .get(&b.budget.id)
+                .map_or_default(|v| v.iter().map(TxEntityChipDto::from).collect());
+            budget_dto_with_chips(b, cats, ents)
+        })
+        .collect();
+
     Ok(Json(BudgetListResponse {
-        budgets: rows.iter().map(BudgetDto::from).collect(),
+        budgets,
+        month_year_counts: result
+            .month_year_counts
+            .into_iter()
+            .map(MonthYearCountDto::from)
+            .collect(),
+        available_years: result.available_years,
+        default_month_years: result.default_month_years,
+        active_month_years: result.active_month_years,
+        total_filtered_cents: result.total_filtered_cents,
     }))
+}
+
+pub async fn bulk_update(
+    State(state): State<AppState>,
+    active: ActiveContext,
+    Json(payload): Json<BulkBudgetsRequest>,
+) -> Result<Json<BulkBudgetsResponse>, ApiError> {
+    active.ensure_writable()?;
+    let Some(action) = BulkBudgetAction::parse(&payload.action) else {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::Validation,
+            "invalid_bulk_action",
+        ));
+    };
+    let affected_count = bulk_mutate_budgets(
+        &state.db,
+        active.user_id,
+        active.id(),
+        &payload.ids,
+        action,
+    )
+    .await?;
+    Ok(Json(BulkBudgetsResponse { affected_count }))
 }
 
 pub async fn show(
@@ -202,6 +308,11 @@ pub async fn create(
         StatusCode::CREATED,
         Json(BudgetListResponse {
             budgets: created.iter().map(BudgetDto::from).collect(),
+            month_year_counts: Vec::new(),
+            available_years: Vec::new(),
+            default_month_years: Vec::new(),
+            active_month_years: Vec::new(),
+            total_filtered_cents: Cents::ZERO,
         }),
     ))
 }

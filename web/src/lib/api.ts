@@ -16,6 +16,8 @@ import type { BalanceOverviewResponse } from "@/types/generated/BalanceOverviewR
 import type { BankDto } from "@/types/generated/BankDto";
 import type { BudgetDto } from "@/types/generated/BudgetDto";
 import type { BudgetListResponse } from "@/types/generated/BudgetListResponse";
+import type { BulkBudgetsRequest } from "@/types/generated/BulkBudgetsRequest";
+import type { BulkBudgetsResponse } from "@/types/generated/BulkBudgetsResponse";
 import type { BulkUpdateSubscriptionsRequest } from "@/types/generated/BulkUpdateSubscriptionsRequest";
 import type { BulkUpdateSubscriptionsResponse } from "@/types/generated/BulkUpdateSubscriptionsResponse";
 import type { CardDto } from "@/types/generated/CardDto";
@@ -812,8 +814,39 @@ export function applyEntityMergeApi(
   });
 }
 
-export function listBudgets(filters: { year?: number; month?: number } = {}): Promise<BudgetListResponse> {
-  return apiFetch<BudgetListResponse>(`/api/v1/budgets${buildQuery(filters)}`);
+export function listBudgets(filters: {
+  year?: number;
+  month?: number;
+  month_years?: number[];
+  all_month_years?: boolean;
+  use_default_period?: boolean;
+  search?: string;
+  category_ids?: number[];
+  entity_ids?: number[];
+} = {}): Promise<BudgetListResponse> {
+  return apiFetch<BudgetListResponse>(
+    `/api/v1/budgets${buildQuery({
+      year: filters.year,
+      month: filters.month,
+      month_years: csvParam(filters.month_years),
+      all_month_years: filters.all_month_years ? true : undefined,
+      use_default_period: filters.use_default_period ? true : undefined,
+      search: filters.search,
+      category_ids: csvParam(filters.category_ids),
+      entity_ids: csvParam(filters.entity_ids),
+    })}`,
+  );
+}
+
+export function fetchBudget(id: number): Promise<BudgetDto> {
+  return apiFetch<BudgetDto>(`/api/v1/budgets/${id}`);
+}
+
+export function bulkBudgetsApi(payload: BulkBudgetsRequest): Promise<BulkBudgetsResponse> {
+  return apiFetch<BulkBudgetsResponse>("/api/v1/budgets/bulk", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
 
 export function createBudgetsApi(payload: CreateBudgetRequest): Promise<BudgetListResponse> {

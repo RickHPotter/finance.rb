@@ -447,6 +447,32 @@ const budgetsNewRoute = createRoute({
   ),
 });
 
+const budgetsShowRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/budgets/$budgetId",
+  component: () => {
+    const { budgetId } = budgetsShowRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <BudgetsPage view="show" budgetId={Number(budgetId)} />
+      </ProtectedRoute>
+    );
+  },
+});
+
+const budgetsEditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/budgets/$budgetId/edit",
+  component: () => {
+    const { budgetId } = budgetsEditRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <BudgetsPage view="edit" budgetId={Number(budgetId)} />
+      </ProtectedRoute>
+    );
+  },
+});
+
 const analysisRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/analysis",
@@ -650,6 +676,8 @@ const routeTree = rootRoute.addChildren([
   entitiesEditRoute,
   budgetsRoute,
   budgetsNewRoute,
+  budgetsShowRoute,
+  budgetsEditRoute,
   analysisRoute,
   exchangesRoute,
   exchangesNewRoute,

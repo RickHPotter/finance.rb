@@ -299,6 +299,7 @@ async fn seed_feb_transactions(
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn budget_matching_uniqueness_and_monthly_analysis_work_end_to_end() {
     let config = test_config();
     let pool = connect_pool(&config, PoolSettings::default())
@@ -402,6 +403,32 @@ async fn budget_matching_uniqueness_and_monthly_analysis_work_end_to_end() {
     let points = bal_body["points"].as_array().expect("balance points");
     assert_ne!(points.len(), 0);
     assert_eq!(points[0]["raw_month_year"], 202_702);
+
+    // Default period summary & bulk update flow (C2)
+    let (idx_status, idx_body) = get_json(
+        &app,
+        "/api/v1/budgets?use_default_period=true&search=Groceries",
+        &seeded.token,
+    )
+    .await;
+    assert_eq!(idx_status, StatusCode::OK);
+    assert_eq!(
+        idx_body["default_month_years"],
+        serde_json::json!([202_702, 202_703])
+    );
+    assert_eq!(idx_body["budgets"].as_array().unwrap().len(), 1);
+    let budget_id = idx_body["budgets"][0]["id"].as_i64().unwrap();
+    assert_eq!(idx_body["budgets"][0]["categories"][0]["category_name"], "Groceries");
+
+    let (bulk_status, bulk_body) = post_json(
+        &app,
+        "/api/v1/budgets/bulk",
+        &seeded.token,
+        serde_json::json!({ "ids": [budget_id], "action": "make_exclusive" }),
+    )
+    .await;
+    assert_eq!(bulk_status, StatusCode::OK);
+    assert_eq!(bulk_body["affected_count"], 1);
 
     cleanup(&pool, seeded.user_id).await;
 }

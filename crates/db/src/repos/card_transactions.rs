@@ -1668,17 +1668,17 @@ async fn replace_card_allocations_tx(
 }
 
 #[derive(FromRow)]
-struct CatChipDbRow {
-    transactable_id: i64,
-    id: i64,
-    category_name: String,
-    built_in: bool,
-    colour: String,
-    text_colour_mode: String,
-    text_colour: Option<String>,
-    parent_category_id: Option<i64>,
-    parent_category_name: Option<String>,
-    parent_built_in: bool,
+pub(crate) struct CatChipDbRow {
+    pub(crate) transactable_id: i64,
+    pub(crate) id: i64,
+    pub(crate) category_name: String,
+    pub(crate) built_in: bool,
+    pub(crate) colour: String,
+    pub(crate) text_colour_mode: String,
+    pub(crate) text_colour: Option<String>,
+    pub(crate) parent_category_id: Option<i64>,
+    pub(crate) parent_category_name: Option<String>,
+    pub(crate) parent_built_in: bool,
 }
 
 #[derive(FromRow)]
@@ -1708,7 +1708,7 @@ struct AttachmentCountDbRow {
     cnt: i64,
 }
 
-fn cat_chip_from_row(r: CatChipDbRow) -> TxCategoryChip {
+pub(crate) fn cat_chip_from_row(r: CatChipDbRow) -> TxCategoryChip {
     let mode = TextColourMode::parse(&r.text_colour_mode).unwrap_or(TextColourMode::Automatic);
     let resolved_text_colour = assess_contrast(&r.colour, mode, r.text_colour.as_deref())
         .map_or_else(|_| "#ffffff".to_owned(), |a| a.foreground);

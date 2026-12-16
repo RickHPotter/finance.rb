@@ -1,0 +1,49 @@
+A1. Data - Accounts
+A2. Data - Cards
+A3. Data - Categories
+A4. Data - Entities
+
+BX. Card - <User-Card>
+BY. Card - Search
+
+C1. Cash - Cash Transactions (PIX)
+C2. Cash - Budgets
+C3. Cash - Investments
+C4. Cash - Subscriptions
+
+D1. Hub - Balance
+D2. Hub - Contexts
+D3. Hub - HealthCheck
+D4. Hub - Audit
+
+E1. Profile - Me
+E2. Profile - Friendships
+E3. Profile - Conversations
+
+---
+
+C1
+`BX` (after all `parity index b.txt` refinements) is the base layout and interaction model. Based on that, the `C1` (`Cash - Cash Transactions (PIX)`) differences and carried-over rules are:
+
+0. Top chrome & Bookmarks: Same as `BX` — remove any top `<h1>` `"Cash Transactions"` label, avoid nested outer card clutter inside `PageCard`, and keep the floating **Filtered Total Bookmark** at `#page_bookmark_slot`.
+1. Cash Copy & Routing (fix `"card"` wording): Everywhere `BX` says "Card" (routes, labels, buttons, empty states), `C1` uses **Cash** — e.g. `/cash`, **New Cash Transaction** (`/cash/new`) inside the shared borderless Period Grid top-right slot beside **Hide/Show period grid** and **Fiscal Import** (showing only that 3-button strip when hidden for a seamless transition). No single `<User-Card>` tabs above; Period Grid still resolves `default_month_year` cleanly with square slate/blue month buttons, left intensity bars, Shift-click solo select, and drag range toggle.
+2. Filter, Shortcuts & Advanced Filter Modal:
+   - Same top bar ergonomics as `BX`: `#search_term` (`f` shortcut), localized parent->child `Categories` `MultiSelect` (i18n built-in `category_name` e.g. `EXCHANGE` -> `LEND REQUEST` / `PEDIDO EMPRÉSTIMO`), `Entities` `MultiSelect` with real avatars, always-visible **Clear** button (disabled until filters are active) before the **Advanced Filter** trigger.
+   - `C1` Advanced Filter modal differences from Rails (`CashTransactions::IndexSearchForm`): **Paid State** (`all` / `paid` / `pending` / `overdue`), `from_ct_price` / `to_ct_price`, `from_price` / `to_price`, `from_installments_count` / `to_installments_count`, **Date Range** (`from_date` / `to_date`), and `exchange_bound_type` (`all` / `bound` / `unbound`).
+   - `p` scrolls to `#tabs`; `n` scrolls smoothly to the **last paid row** (or bottom if none); Shift-click on checkboxes selects contiguous ranges.
+3. Order Strip & Profile Sort Preference:
+   - Uses the disabled-looking `ArrowUpDown` sort icon button instead of `"ORDER"` text, paired with stylized `Select` controls for sort field (`Cash Installment Date`, `Cash Transaction Date`, `Description`, `Price`) and direction (`asc` / `desc`).
+   - Instead of an opaque `"Default"` option hiding behind `UserPreference.default_cash_transaction_date_order`, load the page using the user's preferred sort field on first paint and visually distinguish that preference-default option inside the selector whether active or inactive.
+4. No Pay Card In Advance header button on period containers (`MonthYearHeader` keeps the left period + sum badges cleanly).
+5. Bulk Selection Action Bar:
+   - Same single centered floating bottom bar as `BX` (hidden when `0` rows selected, no duplicate `Selected sum` bar): **Select all**, **Clear**, upward-opening (`placement="top"`) **Subscription** selector + **Add to subscription**, and **Allocations** modal (with portaled `Select`s).
+   - **Cash-only bulk actions**: **Toggle paid** / Pay (plus Partial Pay where supported) and upward-opening **Bank Account** selector + **Transfer account**.
+6. Datatable Columns, Pulsing State, Composite Breakdown, Popovers & Vertical Action Menu:
+   - Container & colouring: grouped per-`ref_month_year` tables honouring `row_color_mode` (`row_coloured` default vs `badges_only`), with subtle pulsing highlight (`animate-pulse`) on unpaid active cash rows matching Rails (excluding failed zeroed returns).
+   - **Checkbox + Date/Time**: `<input type="checkbox">` + `:shorter` date/time (`%B %Y` for investments); **do not** place the action menu between checkbox and date — move it to the trailing actions cell.
+   - **Description** (centered header): `Shapes` (`Line Items Breakdown` hover/click `document.body` portal popover before title when composite, aggregating `LineItem` categories/entities/filters onto the parent row) + description link (`#edit` `/cash/:id/edit`, `/investments` for investments, `/card-transactions?user_card_id=...` for card advances, with `comment` tooltip) + `Paperclip` attachment link (`/cash/:id#attachments`) after title + right-aligned zero-padded `01/02` installment badge (`px-2 py-1` vertical rhythm).
+   - **Categories**: localized built-in `category_name`, `px-2.5 py-1` chips + height-matched `+N` transparent bordered counter + `document.body` hover portal popover (`z-[90]`).
+   - **Entities**: real `/avatars/<avatar_name>` icons + transparent normal-weight trigger pill/button (no white or beige bg) + `document.body` hover portal popover (`z-[90]`, no row stacking bleed/flicker); entity name links to `/cash/new?entity_id=<id>`, and exchange summary displays normal-weight inline-aligned bound icon (`CreditCard` / `RefreshCw`) + `[amount] (count)` without `/exchanges` links.
+   - **Price** (`installment.price` with total `cash_transaction.price` hover tooltip).
+   - **Balance**: bordered running balance badge (`cash_installment.balance`) on the right side of the row matching Rails.
+   - **Actions**: compact **vertical three-dot (`MoreVertical`) dropdown menu** at the end of the row (blank column header) holding **Show**, **Pay** (if unpaid), **Report payment failure** (if failure-reportable), **Change date** (if card payment), **Pay Card In Advance** (if credit card payment inside open window), **Duplicate** (if editable/non-system), and **Destroy** (if destructible).
