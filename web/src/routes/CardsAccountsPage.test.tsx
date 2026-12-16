@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setAccessToken } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth-context";
@@ -14,13 +14,13 @@ function jsonResp(payload: unknown) {
   );
 }
 
-describe("CardsAccountsPage", () => {
+describe("CardsAccountsPage (A1 Accounts & A2 Cards DataTable parity)", () => {
   afterEach(() => {
     window.localStorage.clear();
     vi.restoreAllMocks();
   });
 
-  it("renders bank accounts, user cards, and credit references", async () => {
+  it("renders A1/A2 DataTables with filters, hover tooltips, count links, and moves Billing References strictly into #edit", async () => {
     setAccessToken("test-token");
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -50,21 +50,44 @@ describe("CardsAccountsPage", () => {
           {
             id: 2,
             bank_id: 1,
+            bank_name: "Nubank",
             name: "Main Checking",
-            agency_number: null,
-            account_number: null,
+            agency_number: 1,
+            account_number: 9876,
             active: true,
             balance: 100000,
-            cash_transactions_count: 0,
-            cash_transactions_total: 0,
+            cash_transactions_count: 3,
+            cash_transactions_total: 4000,
+            income_total: 10000,
+            outcome_total: -6000,
           },
         ]);
+      }
+      if (url.endsWith("/api/v1/user_cards/5")) {
+        return jsonResp({
+          id: 5,
+          card_id: 1,
+          card_brand_name: "Nu Gold",
+          name: "Nu Platinum",
+          card_kind: "credit",
+          due_date_day: 10,
+          days_until_due_date: 7,
+          min_spend: 0,
+          credit_limit: 500000,
+          user_bank_account_id: null,
+          active: true,
+          card_transactions_count: 4,
+          card_transactions_total: -12000,
+          current_closing_date: "2027-02-03",
+          current_due_date: "2027-02-10",
+        });
       }
       if (url.endsWith("/api/v1/user_cards")) {
         return jsonResp([
           {
             id: 5,
             card_id: 1,
+            card_brand_name: "Nu Gold",
             name: "Nu Platinum",
             card_kind: "credit",
             due_date_day: 10,
@@ -73,8 +96,10 @@ describe("CardsAccountsPage", () => {
             credit_limit: 500000,
             user_bank_account_id: null,
             active: true,
-            card_transactions_count: 0,
-            card_transactions_total: 0,
+            card_transactions_count: 4,
+            card_transactions_total: -12000,
+            current_closing_date: "2027-02-03",
+            current_due_date: "2027-02-10",
           },
         ]);
       }
@@ -92,7 +117,7 @@ describe("CardsAccountsPage", () => {
     });
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
+    const { unmount } = render(
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <CardsAccountsPage />
@@ -101,25 +126,46 @@ describe("CardsAccountsPage", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Main Checking")).toBeInTheDocument();
-      expect(screen.getByText("Nu Platinum")).toBeInTheDocument();
-      expect(screen.getByText("02/2027")).toBeInTheDocument();
+      expect(screen.getByText("Nubank - Main Checking")).toBeInTheDocument();
+      expect(screen.getByText("Nu Gold - Nu Platinum")).toBeInTheDocument();
+      expect(screen.getByText("2027-02-03")).toBeInTheDocument();
+      expect(screen.getByText("2027-02-10")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "3" })).toHaveAttribute(
+        "href",
+        "/cash?user_bank_account_id=2",
+      );
+      expect(screen.getByRole("link", { name: "4" })).toHaveAttribute(
+        "href",
+        "/card-transactions?user_card_id=5",
+      );
       expect(screen.getByRole("link", { name: "New bank account" })).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "New card" })).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Add bank account" })).not.toBeInTheDocument();
+      // A2 iv: Billing References & Merge MUST NOT appear on #index
+      expect(screen.queryByText("Billing References & Merge")).not.toBeInTheDocument();
+      expect(screen.queryByText("02/2027")).not.toBeInTheDocument();
     });
 
+    // Type filter works on A2
+    fireEvent.change(screen.getByLabelText("Card kind"), { target: { value: "debit" } });
+    expect(screen.queryByText("Nu Gold - Nu Platinum")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Card kind"), { target: { value: "all" } });
+    expect(screen.getByText("Nu Gold - Nu Platinum")).toBeInTheDocument();
+
+    unmount();
+
+    // A2 #edit displays Billing References & Merge + CurrencyInput
     render(
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <CardsAccountsPage section="cards" view="new" />
+          <CardsAccountsPage section="cards" view="edit" resourceId={5} />
         </AuthProvider>
       </QueryClientProvider>,
     );
 
     await waitFor(() => {
       expect(document.getElementById("card-credit-limit")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Add card" })).toBeInTheDocument();
+      expect(screen.getByText("Billing References & Merge")).toBeInTheDocument();
+      expect(screen.getByText("02/2027")).toBeInTheDocument();
     });
   });
 });

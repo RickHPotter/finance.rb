@@ -2,13 +2,13 @@
 
 ## Status
 
-In progress — **Slice 1** complete; **Slice 2** next on branch `feature/orochimaru-13`.
+In progress — **Slice 2** complete; **Slice 3** next on branch `feature/orochimaru-13`.
 
 | Slice | Scope | Status |
 | --- | --- | --- |
 | Slice 1 | Group A Rust API & DB Parity (`A1–A4` CRUD/Merge/Stats + Cash/Card filter query params) | Done |
-| Slice 2 | Shared DataTable Chrome + `A1` Accounts & `A2` Cards (`#index`, `#new`, `#show`, `#edit` + Ref Merge in `#edit`) | In progress |
-| Slice 3 | `A3` Categories & `A4` Entities (`#index`, `#new`, `#show`, `#edit`, Subcategory, Merge, Destroy) | Pending |
+| Slice 2 | Shared DataTable Chrome + `A1` Accounts & `A2` Cards (`#index`, `#new`, `#show`, `#edit` + Ref Merge in `#edit`) | Done |
+| Slice 3 | `A3` Categories & `A4` Entities (`#index`, `#new`, `#show`, `#edit`, Subcategory, Merge, Destroy) | In progress |
 | Future Slices | `BX/BY`, `C1–C4`, `D1–D4`, `E1–E3` (added once user finishes remaining input specs) | Pending |
 
 ---

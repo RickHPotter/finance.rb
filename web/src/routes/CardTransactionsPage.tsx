@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Pencil, Plus, Trash2 } from "lucide-react";
+import { CalendarDays, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { CurrencyInput } from "@/components/CurrencyInput";
@@ -7,6 +7,7 @@ import { DatetimePickerInput } from "@/components/DatetimePickerInput";
 import { MobileFloatingNav } from "@/components/MobileFloatingNav";
 import { ModalDialog } from "@/components/ModalDialog";
 import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelector";
+import { useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -42,17 +43,28 @@ export function CardTransactionsPage({
   onExternalModalOpenChange?: (open: boolean) => void;
 } = {}) {
   const queryClient = useQueryClient();
+  const navigate = useSafeNavigate();
   const { locale } = useAuth();
   const { notifyError, notifySuccess } = useNotifications();
   const t = getTranslations(locale);
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
 
-  const initialCardParam =
-    typeof window !== "undefined"
-      ? new URLSearchParams(window.location.search).get("user_card_id") ?? ""
-      : "";
+  const readCardUrlParams = () => {
+    if (typeof window === "undefined") {
+      return { cardId: "", categoryId: "", entityId: "" };
+    }
+    const qs = new URLSearchParams(window.location.search);
+    return {
+      cardId: qs.get("user_card_id") ?? "",
+      categoryId: qs.get("category_id") ?? "",
+      entityId: qs.get("entity_id") ?? "",
+    };
+  };
 
-  const [filterCardId, setFilterCardId] = useState(initialCardParam);
+  const initialCardParams = readCardUrlParams();
+  const [filterCardId, setFilterCardId] = useState(initialCardParams.cardId);
+  const [filterCategoryId, setFilterCategoryId] = useState(initialCardParams.categoryId);
+  const [filterEntityId, setFilterEntityId] = useState(initialCardParams.entityId);
   const [search, setSearch] = useState("");
   const [paidFilter, setPaidFilter] = useState<PaidFilter>("all");
   const [filterYear, setFilterYear] = useState(() => new Date().getFullYear());
@@ -70,7 +82,7 @@ export function CardTransactionsPage({
   };
 
   const [editingTx, setEditingTx] = useState<CardTransactionDto | null>(null);
-  const [userCardId, setUserCardId] = useState(initialCardParam);
+  const [userCardId, setUserCardId] = useState(initialCardParams.cardId);
   const [description, setDescription] = useState("");
   const [date, setDate] = useState(() => todayIsoDate());
   const [priceCents, setPriceCents] = useState(-5000);
@@ -80,11 +92,12 @@ export function CardTransactionsPage({
   const [errorText, setErrorText] = useState<string | null>(null);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const next = new URLSearchParams(window.location.search).get("user_card_id") ?? "";
-    setFilterCardId(next);
-    if (next) {
-      setUserCardId(next);
+    const next = readCardUrlParams();
+    setFilterCardId(next.cardId);
+    setFilterCategoryId(next.categoryId);
+    setFilterEntityId(next.entityId);
+    if (next.cardId) {
+      setUserCardId(next.cardId);
     }
   }, [typeof window !== "undefined" ? window.location.search : ""]);
 
@@ -93,6 +106,8 @@ export function CardTransactionsPage({
     queryKey: [
       "card_transactions",
       filterCardId,
+      filterCategoryId,
+      filterEntityId,
       search,
       paidFilter,
       filterMonth !== null ? filterYear : null,
@@ -101,6 +116,8 @@ export function CardTransactionsPage({
     queryFn: () =>
       listCardTransactions({
         user_card_id: filterCardId ? Number(filterCardId) : undefined,
+        category_id: filterCategoryId ? Number(filterCategoryId) : undefined,
+        entity_id: filterEntityId ? Number(filterEntityId) : undefined,
         search: search.trim() || undefined,
         paid: paidFilter === "all" ? undefined : paidFilter === "paid",
         year: filterMonth !== null ? filterYear : undefined,
@@ -340,6 +357,26 @@ export function CardTransactionsPage({
               onSelectMonth={setFilterMonth}
               onSelectAll={() => setFilterMonth(null)}
             />
+          )}
+
+          {(filterCategoryId || filterEntityId) && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {filterCategoryId && <Badge variant="secondary">Category #{filterCategoryId}</Badge>}
+              {filterEntityId && <Badge variant="secondary">Entity #{filterEntityId}</Badge>}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setFilterCategoryId("");
+                  setFilterEntityId("");
+                  navigate("/card-transactions");
+                }}
+              >
+                <X className="h-3 w-3" />
+                Clear
+              </Button>
+            </div>
           )}
 
           {/* Card + Search + Paid State Filter Toolbar */}

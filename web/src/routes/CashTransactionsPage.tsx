@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Pencil, Plus, Trash2 } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { CalendarDays, Pencil, Plus, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { DatetimePickerInput } from "@/components/DatetimePickerInput";
 import { MobileFloatingNav } from "@/components/MobileFloatingNav";
 import { ModalDialog } from "@/components/ModalDialog";
 import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelector";
+import { useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -42,16 +43,41 @@ export function CashTransactionsPage({
   onExternalModalOpenChange?: (open: boolean) => void;
 } = {}) {
   const queryClient = useQueryClient();
+  const navigate = useSafeNavigate();
   const { locale } = useAuth();
   const { notifyError, notifySuccess } = useNotifications();
   const t = getTranslations(locale);
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
+
+  const readCashUrlParams = () => {
+    if (typeof window === "undefined") {
+      return { accountId: "", categoryId: "", entityId: "" };
+    }
+    const qs = new URLSearchParams(window.location.search);
+    return {
+      accountId: qs.get("user_bank_account_id") ?? "",
+      categoryId: qs.get("category_id") ?? "",
+      entityId: qs.get("entity_id") ?? "",
+    };
+  };
+
+  const initialParams = readCashUrlParams();
+  const [filterAccountId, setFilterAccountId] = useState(initialParams.accountId);
+  const [filterCategoryId, setFilterCategoryId] = useState(initialParams.categoryId);
+  const [filterEntityId, setFilterEntityId] = useState(initialParams.entityId);
 
   const [search, setSearch] = useState("");
   const [paidFilter, setPaidFilter] = useState<PaidFilter>("all");
   const [filterYear, setFilterYear] = useState(() => new Date().getFullYear());
   const [filterMonth, setFilterMonth] = useState<number | null>(null);
   const [showMonthGrid, setShowMonthGrid] = useState(false);
+
+  useEffect(() => {
+    const next = readCashUrlParams();
+    setFilterAccountId(next.accountId);
+    setFilterCategoryId(next.categoryId);
+    setFilterEntityId(next.entityId);
+  }, [typeof window !== "undefined" ? window.location.search : ""]);
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [checkedIds, setCheckedIds] = useState<number[]>([]);
@@ -76,6 +102,9 @@ export function CashTransactionsPage({
   const listQuery = useQuery({
     queryKey: [
       "cash_transactions",
+      filterAccountId,
+      filterCategoryId,
+      filterEntityId,
       search,
       paidFilter,
       filterMonth !== null ? filterYear : null,
@@ -83,6 +112,9 @@ export function CashTransactionsPage({
     ],
     queryFn: () =>
       listCashTransactions({
+        user_bank_account_id: filterAccountId ? Number(filterAccountId) : undefined,
+        category_id: filterCategoryId ? Number(filterCategoryId) : undefined,
+        entity_id: filterEntityId ? Number(filterEntityId) : undefined,
         search: search.trim() || undefined,
         paid: paidFilter === "all" ? undefined : paidFilter === "paid",
         year: filterMonth !== null ? filterYear : undefined,
@@ -342,6 +374,28 @@ export function CashTransactionsPage({
               onSelectMonth={setFilterMonth}
               onSelectAll={() => setFilterMonth(null)}
             />
+          )}
+
+          {(filterAccountId || filterCategoryId || filterEntityId) && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {filterAccountId && <Badge variant="secondary">Account #{filterAccountId}</Badge>}
+              {filterCategoryId && <Badge variant="secondary">Category #{filterCategoryId}</Badge>}
+              {filterEntityId && <Badge variant="secondary">Entity #{filterEntityId}</Badge>}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setFilterAccountId("");
+                  setFilterCategoryId("");
+                  setFilterEntityId("");
+                  navigate("/cash");
+                }}
+              >
+                <X className="h-3 w-3" />
+                Clear
+              </Button>
+            </div>
           )}
 
           {/* Filter & Paid State Toolbar */}

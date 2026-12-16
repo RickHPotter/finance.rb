@@ -67,7 +67,7 @@ function ShellLayout() {
       pathname !== "/donate");
 
   return (
-    <RouteNavProvider onNavigate={(to) => void navigate({ to })}>
+    <RouteNavProvider onNavigate={(to) => void navigate({ href: to })}>
       <AppShell
         isAuthScreen={isAuthScreen}
         navSlot={isAuthenticated ? <AppTabs /> : undefined}
@@ -221,6 +221,32 @@ const accountsNewRoute = createRoute({
   ),
 });
 
+const accountsShowRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/accounts/$accountId",
+  component: () => {
+    const { accountId } = accountsShowRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <CardsAccountsPage section="accounts" view="show" resourceId={Number(accountId)} />
+      </ProtectedRoute>
+    );
+  },
+});
+
+const accountsEditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/accounts/$accountId/edit",
+  component: () => {
+    const { accountId } = accountsEditRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <CardsAccountsPage section="accounts" view="edit" resourceId={Number(accountId)} />
+      </ProtectedRoute>
+    );
+  },
+});
+
 const cardsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/cards",
@@ -239,6 +265,32 @@ const cardsNewRoute = createRoute({
       <CardsAccountsPage section="cards" view="new" />
     </ProtectedRoute>
   ),
+});
+
+const cardsShowRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/cards/$cardId",
+  component: () => {
+    const { cardId } = cardsShowRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <CardsAccountsPage section="cards" view="show" resourceId={Number(cardId)} />
+      </ProtectedRoute>
+    );
+  },
+});
+
+const cardsEditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/cards/$cardId/edit",
+  component: () => {
+    const { cardId } = cardsEditRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <CardsAccountsPage section="cards" view="edit" resourceId={Number(cardId)} />
+      </ProtectedRoute>
+    );
+  },
 });
 
 const entitiesRoute = createRoute({
@@ -440,8 +492,12 @@ const routeTree = rootRoute.addChildren([
   cardTransactionsRoute,
   accountsRoute,
   accountsNewRoute,
+  accountsShowRoute,
+  accountsEditRoute,
   cardsRoute,
   cardsNewRoute,
+  cardsShowRoute,
+  cardsEditRoute,
   entitiesRoute,
   entitiesNewRoute,
   budgetsRoute,
