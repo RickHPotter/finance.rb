@@ -6,6 +6,7 @@ import {
   Eye,
   ReceiptText,
   RefreshCw,
+  Shapes,
   Trash2,
   User,
 } from "lucide-react";
@@ -25,6 +26,7 @@ import { formatCents } from "@/lib/money";
 import type { PayInAdvanceWindowDto } from "@/types/generated/PayInAdvanceWindowDto";
 import type { TxCategoryChipDto } from "@/types/generated/TxCategoryChipDto";
 import type { TxEntityChipDto } from "@/types/generated/TxEntityChipDto";
+import type { TxLineItemDto } from "@/types/generated/TxLineItemDto";
 
 export interface CardAdvancedFilterState {
   paidFilter: "all" | "paid" | "unpaid";
@@ -186,7 +188,7 @@ function CategoryChip({
   );
 }
 
-function useHoverPortalPopover(align: "center" | "end") {
+function useHoverPortalPopover(align: "start" | "center" | "end") {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number; right: number }>({
     top: 0,
@@ -278,7 +280,9 @@ function useHoverPortalPopover(align: "center" | "end") {
   const portalStyle: CSSProperties =
     align === "center"
       ? { top: pos.top, left: pos.left, transform: "translateX(-50%)" }
-      : { top: pos.top, right: pos.right };
+      : align === "start"
+        ? { top: pos.top, left: pos.left }
+        : { top: pos.top, right: pos.right };
 
   return {
     open,
@@ -340,6 +344,128 @@ export function CategoryPopoverCell({ categories }: { categories: TxCategoryChip
             {categories.map((cat) => (
               <CategoryChip key={cat.id} cat={cat} locale={locale} fullWidth />
             ))}
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}
+
+export function CompositeBadgeCell({
+  lineItems,
+  installmentsCount,
+}: {
+  lineItems: TxLineItemDto[];
+  installmentsCount: number;
+}) {
+  const { locale } = useAuth();
+  const isPt = locale === "pt-BR";
+  const intlLocale = isPt ? "pt-BR" : "en-US";
+  const { open, triggerRef, menuRef, portalStyle, openMenu, scheduleClose, toggleMenu } =
+    useHoverPortalPopover("start");
+
+  if (lineItems.length === 0) {
+    return null;
+  }
+
+  const multiInstallment = installmentsCount > 1;
+  const breakdownTitle = isPt ? "Detalhamento dos itens" : "Line Items Breakdown";
+
+  return (
+    <div
+      ref={triggerRef}
+      className="relative inline-flex shrink-0 items-center"
+      onMouseEnter={openMenu}
+      onMouseLeave={scheduleClose}
+    >
+      <button
+        type="button"
+        title={breakdownTitle}
+        aria-label={breakdownTitle}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggleMenu();
+        }}
+        className="inline-flex items-center justify-center rounded-sm p-0.5 text-inherit transition-opacity hover:opacity-75"
+      >
+        <Shapes className="h-4 w-4 stroke-[2.2]" aria-hidden="true" />
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="region"
+            aria-label={breakdownTitle}
+            onMouseEnter={openMenu}
+            onMouseLeave={scheduleClose}
+            style={portalStyle}
+            className="fixed z-[95] w-[24rem] max-w-[92vw] overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-2xl sm:w-[28rem]"
+          >
+            <div className="flex items-center justify-between border-b border-border bg-muted/40 px-3 py-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                <Shapes className="h-4 w-4" aria-hidden="true" />
+                <span>{breakdownTitle}</span>
+              </div>
+              <span className="rounded-full border border-purple-400/40 bg-purple-500/10 px-2 py-0.5 text-[11px] font-semibold text-purple-700 dark:text-purple-300">
+                {lineItems.length} {isPt ? "itens" : "line items"}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-12 border-b border-border bg-muted/20 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              <span className="col-span-5 text-left">{isPt ? "Descrição" : "Description"}</span>
+              <span className="col-span-3 text-left">{isPt ? "Categoria" : "Category"}</span>
+              <span className="col-span-2 text-left">{isPt ? "Entidade" : "Entity"}</span>
+              <span className="col-span-2 text-right">{isPt ? "Valor" : "Price"}</span>
+            </div>
+
+            <div className="max-h-60 divide-y divide-border overflow-y-auto">
+              {lineItems.map((item) => {
+                const displayPrice = multiInstallment
+                  ? Math.round(item.price / installmentsCount)
+                  : item.price;
+                const priceTitle = multiInstallment
+                  ? `${isPt ? "Total" : "Parent total"} ${formatCents(item.price, intlLocale)}`
+                  : formatCents(item.price, intlLocale);
+                return (
+                  <div
+                    key={item.id}
+                    className="grid grid-cols-12 items-center gap-1 px-3 py-2 text-xs hover:bg-muted/30"
+                  >
+                    <div className="col-span-5 min-w-0 pr-1 text-left">
+                      <p className="truncate font-semibold text-foreground">{item.description}</p>
+                      {item.comment && (
+                        <p className="truncate text-[11px] text-muted-foreground">
+                          {item.comment}
+                        </p>
+                      )}
+                    </div>
+                    <div className="col-span-3 min-w-0 pr-1 text-left">
+                      {item.category ? (
+                        <CategoryChip cat={item.category} locale={locale} />
+                      ) : (
+                        <span className="text-[11px] text-muted-foreground">-</span>
+                      )}
+                    </div>
+                    <div className="col-span-2 min-w-0 pr-1 text-left">
+                      {item.entity ? (
+                        <span className="inline-flex max-w-full items-center gap-1 truncate text-[11px] text-muted-foreground">
+                          <EntityAvatar entity={item.entity} sizeClass="size-3.5" />
+                          <span className="truncate">{item.entity.entity_name}</span>
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-muted-foreground">-</span>
+                      )}
+                    </div>
+                    <div
+                      className="col-span-2 text-right font-mono text-xs font-bold whitespace-nowrap text-foreground"
+                      title={priceTitle}
+                    >
+                      {formatCents(displayPrice, intlLocale)}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>,
           document.body,
         )}

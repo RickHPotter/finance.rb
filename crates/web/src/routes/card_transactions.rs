@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use finance_db::{
     CardInstallmentIndexFilter, CardInstallmentRecord, CardTransactionFilter,
     CardTransactionRecord, CardTxError, CreateCardTransactionInput, PayCardInAdvanceInput,
-    TxCategoryChip, TxEntityChip, UpdateCardTransactionInput, create_card_transaction,
+    TxCategoryChip, TxEntityChip, TxLineItemChip, UpdateCardTransactionInput, create_card_transaction,
     delete_card_transaction, fetch_card_allocations_for_tx_ids,
     find_card_transaction_with_installments, list_card_installment_index, list_card_transactions,
     pay_card_in_advance, toggle_card_installment_paid, update_card_transaction,
@@ -225,11 +225,26 @@ pub struct PayInAdvanceWindowDto {
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
+pub struct TxLineItemDto {
+    #[ts(type = "number")]
+    pub id: i64,
+    pub description: String,
+    pub comment: Option<String>,
+    pub price: Cents,
+    pub item_kind: String,
+    pub category: Option<TxCategoryChipDto>,
+    pub entity: Option<TxEntityChipDto>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
 pub struct CardInstallmentIndexItemDto {
     #[serde(flatten)]
     pub row: CardInstallmentIndexRowDto,
     pub categories: Vec<TxCategoryChipDto>,
     pub entities: Vec<TxEntityChipDto>,
+    pub line_items: Vec<TxLineItemDto>,
+    pub attachments_count: usize,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -306,6 +321,20 @@ impl From<&TxCategoryChip> for TxCategoryChipDto {
             parent_category_id: c.parent_category_id,
             parent_category_name: c.parent_category_name.clone(),
             parent_built_in: c.parent_built_in,
+        }
+    }
+}
+
+impl From<&TxLineItemChip> for TxLineItemDto {
+    fn from(li: &TxLineItemChip) -> Self {
+        Self {
+            id: li.id,
+            description: li.description.clone(),
+            comment: li.comment.clone(),
+            price: li.price,
+            item_kind: li.item_kind.clone(),
+            category: li.category.as_ref().map(TxCategoryChipDto::from),
+            entity: li.entity.as_ref().map(TxEntityChipDto::from),
         }
     }
 }
@@ -430,7 +459,12 @@ pub async fn installments_index(
 
     let result =
         list_card_installment_index(&state.db, active.user_id, active.id(), &filter).await?;
+    Ok(Json(build_installment_index_response(result)))
+}
 
+fn build_installment_index_response(
+    result: finance_db::CardInstallmentIndexResult,
+) -> CardInstallmentIndexResponse {
     let rows = result
         .rows
         .iter()
@@ -443,6 +477,15 @@ pub async fn installments_index(
                 .entities_by_tx
                 .get(&r.card_transaction_id)
                 .map_or_else(Vec::new, |v| v.iter().map(TxEntityChipDto::from).collect());
+            let line_items = result
+                .line_items_by_tx
+                .get(&r.card_transaction_id)
+                .map_or_else(Vec::new, |v| v.iter().map(TxLineItemDto::from).collect());
+            let attachments_count = result
+                .attachments_count_by_tx
+                .get(&r.card_transaction_id)
+                .copied()
+                .unwrap_or(0);
             CardInstallmentIndexItemDto {
                 row: CardInstallmentIndexRowDto {
                     installment_id: r.installment_id,
@@ -465,11 +508,13 @@ pub async fn installments_index(
                 },
                 categories,
                 entities,
+                line_items,
+                attachments_count,
             }
         })
         .collect();
 
-    Ok(Json(CardInstallmentIndexResponse {
+    CardInstallmentIndexResponse {
         rows,
         month_year_counts: result
             .month_year_counts
@@ -499,7 +544,7 @@ pub async fn installments_index(
             })
             .collect(),
         total_filtered_cents: result.total_filtered_cents,
-    }))
+    }
 }
 
 pub async fn pay_in_advance(

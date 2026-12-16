@@ -94,6 +94,34 @@ function buildMockFetch() {
                 exchange_bound_type: "card_bound",
               },
             ],
+            line_items: [
+              {
+                id: 133,
+                description: "SIMPARIC 40MG",
+                comment: "Pet care",
+                price: -12000,
+                item_kind: "product",
+                category: {
+                  id: 3,
+                  category_name: "Books",
+                  built_in: false,
+                  colour: "#1d4ed8",
+                  resolved_text_colour: "#ffffff",
+                  parent_category_id: null,
+                  parent_category_name: null,
+                  parent_built_in: false,
+                },
+                entity: {
+                  id: 7,
+                  entity_name: "Bookshop",
+                  avatar_name: "people/0.png",
+                  exchanges_count: 0,
+                  price_to_be_returned: 0,
+                  exchange_bound_type: null,
+                },
+              },
+            ],
+            attachments_count: 2,
           },
           {
             installment_id: 102,
@@ -135,6 +163,8 @@ function buildMockFetch() {
                 exchange_bound_type: "standalone",
               },
             ],
+            line_items: [],
+            attachments_count: 0,
           },
         ],
         month_year_counts: [
@@ -294,6 +324,15 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
     const descLinks = screen.getAllByRole("link", { name: "Bookstore" });
     expect(descLinks[0]).toHaveAttribute("href", "/card-transactions/20/edit");
     expect(descLinks[0]).toHaveAttribute("title", "Gift purchase");
+    // Composite Line Items Breakdown trigger + Attachments paperclip link in description
+    fireEvent.mouseEnter(screen.getByRole("button", { name: "Line Items Breakdown" }));
+    expect(screen.getByRole("region", { name: "Line Items Breakdown" })).toHaveTextContent(
+      "SIMPARIC 40MG",
+    );
+    expect(screen.getByRole("link", { name: "Attachments (2)" })).toHaveAttribute(
+      "href",
+      "/card-transactions/20#attachments",
+    );
     expect(screen.getByText("01/02")).toBeInTheDocument();
     expect(screen.getByText("02/02")).toBeInTheDocument();
     expect(descLinks[0].closest("tr")).toHaveStyle({
@@ -511,6 +550,8 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
                   exchange_bound_type: "standalone",
                 },
               ],
+              line_items: [],
+              attachments_count: 0,
             },
           ],
           month_year_counts: [

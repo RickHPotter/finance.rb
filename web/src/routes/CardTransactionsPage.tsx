@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpDown, CalendarDays, Copy, Filter, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowUpDown, CalendarDays, Copy, Filter, Paperclip, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AllocationMutationModal } from "@/components/AllocationMutationModal";
 import { BulkActionBar } from "@/components/BulkActionBar";
@@ -7,6 +7,7 @@ import {
   CardAdvancedFilterModal,
   CardInstallmentRowActions,
   CategoryPopoverCell,
+  CompositeBadgeCell,
   EntityPopoverCell,
   FiscalImportPeriodMenu,
   FloatingTotalBookmark,
@@ -32,9 +33,11 @@ import {
   createCardTransactionApi,
   deleteCardTransactionApi,
   fetchCardTransaction,
+  listAttachments,
   listCardInstallmentIndex,
   listCategories,
   listEntities,
+  listLineItems,
   listSubscriptions,
   listUserCards,
   payCardInAdvanceApi,
@@ -240,6 +243,16 @@ export function CardTransactionsPage({
     queryKey: ["card_transaction", detailTargetId],
     queryFn: () => fetchCardTransaction(detailTargetId!),
     enabled: detailTargetId !== undefined,
+  });
+  const showLineItemsQuery = useQuery({
+    queryKey: ["line_items", "CardTransaction", transactionId],
+    queryFn: () => listLineItems("CardTransaction", transactionId!),
+    enabled: view === "show" && transactionId !== undefined,
+  });
+  const showAttachmentsQuery = useQuery({
+    queryKey: ["attachments", "CardTransaction", transactionId],
+    queryFn: () => listAttachments("CardTransaction", transactionId!),
+    enabled: view === "show" && transactionId !== undefined,
   });
 
   useEffect(() => {
@@ -804,6 +817,58 @@ export function CardTransactionsPage({
               </ul>
             </div>
 
+            {showLineItemsQuery.data && showLineItemsQuery.data.line_items.length > 0 && (
+              <div className="space-y-2 rounded-md border border-border p-3">
+                <div className="font-semibold">
+                  {isPt ? "Detalhamento dos itens" : "Line Items Breakdown"} (
+                  {showLineItemsQuery.data.line_items.length})
+                </div>
+                <ul className="divide-y divide-border text-xs">
+                  {showLineItemsQuery.data.line_items.map((item) => (
+                    <li key={item.id} className="flex items-center justify-between gap-2 py-2">
+                      <div>
+                        <div className="font-medium">{item.description}</div>
+                        {item.comment && (
+                          <div className="text-[11px] text-muted-foreground">{item.comment}</div>
+                        )}
+                      </div>
+                      <span className="font-mono font-semibold">
+                        {formatCents(item.price, intlLocale)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {showAttachmentsQuery.data && showAttachmentsQuery.data.attachments.length > 0 && (
+              <div id="attachments" className="space-y-2 rounded-md border border-border p-3">
+                <div className="flex items-center gap-1.5 font-semibold">
+                  <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {isPt ? "Anexos" : "Attachments"} ({showAttachmentsQuery.data.attachments.length})
+                  </span>
+                </div>
+                <ul className="divide-y divide-border text-xs">
+                  {showAttachmentsQuery.data.attachments.map((att) => (
+                    <li key={att.id} className="flex items-center justify-between gap-2 py-2">
+                      <a
+                        href={`/api/v1/attachments/${att.id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-medium text-indigo-600 underline hover:opacity-80 dark:text-sky-400"
+                      >
+                        {att.filename}
+                      </a>
+                      <span className="font-mono text-[11px] text-muted-foreground">
+                        {Math.max(1, Math.round(att.byte_size / 1024))} KB
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             <div className="flex flex-wrap gap-2 border-t border-border pt-4">
               <SafeLink
                 to={`/card-transactions/${detail.transaction.id}/edit`}
@@ -1257,14 +1322,38 @@ export function CardTransactionsPage({
                                     {row.user_card_name}
                                   </SafeLink>
                                 )}
-                                <div className="min-w-0 flex-1 text-center">
+                                <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
+                                  {row.line_items.length > 0 && (
+                                    <CompositeBadgeCell
+                                      lineItems={row.line_items}
+                                      installmentsCount={row.card_installments_count}
+                                    />
+                                  )}
                                   <SafeLink
                                     to={`/card-transactions/${row.card_transaction_id}/edit`}
                                     title={row.comment ?? undefined}
-                                    className="font-medium underline underline-offset-3 hover:opacity-80"
+                                    className="truncate font-medium underline underline-offset-3 hover:opacity-80"
                                   >
                                     {row.description}
                                   </SafeLink>
+                                  {row.attachments_count > 0 && (
+                                    <SafeLink
+                                      to={`/card-transactions/${row.card_transaction_id}#attachments`}
+                                      title={
+                                        isPt
+                                          ? `Anexos (${row.attachments_count})`
+                                          : `Attachments (${row.attachments_count})`
+                                      }
+                                      aria-label={
+                                        isPt
+                                          ? `Anexos (${row.attachments_count})`
+                                          : `Attachments (${row.attachments_count})`
+                                      }
+                                      className="inline-flex shrink-0 items-center opacity-75 transition-opacity hover:opacity-100"
+                                    >
+                                      <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </SafeLink>
+                                  )}
                                 </div>
                                 <span
                                   className={`ml-auto inline-flex shrink-0 items-center rounded-sm border px-2 py-1 font-mono text-xs font-semibold leading-none ${

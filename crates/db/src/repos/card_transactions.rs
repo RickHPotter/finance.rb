@@ -138,6 +138,17 @@ pub struct TxEntityChip {
 }
 
 #[derive(Debug, Clone)]
+pub struct TxLineItemChip {
+    pub id: i64,
+    pub description: String,
+    pub comment: Option<String>,
+    pub price: Cents,
+    pub item_kind: String,
+    pub category: Option<TxCategoryChip>,
+    pub entity: Option<TxEntityChip>,
+}
+
+#[derive(Debug, Clone)]
 pub struct MonthYearCount {
     pub year: i32,
     pub month: i32,
@@ -162,6 +173,8 @@ pub struct CardInstallmentIndexResult {
     pub rows: Vec<CardInstallmentIndexRow>,
     pub categories_by_tx: HashMap<i64, Vec<TxCategoryChip>>,
     pub entities_by_tx: HashMap<i64, Vec<TxEntityChip>>,
+    pub line_items_by_tx: HashMap<i64, Vec<TxLineItemChip>>,
+    pub attachments_count_by_tx: HashMap<i64, usize>,
     pub month_year_counts: Vec<MonthYearCount>,
     pub available_years: Vec<i32>,
     pub default_month_year: Option<i32>,
@@ -1679,6 +1692,38 @@ struct EntChipDbRow {
     exchange_bound_type: Option<String>,
 }
 
+#[derive(FromRow)]
+struct LineItemIndexDbRow {
+    id: i64,
+    tx_id: i64,
+    description: String,
+    comment: Option<String>,
+    price: i32,
+    item_kind: String,
+}
+
+#[derive(FromRow)]
+struct AttachmentCountDbRow {
+    record_id: i64,
+    cnt: i64,
+}
+
+fn cat_chip_from_row(r: CatChipDbRow) -> TxCategoryChip {
+    let mode = TextColourMode::parse(&r.text_colour_mode).unwrap_or(TextColourMode::Automatic);
+    let resolved_text_colour = assess_contrast(&r.colour, mode, r.text_colour.as_deref())
+        .map_or_else(|_| "#ffffff".to_owned(), |a| a.foreground);
+    TxCategoryChip {
+        id: r.id,
+        category_name: r.category_name,
+        built_in: r.built_in,
+        colour: r.colour,
+        resolved_text_colour,
+        parent_category_id: r.parent_category_id,
+        parent_category_name: r.parent_category_name,
+        parent_built_in: r.parent_built_in,
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 pub async fn fetch_card_allocations_for_tx_ids(
     pool: &PgPool,
@@ -1698,53 +1743,58 @@ pub async fn fetch_card_allocations_for_tx_ids(
     }
 
     let cat_rows = sqlx::query_as::<_, CatChipDbRow>(
-        "SELECT DISTINCT ct.transactable_id, c.id, c.category_name, c.built_in, c.colour, c.text_colour_mode, \
-                c.text_colour, c.parent_category_id, parent.category_name AS parent_category_name, \
+        "SELECT DISTINCT src.tx_id AS transactable_id, c.id, c.category_name, c.built_in, c.colour, \
+                c.text_colour_mode, c.text_colour, c.parent_category_id, \
+                parent.category_name AS parent_category_name, \
                 COALESCE(parent.built_in, false) AS parent_built_in \
-         FROM category_transactions ct \
-         INNER JOIN categories c ON c.id = ct.category_id \
+         FROM ( \
+           SELECT ct.transactable_id AS tx_id, ct.category_id \
+           FROM category_transactions ct \
+           WHERE ct.transactable_type = 'CardTransaction' AND ct.transactable_id = ANY($1) \
+           UNION ALL \
+           SELECT li.transactable_id AS tx_id, ct.category_id \
+           FROM category_transactions ct \
+           INNER JOIN line_items li ON ct.transactable_type = 'LineItem' AND ct.transactable_id = li.id \
+           WHERE li.transactable_type = 'CardTransaction' AND li.transactable_id = ANY($1) \
+         ) src \
+         INNER JOIN categories c ON c.id = src.category_id \
          LEFT JOIN categories parent ON parent.id = c.parent_category_id \
-         WHERE ct.transactable_type = 'CardTransaction' AND ct.transactable_id = ANY($1) \
          ORDER BY c.category_name ASC, c.id ASC",
     )
     .bind(card_transaction_ids)
     .fetch_all(pool)
     .await?;
 
+    let mut seen_cats: BTreeSet<(i64, i64)> = BTreeSet::new();
     for r in cat_rows {
-        let mode = TextColourMode::parse(&r.text_colour_mode).unwrap_or(TextColourMode::Automatic);
-        let resolved_text_colour = assess_contrast(&r.colour, mode, r.text_colour.as_deref())
-            .map_or_else(|_| "#ffffff".to_owned(), |a| a.foreground);
-        categories_by_tx
-            .entry(r.transactable_id)
-            .or_default()
-            .push(TxCategoryChip {
-                id: r.id,
-                category_name: r.category_name,
-                built_in: r.built_in,
-                colour: r.colour,
-                resolved_text_colour,
-                parent_category_id: r.parent_category_id,
-                parent_category_name: r.parent_category_name,
-                parent_built_in: r.parent_built_in,
-            });
+        if seen_cats.insert((r.transactable_id, r.id)) {
+            categories_by_tx
+                .entry(r.transactable_id)
+                .or_default()
+                .push(cat_chip_from_row(r));
+        }
     }
 
     let ent_rows = sqlx::query_as::<_, EntChipDbRow>(
-        "SELECT DISTINCT ON (et.transactable_id, e.id) \
-                et.transactable_id, e.id, e.entity_name, e.avatar_name, \
-                et.exchanges_count, et.price_to_be_returned, \
-                ( \
-                  SELECT ex.bound_type \
-                  FROM exchanges ex \
-                  WHERE ex.entity_transaction_id = et.id \
-                  ORDER BY ex.number ASC, ex.id ASC \
-                  LIMIT 1 \
-                ) AS exchange_bound_type \
-         FROM entity_transactions et \
-         INNER JOIN entities e ON e.id = et.entity_id \
-         WHERE et.transactable_type = 'CardTransaction' AND et.transactable_id = ANY($1) \
-         ORDER BY et.transactable_id ASC, e.id ASC, et.id ASC",
+        "SELECT DISTINCT ON (src.tx_id, e.id) \
+                src.tx_id AS transactable_id, e.id, e.entity_name, e.avatar_name, \
+                src.exchanges_count, src.price_to_be_returned, src.exchange_bound_type \
+         FROM ( \
+           SELECT et.transactable_id AS tx_id, et.entity_id, et.id AS et_id, \
+                  et.exchanges_count, et.price_to_be_returned, \
+                  (SELECT ex.bound_type FROM exchanges ex WHERE ex.entity_transaction_id = et.id ORDER BY ex.number ASC, ex.id ASC LIMIT 1) AS exchange_bound_type \
+           FROM entity_transactions et \
+           WHERE et.transactable_type = 'CardTransaction' AND et.transactable_id = ANY($1) \
+           UNION ALL \
+           SELECT li.transactable_id AS tx_id, et.entity_id, et.id AS et_id, \
+                  et.exchanges_count, et.price_to_be_returned, \
+                  (SELECT ex.bound_type FROM exchanges ex WHERE ex.entity_transaction_id = et.id ORDER BY ex.number ASC, ex.id ASC LIMIT 1) AS exchange_bound_type \
+           FROM entity_transactions et \
+           INNER JOIN line_items li ON et.transactable_type = 'LineItem' AND et.transactable_id = li.id \
+           WHERE li.transactable_type = 'CardTransaction' AND li.transactable_id = ANY($1) \
+         ) src \
+         INNER JOIN entities e ON e.id = src.entity_id \
+         ORDER BY src.tx_id ASC, e.id ASC, src.exchanges_count DESC, src.et_id ASC",
     )
     .bind(card_transaction_ids)
     .fetch_all(pool)
@@ -1768,6 +1818,112 @@ pub async fn fetch_card_allocations_for_tx_ids(
     }
 
     Ok((categories_by_tx, entities_by_tx))
+}
+
+async fn fetch_line_items_and_attachments(
+    pool: &PgPool,
+    card_transaction_ids: &[i64],
+) -> Result<(HashMap<i64, Vec<TxLineItemChip>>, HashMap<i64, usize>), DbError> {
+    let mut line_items_by_tx: HashMap<i64, Vec<TxLineItemChip>> = HashMap::new();
+    let mut attachments_count_by_tx: HashMap<i64, usize> = HashMap::new();
+
+    if card_transaction_ids.is_empty() {
+        return Ok((line_items_by_tx, attachments_count_by_tx));
+    }
+
+    let item_rows = sqlx::query_as::<_, LineItemIndexDbRow>(
+        "SELECT id, transactable_id AS tx_id, description, comment, price, \
+                COALESCE(item_kind, 'product') AS item_kind \
+         FROM line_items \
+         WHERE transactable_type = 'CardTransaction' AND transactable_id = ANY($1) \
+         ORDER BY CASE WHEN item_kind = 'discount' THEN 0 ELSE 1 END, id ASC",
+    )
+    .bind(card_transaction_ids)
+    .fetch_all(pool)
+    .await?;
+
+    let item_ids: Vec<i64> = item_rows.iter().map(|r| r.id).collect();
+    let mut li_cat_map: HashMap<i64, TxCategoryChip> = HashMap::new();
+    let mut li_ent_map: HashMap<i64, TxEntityChip> = HashMap::new();
+
+    if !item_ids.is_empty() {
+        let li_cats = sqlx::query_as::<_, CatChipDbRow>(
+            "SELECT DISTINCT ON (ct.transactable_id) \
+                    ct.transactable_id, c.id, c.category_name, c.built_in, c.colour, \
+                    c.text_colour_mode, c.text_colour, c.parent_category_id, \
+                    parent.category_name AS parent_category_name, \
+                    COALESCE(parent.built_in, false) AS parent_built_in \
+             FROM category_transactions ct \
+             INNER JOIN categories c ON c.id = ct.category_id \
+             LEFT JOIN categories parent ON parent.id = c.parent_category_id \
+             WHERE ct.transactable_type = 'LineItem' AND ct.transactable_id = ANY($1) \
+             ORDER BY ct.transactable_id ASC, ct.id ASC",
+        )
+        .bind(&item_ids)
+        .fetch_all(pool)
+        .await?;
+        for r in li_cats {
+            li_cat_map.insert(r.transactable_id, cat_chip_from_row(r));
+        }
+
+        let li_ents = sqlx::query_as::<_, EntChipDbRow>(
+            "SELECT DISTINCT ON (et.transactable_id) \
+                    et.transactable_id, e.id, e.entity_name, e.avatar_name, \
+                    et.exchanges_count, et.price_to_be_returned, \
+                    (SELECT ex.bound_type FROM exchanges ex WHERE ex.entity_transaction_id = et.id ORDER BY ex.number ASC, ex.id ASC LIMIT 1) AS exchange_bound_type \
+             FROM entity_transactions et \
+             INNER JOIN entities e ON e.id = et.entity_id \
+             WHERE et.transactable_type = 'LineItem' AND et.transactable_id = ANY($1) \
+             ORDER BY et.transactable_id ASC, et.id ASC",
+        )
+        .bind(&item_ids)
+        .fetch_all(pool)
+        .await?;
+        for r in li_ents {
+            li_ent_map.insert(
+                r.transactable_id,
+                TxEntityChip {
+                    id: r.id,
+                    entity_name: r.entity_name,
+                    avatar_name: r.avatar_name,
+                    exchanges_count: r.exchanges_count,
+                    price_to_be_returned: Cents::from(r.price_to_be_returned),
+                    exchange_bound_type: r.exchange_bound_type,
+                },
+            );
+        }
+    }
+
+    for r in item_rows {
+        line_items_by_tx
+            .entry(r.tx_id)
+            .or_default()
+            .push(TxLineItemChip {
+                id: r.id,
+                description: r.description,
+                comment: r.comment,
+                price: Cents::from(r.price),
+                item_kind: r.item_kind,
+                category: li_cat_map.remove(&r.id),
+                entity: li_ent_map.remove(&r.id),
+            });
+    }
+
+    let att_counts = sqlx::query_as::<_, AttachmentCountDbRow>(
+        "SELECT record_id, COUNT(*)::bigint AS cnt \
+         FROM active_storage_attachments \
+         WHERE record_type = 'CardTransaction' AND record_id = ANY($1) \
+         GROUP BY record_id",
+    )
+    .bind(card_transaction_ids)
+    .fetch_all(pool)
+    .await?;
+
+    for row in att_counts {
+        attachments_count_by_tx.insert(row.record_id, usize::try_from(row.cnt).unwrap_or(0));
+    }
+
+    Ok((line_items_by_tx, attachments_count_by_tx))
 }
 
 fn installment_order_clause(sort: Option<&str>, direction: Option<&str>) -> &'static str {
@@ -1839,14 +1995,16 @@ pub async fn list_card_installment_index(
            AND ($6::bigint[] IS NULL OR EXISTS ( \
              SELECT 1 FROM category_transactions ctx \
              LEFT JOIN categories cat ON cat.id = ctx.category_id \
-             WHERE ctx.transactable_type = 'CardTransaction' \
-               AND ctx.transactable_id = ct.id \
+             LEFT JOIN line_items li_cat ON ctx.transactable_type = 'LineItem' AND ctx.transactable_id = li_cat.id \
+             WHERE ((ctx.transactable_type = 'CardTransaction' AND ctx.transactable_id = ct.id) \
+                    OR (li_cat.transactable_type = 'CardTransaction' AND li_cat.transactable_id = ct.id)) \
                AND (ctx.category_id = ANY($6) OR cat.parent_category_id = ANY($6)) \
            )) \
            AND ($7::bigint[] IS NULL OR EXISTS ( \
              SELECT 1 FROM entity_transactions etx \
-             WHERE etx.transactable_type = 'CardTransaction' \
-               AND etx.transactable_id = ct.id \
+             LEFT JOIN line_items li_ent ON etx.transactable_type = 'LineItem' AND etx.transactable_id = li_ent.id \
+             WHERE ((etx.transactable_type = 'CardTransaction' AND etx.transactable_id = ct.id) \
+                    OR (li_ent.transactable_type = 'CardTransaction' AND li_ent.transactable_id = ct.id)) \
                AND etx.entity_id = ANY($7) \
            )) \
            AND ($8::integer IS NULL OR ct.price >= $8) \
@@ -1858,13 +2016,17 @@ pub async fn list_card_installment_index(
            AND ($14::text IS NULL OR ( \
              ($14 = 'bound' AND EXISTS ( \
                SELECT 1 FROM entity_transactions etb \
-               WHERE etb.transactable_type = 'CardTransaction' \
-                 AND etb.transactable_id = ct.id AND etb.exchanges_count > 0 \
+               LEFT JOIN line_items li_b ON etb.transactable_type = 'LineItem' AND etb.transactable_id = li_b.id \
+               WHERE ((etb.transactable_type = 'CardTransaction' AND etb.transactable_id = ct.id) \
+                      OR (li_b.transactable_type = 'CardTransaction' AND li_b.transactable_id = ct.id)) \
+                 AND etb.exchanges_count > 0 \
              )) \
              OR ($14 = 'unbound' AND NOT EXISTS ( \
                SELECT 1 FROM entity_transactions etb \
-               WHERE etb.transactable_type = 'CardTransaction' \
-                 AND etb.transactable_id = ct.id AND etb.exchanges_count > 0 \
+               LEFT JOIN line_items li_b ON etb.transactable_type = 'LineItem' AND etb.transactable_id = li_b.id \
+               WHERE ((etb.transactable_type = 'CardTransaction' AND etb.transactable_id = ct.id) \
+                      OR (li_b.transactable_type = 'CardTransaction' AND li_b.transactable_id = ct.id)) \
+                 AND etb.exchanges_count > 0 \
              )) \
            )) \
          {order_clause}"
@@ -1967,6 +2129,8 @@ pub async fn list_card_installment_index(
         .collect();
     let (categories_by_tx, entities_by_tx) =
         fetch_card_allocations_for_tx_ids(pool, &tx_ids).await?;
+    let (line_items_by_tx, attachments_count_by_tx) =
+        fetch_line_items_and_attachments(pool, &tx_ids).await?;
 
     let mut pay_in_advance_windows = Vec::new();
     if let Some(ref card) = card_record
@@ -2057,6 +2221,8 @@ pub async fn list_card_installment_index(
         rows: visible_rows,
         categories_by_tx,
         entities_by_tx,
+        line_items_by_tx,
+        attachments_count_by_tx,
         month_year_counts: counts_map.into_values().collect(),
         available_years: years_set.into_iter().collect(),
         default_month_year,

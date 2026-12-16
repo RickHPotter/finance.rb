@@ -2,5 +2,6 @@
 import type { Cents } from "./Cents";
 import type { TxCategoryChipDto } from "./TxCategoryChipDto";
 import type { TxEntityChipDto } from "./TxEntityChipDto";
+import type { TxLineItemDto } from "./TxLineItemDto";
 
-export type CardInstallmentIndexItemDto = { categories: Array<TxCategoryChipDto>, entities: Array<TxEntityChipDto>, installment_id: number, card_transaction_id: number, user_card_id: number, user_card_name: string, description: string, comment: string | null, installment_date: string, installment_time: string, transaction_date: string, month: number, year: number, number: number, card_installments_count: number, price: Cents, transaction_price: Cents, paid: boolean, transaction_paid: boolean, };
+export type CardInstallmentIndexItemDto = { categories: Array<TxCategoryChipDto>, entities: Array<TxEntityChipDto>, line_items: Array<TxLineItemDto>, attachments_count: number, installment_id: number, card_transaction_id: number, user_card_id: number, user_card_name: string, description: string, comment: string | null, installment_date: string, installment_time: string, transaction_date: string, month: number, year: number, number: number, card_installments_count: number, price: Cents, transaction_price: Cents, paid: boolean, transaction_paid: boolean, };
