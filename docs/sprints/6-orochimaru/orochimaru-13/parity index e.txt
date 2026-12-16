@@ -22,15 +22,13 @@ E3. Profile - Conversations
 
 ---
 
-D1
-Balance does not seem to need much work. Monthly Analysis Content, for example, seems better. History Content, tho, the graphs are smaller in width than they should.
-Low, Current, and High container are bigger than they should as well.
-In the menu item, the submenu for Balance is the same as Investment, it should be a pie graph.
+E1
+1. Needs a rework. The original page is just a #form which is absurd.
+2. Web Push Subscriptions - does this make sense?
+3. Due Payment Reminders - Very Nice. Keep it but make it better in terms of style.
 
-D2
-it does not look like the orginal but that is NOT a problem. I actually prefer the new version. I just wonder if the functionality is working, lol. Back in the day, the creation of a context would take some minutes.
+E2
+All good.
 
-D3
-Create an orochimaru-14 for #forms
-Create an orochimaru-15 for #show
-Create an orochimaru-16 for HealhCheck, Audit and specs parity
+E3
+1. notification:create is the "messages". I guess the wrong db column is being used.

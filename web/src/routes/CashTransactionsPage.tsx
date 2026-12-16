@@ -12,8 +12,10 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AllocationMutationModal } from "@/components/AllocationMutationModal";
+import { BudgetRuleChips } from "@/components/BudgetPerformanceCard";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import {
+  BudgetRowActionsMenu,
   buildAvailableYears,
   buildCategoryOptions,
   buildCountsByMonthForYear,
@@ -44,9 +46,11 @@ import {
   ApiClientError,
   attachSubscriptionTransactionsApi,
   createCashTransactionApi,
+  deleteBudgetApi,
   deleteCashTransactionApi,
   fetchCashTransaction,
   listAttachments,
+  listBudgets,
   listCashInstallmentIndex,
   listCategories,
   listEntities,
@@ -65,6 +69,7 @@ import {
   todayIsoDate,
 } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
+import type { BudgetDto } from "@/types/generated/BudgetDto";
 import type { CashInstallmentIndexItemDto } from "@/types/generated/CashInstallmentIndexItemDto";
 
 type CashSortField = "installment_date" | "transaction_date" | "description" | "price";
@@ -220,6 +225,7 @@ export function CashTransactionsPage({
   const lastAnchorInstallmentIdRef = useRef<number | null>(null);
   const shiftPressedRef = useShiftKeyHeld();
   const [deleteTarget, setDeleteTarget] = useState<CashInstallmentIndexItemDto | null>(null);
+  const [deleteBudgetTarget, setDeleteBudgetTarget] = useState<BudgetDto | null>(null);
   const [allocationsOpen, setAllocationsOpen] = useState(false);
 
   // Form state (#new / #edit / #duplicate)
@@ -390,13 +396,50 @@ export function CashTransactionsPage({
   );
 
   const installmentRows = Array.isArray(indexData?.rows) ? indexData.rows : [];
-  const totalFilteredCents = indexData?.total_filtered_cents ?? 0;
 
   const effectiveActiveMonthYears = useMemo(() => {
     if (periodMode === "custom") return selectedMonthYears;
     if (periodMode === "all") return [];
     return indexData?.active_month_years ?? [];
   }, [periodMode, selectedMonthYears, indexData?.active_month_years]);
+
+  const budgetsForCashQuery = useQuery({
+    queryKey: [
+      "budgets",
+      "cash_index",
+      search,
+      filterCategoryIds,
+      filterEntityIds,
+      periodMode,
+      effectiveActiveMonthYears,
+    ],
+    enabled:
+      view === "index" &&
+      !filterAccountId &&
+      advFilters.paidFilter !== "paid" &&
+      (periodMode === "all" || effectiveActiveMonthYears.length > 0),
+    queryFn: () =>
+      listBudgets({
+        all_month_years: periodMode === "all",
+        month_years: periodMode === "all" ? undefined : effectiveActiveMonthYears,
+        search: search.trim() || undefined,
+        category_ids: filterCategoryIds.map(Number).filter((n) => Number.isFinite(n)),
+        entity_ids: filterEntityIds.map(Number).filter((n) => Number.isFinite(n)),
+      }),
+  });
+
+  const activeCashBudgets = useMemo(
+    () =>
+      (Array.isArray(budgetsForCashQuery.data?.budgets)
+        ? budgetsForCashQuery.data.budgets
+        : []
+      ).filter((b) => b.active),
+    [budgetsForCashQuery.data?.budgets],
+  );
+
+  const totalFilteredCents =
+    (indexData?.total_filtered_cents ?? 0) +
+    activeCashBudgets.reduce((acc, b) => acc + b.remaining_value, 0);
 
   useEffect(() => {
     if (periodMode !== "default") return;
@@ -422,26 +465,39 @@ export function CashTransactionsPage({
       year: number;
       month: number;
       rows: CashInstallmentIndexItemDto[];
+      budgets: BudgetDto[];
       totalCents: number;
     }> = [];
     const idxByPeriod = new Map<number, number>();
 
-    for (const row of installmentRows) {
-      const my = row.year * 100 + row.month;
+    const ensureGroup = (year: number, month: number) => {
+      const my = year * 100 + month;
       let groupIdx = idxByPeriod.get(my);
       if (groupIdx === undefined) {
         groupIdx = groups.length;
         idxByPeriod.set(my, groupIdx);
         groups.push({
           monthYear: my,
-          year: row.year,
-          month: row.month,
+          year,
+          month,
           rows: [],
+          budgets: [],
           totalCents: 0,
         });
       }
-      groups[groupIdx].rows.push(row);
-      groups[groupIdx].totalCents += row.price;
+      return groups[groupIdx];
+    };
+
+    for (const row of installmentRows) {
+      const g = ensureGroup(row.year, row.month);
+      g.rows.push(row);
+      g.totalCents += row.price;
+    }
+
+    for (const b of activeCashBudgets) {
+      const g = ensureGroup(b.year, b.month);
+      g.budgets.push(b);
+      g.totalCents += b.remaining_value;
     }
 
     if (sortDirection === "desc" && sortField === "installment_date") {
@@ -450,7 +506,7 @@ export function CashTransactionsPage({
       groups.sort((a, b) => a.monthYear - b.monthYear);
     }
     return groups;
-  }, [installmentRows, sortDirection, sortField]);
+  }, [installmentRows, activeCashBudgets, sortDirection, sortField]);
 
   const returnToIndexUrl = filterAccountId
     ? `/cash?user_bank_account_id=${filterAccountId}`
@@ -468,8 +524,19 @@ export function CashTransactionsPage({
   const invalidateCashQueries = async () => {
     await queryClient.invalidateQueries({ queryKey: ["cash_installments"] });
     await queryClient.invalidateQueries({ queryKey: ["cash_transactions"] });
+    await queryClient.invalidateQueries({ queryKey: ["budgets"] });
     await queryClient.invalidateQueries({ queryKey: ["user_bank_accounts"] });
   };
+
+  const deleteBudgetMutation = useMutation({
+    mutationFn: (id: number) => deleteBudgetApi(id),
+    onSuccess: async () => {
+      setErrorText(null);
+      setDeleteBudgetTarget(null);
+      await invalidateCashQueries();
+    },
+    onError: handleApiError,
+  });
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -1499,6 +1566,126 @@ export function CashTransactionsPage({
                           </tr>
                         );
                       })}
+                      {group.budgets.map((b) => {
+                        const budgetInlineStyle = rowColourStyle(b.categories ?? [], rowColorMode);
+                        const isBudgetColoured = Boolean(budgetInlineStyle);
+                        const tightBudget = b.value < 0 && b.remaining_value >= b.value / 5;
+                        const shortMonth = monthFmtShort
+                          .format(new Date(b.year, b.month - 1, 1))
+                          .replace(/\.$/, "");
+                        const capShort =
+                          shortMonth.charAt(0).toUpperCase() + shortMonth.slice(1);
+                        const compactPeriod = `${capShort} ${String(b.year).slice(-2)}`;
+                        const budgetTitle = `${isPt ? "ORÇAMENTO" : "BUDGET"}: ${formatCents(b.value, intlLocale)}`;
+
+                        return (
+                          <tr
+                            key={`budget-${b.id}`}
+                            data-tx-row
+                            data-row-kind="budget"
+                            style={budgetInlineStyle}
+                            className={
+                              isBudgetColoured
+                                ? "transition-all hover:brightness-95"
+                                : "hover:bg-muted/30"
+                            }
+                          >
+                            <td className="px-3 py-2.5 whitespace-nowrap">
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="checkbox"
+                                  disabled
+                                  aria-label={`Budget ${b.description}`}
+                                  className="h-4 w-4 rounded border-border opacity-35"
+                                />
+                                <span
+                                  className={`text-xs font-medium ${
+                                    isBudgetColoured ? "" : "text-foreground"
+                                  }`}
+                                >
+                                  {compactPeriod}
+                                </span>
+                              </div>
+                            </td>
+
+                            <td className="px-3 py-2.5">
+                              <div className="flex items-center gap-2">
+                                <SafeLink
+                                  to="/budgets"
+                                  title={b.description}
+                                  className={`inline-block w-12 sm:w-16 shrink-0 truncate rounded border px-1.5 py-0.5 text-center text-xs font-semibold leading-tight ${
+                                    isBudgetColoured
+                                      ? "border-black/25 bg-white/80 text-black hover:bg-white"
+                                      : "border-sky-700/40 bg-sky-700 text-white hover:bg-sky-800"
+                                  }`}
+                                >
+                                  {isPt ? "ORÇ." : "BUDGET"}
+                                </SafeLink>
+                                <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
+                                  <SafeLink
+                                    to={`/budgets/${b.id}/edit`}
+                                    title={b.description}
+                                    className="truncate font-medium underline underline-offset-3 hover:opacity-80"
+                                  >
+                                    {budgetTitle}
+                                  </SafeLink>
+                                </div>
+                                <BudgetRuleChips
+                                  inclusive={b.inclusive}
+                                  firstInstallmentOnly={b.first_installment_only}
+                                  isPt={isPt}
+                                  isColoured={isBudgetColoured}
+                                />
+                              </div>
+                            </td>
+
+                            <td className="px-3 py-2.5 text-center">
+                              <CategoryPopoverCell categories={b.categories ?? []} />
+                            </td>
+
+                            <td className="px-3 py-2.5 text-center">
+                              <EntityPopoverCell
+                                entities={b.entities ?? []}
+                                newTxBasePath="/budgets/new"
+                              />
+                            </td>
+
+                            <td
+                              className={`px-3 py-2.5 text-right font-mono font-bold whitespace-nowrap ${
+                                tightBudget ? "animate-pulse" : ""
+                              }`}
+                              title={`${t.budgetDefinitionLabel}: ${formatCents(b.value, intlLocale)}`}
+                            >
+                              {formatCents(b.remaining_value, intlLocale)}
+                            </td>
+
+                            <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                              <span
+                                className={`inline-flex items-center rounded-sm border px-2 py-1 font-mono text-xs font-semibold leading-none ${
+                                  (b.balance ?? 0) < 0
+                                    ? isBudgetColoured
+                                      ? "border-red-900/50 bg-red-100 text-red-900"
+                                      : "border-red-400/60 bg-red-500/10 text-red-700 dark:text-red-300"
+                                    : isBudgetColoured
+                                      ? "border-black/30 bg-white/90 text-black"
+                                      : "border-border bg-background text-foreground"
+                                }`}
+                              >
+                                {formatCents(b.balance ?? 0, intlLocale)}
+                              </span>
+                            </td>
+
+                            <td className="px-3 py-2.5 text-right">
+                              <BudgetRowActionsMenu
+                                budgetId={b.id}
+                                description={b.description}
+                                isPt={isPt}
+                                onDelete={() => setDeleteBudgetTarget(b)}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1558,6 +1745,16 @@ export function CashTransactionsPage({
             id: deleteTarget.cash_transaction_id,
             confirmHistory: deleteTarget.transaction_paid,
           })
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={deleteBudgetTarget !== null}
+        targetName={deleteBudgetTarget?.description ?? null}
+        pending={deleteBudgetMutation.isPending}
+        onClose={() => setDeleteBudgetTarget(null)}
+        onConfirm={() =>
+          deleteBudgetTarget && deleteBudgetMutation.mutate(deleteBudgetTarget.id)
         }
       />
     </div>

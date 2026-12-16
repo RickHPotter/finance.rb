@@ -137,9 +137,12 @@ describe("BudgetsPage", () => {
     expect(screen.getByRole("link", { name: "New budget" })).toHaveAttribute("href", "/budgets/new");
     expect(screen.getByLabelText("Filtered total")).toHaveTextContent("-R$500.00");
 
-    // Progress bar + utilization % + status + row colour + icon actions
+    // Progress bar + utilization % + status + crisp INC/N/N rule chips + no redundant 02/2027 badge inside card
     expect(screen.getByText("40%")).toBeInTheDocument();
     expect(screen.getByText("Available")).toBeInTheDocument();
+    expect(screen.getByText("INC")).toBeInTheDocument();
+    expect(screen.getByText("N/N")).toBeInTheDocument();
+    expect(screen.queryByText("02/2027")).toBeNull();
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40");
     expect(screen.getByRole("link", { name: "Show [ Groceries ] && ( Market )" })).toHaveAttribute(
       "href",

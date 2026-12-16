@@ -47,6 +47,7 @@ C1
    - **Price** (`installment.price` with total `cash_transaction.price` hover tooltip).
    - **Balance**: bordered running balance badge (`cash_installment.balance`) on the right side of the row matching Rails.
    - **Actions**: compact **vertical three-dot (`MoreVertical`) dropdown menu** at the end of the row (blank column header) holding **Show**, **Pay** (if unpaid), **Report payment failure** (if failure-reportable), **Change date** (if card payment), **Pay Card In Advance** (if credit card payment inside open window), **Duplicate** (if editable/non-system), and **Destroy** (if destructible).
+   - **Active Budgets in `cash_transactions#index`**: Active budgets for the visible `ref_month_year` periods also appear inside each period's Cash DataTable following the Cash dress code (`BUDGET` / `ORÇ.` fixed-width pill + `BUDGET: <value>` link to `#edit` + `INC`/`EXC` & `1/N`/`N/N` rule chips, `CategoryPopoverCell`, `EntityPopoverCell`, `remaining_value` with `animate-pulse` when tight, bordered `balance` pill, and `MoreVertical` dropdown menu with `Show`/`Edit`/`Duplicate`/`Delete`), contributing `remaining_value` to period and filtered totals.
 
 C2
 `C1` (`Cash - Cash Transactions`) is the period-grid/chrome base layout, paired with `BudgetPerformanceCard` metrics and progress bars. Based on `parity index c.txt`, the `C2` (`Cash - Budgets`, `/budgets`) parity specification is:
@@ -60,10 +61,10 @@ C2
    - `p` scrolls to `#tabs`; `n` scrolls to bottom; Shift-click on row/card checkboxes performs contiguous range selection.
 3. Reworked Budget Records (keep `BudgetPerformanceCard` progress bar):
    - Grouped per-`ref_month_year` containers with `MonthYearHeader` (left period + sum badges cleanly).
-   - Keep `BudgetPerformanceCard` metrics (`Definition`, `Actual`, `Remaining`), utilization %, status badge (`Available` / `Exact` / `Exceeded`), and colour-coded progress bar, reworked cleanly (no need to mirror Rails table clutter) with:
+   - Keep `BudgetPerformanceCard` metrics (`Definition`, `Actual`, `Remaining`), utilization %, status badge (`Available` / `Exact` / `Exceeded`), and colour-coded progress bar, reworked cleanly (compact inline metrics strip right above the progress bar instead of tall 4-box metric cards, and omitting the redundant `MM/YYYY` badge when inside a `ref_month_year` container) with:
      - Selection `<input type="checkbox">` for bulk actions.
      - Localized coloured category chips (`CategoryPopoverCell` + `row_color_mode` support: `row_coloured` default vs `badges_only`) and entity chips with real avatars (`EntityPopoverCell`).
-     - Inclusive / exclusive and first-installment-only badges, clickable description -> `#edit` (`/budgets/:id/edit`), and compact icon action buttons (`Show`, `Duplicate`, `Delete`).
+     - Crisp `INC` / `EXC` and `1/N` / `N/N` rule chips (matching Rails with full hover tooltips, well-spaced so they don't crumble), clickable description -> `#edit` (`/budgets/:id/edit`), and compact icon action buttons (`Show`, `Duplicate`, `Delete`).
 4. Bulk Selection Action Bar:
    - Single centered floating bottom `BulkActionBar` (hidden when `0` rows selected, no duplicate `Selected sum` bar): **Select all**, **Clear**, bulk **Exclusivity** (`Make inclusive` / `Make exclusive`), bulk **Installments** (`First installment only` / `All installments`), **Allocations** modal (`Budget` with portaled `Select`s), and bulk **Destroy**.
 

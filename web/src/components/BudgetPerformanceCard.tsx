@@ -35,6 +35,51 @@ export function computeBudgetMetrics(budget: BudgetDto) {
   };
 }
 
+export function BudgetRuleChips({
+  inclusive,
+  firstInstallmentOnly,
+  isPt,
+  isColoured = false,
+}: {
+  inclusive: boolean;
+  firstInstallmentOnly: boolean;
+  isPt: boolean;
+  isColoured?: boolean;
+}) {
+  const chipClass = `inline-flex items-center rounded border px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap ${
+    isColoured
+      ? "border-current/35 bg-white/80 text-black"
+      : "border-border bg-background text-foreground"
+  }`;
+
+  const incTitle = inclusive
+    ? isPt
+      ? "Inclusivo: corresponde se qualquer categoria ou entidade coincidir"
+      : "Inclusive: matches if any category or entity matches"
+    : isPt
+      ? "Exclusivo: exige todas as categorias e entidades configuradas"
+      : "Exclusive: requires all configured categories and entities";
+
+  const instTitle = firstInstallmentOnly
+    ? isPt
+      ? "Apenas a primeira parcela (1/N)"
+      : "First installment only (1/N)"
+    : isPt
+      ? "Todas as parcelas (N/N)"
+      : "All installments (N/N)";
+
+  return (
+    <div className="flex shrink-0 items-center gap-1.5">
+      <span className={chipClass} title={incTitle}>
+        {inclusive ? "INC" : "EXC"}
+      </span>
+      <span className={chipClass} title={instTitle}>
+        {firstInstallmentOnly ? "1/N" : "N/N"}
+      </span>
+    </div>
+  );
+}
+
 const ACTION_ICON_BTN =
   "inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background/90 text-foreground shadow-2xs transition-colors hover:bg-accent hover:text-accent-foreground";
 
@@ -42,6 +87,7 @@ export function BudgetPerformanceCard({
   budget,
   intlLocale,
   rowColorMode = "row_coloured",
+  showPeriodBadge = false,
   checked = false,
   onToggleCheck,
   onDelete,
@@ -49,6 +95,7 @@ export function BudgetPerformanceCard({
   budget: BudgetDto;
   intlLocale: "en-US" | "pt-BR";
   rowColorMode?: RowColorMode;
+  showPeriodBadge?: boolean;
   checked?: boolean;
   onToggleCheck?: (checked: boolean, shiftHeld: boolean) => void;
   onDelete: () => void;
@@ -78,7 +125,7 @@ export function BudgetPerformanceCard({
     <li
       data-tx-row
       style={inlineStyle}
-      className={`space-y-3 rounded-xl border border-border p-4 text-sm transition-all ${
+      className={`space-y-2.5 rounded-xl border border-border p-3.5 text-sm transition-all ${
         isColoured ? "hover:brightness-95" : "bg-card hover:bg-muted/20"
       }`}
     >
@@ -101,9 +148,14 @@ export function BudgetPerformanceCard({
           >
             {budget.description}
           </SafeLink>
-          <Badge variant="outline" className={isColoured ? "border-current/30 bg-white/80 text-black" : ""}>
-            {String(budget.month).padStart(2, "0")}/{budget.year}
-          </Badge>
+          {showPeriodBadge && (
+            <Badge
+              variant="outline"
+              className={isColoured ? "border-current/30 bg-white/80 text-black" : ""}
+            >
+              {String(budget.month).padStart(2, "0")}/{budget.year}
+            </Badge>
+          )}
           <Badge
             variant={
               metrics.status === "exceeded"
@@ -115,14 +167,12 @@ export function BudgetPerformanceCard({
           >
             {statusLabel}
           </Badge>
-          <Badge variant="outline" className={isColoured ? "border-current/30 bg-white/80 text-black" : ""}>
-            {budget.inclusive ? t.inclusiveLabel : isPt ? "Exclusivo" : "Exclusive"}
-          </Badge>
-          {budget.first_installment_only && (
-            <Badge variant="outline" className={isColoured ? "border-current/30 bg-white/80 text-black" : ""}>
-              {t.firstInstallmentOnlyLabel}
-            </Badge>
-          )}
+          <BudgetRuleChips
+            inclusive={budget.inclusive}
+            firstInstallmentOnly={budget.first_installment_only}
+            isPt={isPt}
+            isColoured={isColoured}
+          />
         </div>
 
         <div className="flex items-center gap-1">
@@ -165,51 +215,32 @@ export function BudgetPerformanceCard({
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-        <div
-          className={`rounded-lg border px-2.5 py-1.5 ${
-            isColoured ? "border-black/15 bg-white/80 text-black" : "border-border/70 bg-muted/20"
-          }`}
-        >
-          <div className="text-[10px] font-semibold uppercase opacity-75">
-            {t.budgetDefinitionLabel}
-          </div>
-          <div className="font-mono font-semibold">{formatCents(budget.value, intlLocale)}</div>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="inline-flex items-baseline gap-1">
+            <span className="text-[11px] font-medium uppercase opacity-75">
+              {t.budgetDefinitionLabel}:
+            </span>
+            <span className="font-mono font-semibold">{formatCents(budget.value, intlLocale)}</span>
+          </span>
+          <span className="inline-flex items-baseline gap-1">
+            <span className="text-[11px] font-medium uppercase opacity-75">
+              {t.budgetActualLabel}:
+            </span>
+            <span className="font-mono font-semibold">
+              {formatCents(-metrics.actualCents, intlLocale)}
+            </span>
+          </span>
+          <span className="inline-flex items-baseline gap-1">
+            <span className="text-[11px] font-medium uppercase opacity-75">
+              {t.remainingLabel}:
+            </span>
+            <span className="font-mono font-semibold">
+              {formatCents(metrics.remainingCents, intlLocale)}
+            </span>
+          </span>
         </div>
-        <div
-          className={`rounded-lg border px-2.5 py-1.5 ${
-            isColoured ? "border-black/15 bg-white/80 text-black" : "border-border/70 bg-muted/20"
-          }`}
-        >
-          <div className="text-[10px] font-semibold uppercase opacity-75">
-            {t.budgetActualLabel}
-          </div>
-          <div className="font-mono font-semibold">
-            {formatCents(-metrics.actualCents, intlLocale)}
-          </div>
-        </div>
-        <div
-          className={`rounded-lg border px-2.5 py-1.5 ${
-            isColoured ? "border-black/15 bg-white/80 text-black" : "border-border/70 bg-muted/20"
-          }`}
-        >
-          <div className="text-[10px] font-semibold uppercase opacity-75">
-            {t.remainingLabel}
-          </div>
-          <div className="font-mono font-semibold">
-            {formatCents(metrics.remainingCents, intlLocale)}
-          </div>
-        </div>
-        <div
-          className={`rounded-lg border px-2.5 py-1.5 ${
-            isColoured ? "border-black/15 bg-white/80 text-black" : "border-border/70 bg-muted/20"
-          }`}
-        >
-          <div className="text-[10px] font-semibold uppercase opacity-75">
-            {t.budgetUtilizationLabel}
-          </div>
-          <div className="font-mono font-semibold">{metrics.utilizationPct}%</div>
-        </div>
+        <span className="font-mono text-xs font-bold">{metrics.utilizationPct}%</span>
       </div>
 
       <div
@@ -218,7 +249,7 @@ export function BudgetPerformanceCard({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.min(metrics.utilizationPct, 100)}
-        className={`h-2.5 w-full overflow-hidden rounded-full ${
+        className={`h-2 w-full overflow-hidden rounded-full ${
           isColoured ? "bg-black/20" : "bg-muted"
         }`}
       >

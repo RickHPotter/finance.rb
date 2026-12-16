@@ -245,6 +245,35 @@ function buildMockFetch() {
         entities: [],
       });
     }
+    if (url.includes("/api/v1/budgets")) {
+      return jsonResp({
+        budgets: [
+          {
+            id: 31,
+            context_id: 1,
+            description: "[ Housing ]",
+            month: 2,
+            year: 2027,
+            value: -50000,
+            starting_value: -50000,
+            remaining_value: -30000,
+            balance: 100000,
+            inclusive: true,
+            first_installment_only: false,
+            active: true,
+            category_ids: [],
+            entity_ids: [],
+            categories: [],
+            entities: [],
+          },
+        ],
+        month_year_counts: [],
+        available_years: [2027],
+        default_month_years: [202702, 202703],
+        active_month_years: [202702],
+        total_filtered_cents: -50000,
+      });
+    }
     if (url.includes("/api/v1/line_items")) return jsonResp({ line_items: [] });
     if (url.includes("/api/v1/attachments")) return jsonResp({ attachments: [] });
     if (url.includes("/api/v1/subscriptions")) return jsonResp({ subscriptions: [] });
@@ -331,6 +360,15 @@ describe("CashTransactionsPage", () => {
         expect.anything(),
       );
     });
+
+    // Active budget row renders in Cash dress code (BUDGET pill, BUDGET: limit link, INC/N/N chips, remaining value, and vertical menu)
+    const budgetRow = document.querySelector('tr[data-row-kind="budget"]');
+    expect(budgetRow).toBeInTheDocument();
+    expect(budgetRow).toHaveTextContent("BUDGET: -R$500.00");
+    expect(budgetRow).toHaveTextContent("INC");
+    expect(budgetRow).toHaveTextContent("N/N");
+    expect(budgetRow).toHaveTextContent("-R$300.00");
+    expect(screen.getByRole("button", { name: "Actions for [ Housing ]" })).toBeInTheDocument();
 
     // Check row -> BulkActionBar with Toggle paid + Allocations and single totalPriceSum bookmark
     fireEvent.click(screen.getByLabelText("Select Monthly Rent 1/2"));

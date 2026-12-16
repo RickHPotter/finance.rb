@@ -6,6 +6,7 @@ import {
   CreditCard,
   Eye,
   MoreVertical,
+  Pencil,
   ReceiptText,
   RefreshCw,
   Shapes,
@@ -881,6 +882,87 @@ export function CashInstallmentRowActionsMenu({
                 <span>{isPt ? "Excluir" : "Delete"}</span>
               </button>
             )}
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}
+
+export function BudgetRowActionsMenu({
+  budgetId,
+  description,
+  isPt,
+  onDelete,
+}: {
+  budgetId: number;
+  description: string;
+  isPt: boolean;
+  onDelete: () => void;
+}) {
+  const { open, triggerRef, menuRef, portalStyle, toggleMenu, closeNow } =
+    useHoverPortalPopover("end");
+
+  return (
+    <div ref={triggerRef} className="relative inline-flex justify-end">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={isPt ? `Ações para ${description}` : `Actions for ${description}`}
+        title={isPt ? `Ações para ${description}` : `Actions for ${description}`}
+        onClick={toggleMenu}
+        className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background/90 text-foreground shadow-2xs transition-colors hover:bg-accent hover:text-accent-foreground"
+      >
+        <MoreVertical className="h-4 w-4" aria-hidden="true" />
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            style={portalStyle}
+            className="fixed z-[95] flex min-w-44 flex-col gap-0.5 rounded-md border border-border bg-card p-1 text-card-foreground shadow-xl"
+          >
+            <SafeLink
+              to={`/budgets/${budgetId}`}
+              role="menuitem"
+              onClick={closeNow}
+              className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              <span>{isPt ? "Visualizar" : "Show"}</span>
+            </SafeLink>
+            <SafeLink
+              to={`/budgets/${budgetId}/edit`}
+              role="menuitem"
+              onClick={closeNow}
+              className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              <span>{isPt ? "Editar" : "Edit"}</span>
+            </SafeLink>
+            <SafeLink
+              to={`/budgets/new?duplicate_from=${budgetId}`}
+              role="menuitem"
+              onClick={closeNow}
+              className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              <span>{isPt ? "Duplicar" : "Duplicate"}</span>
+            </SafeLink>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                closeNow();
+                onDelete();
+              }}
+              className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs font-medium text-destructive hover:bg-destructive/10"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{isPt ? "Excluir" : "Delete"}</span>
+            </button>
           </div>,
           document.body,
         )}
