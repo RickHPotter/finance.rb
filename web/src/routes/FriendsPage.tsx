@@ -13,14 +13,15 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
+import { useNotifications } from "@/lib/notifications";
 
 export function FriendsPage() {
   const queryClient = useQueryClient();
   const { locale } = useAuth();
+  const { notifyError } = useNotifications();
   const t = getTranslations(locale);
 
   const [identifier, setIdentifier] = useState("");
-  const [errorText, setErrorText] = useState<string | null>(null);
 
   const friendshipsQuery = useQuery({
     queryKey: ["friendships"],
@@ -28,17 +29,16 @@ export function FriendsPage() {
   });
 
   const handleApiError = (err: unknown) => {
-    if (err instanceof ApiClientError) {
-      setErrorText(translateErrorKey(locale, err.body.error_key));
-    } else {
-      setErrorText(translateErrorKey(locale));
-    }
+    const msg =
+      err instanceof ApiClientError
+        ? translateErrorKey(locale, err.body.error_key)
+        : translateErrorKey(locale);
+    notifyError(msg);
   };
 
   const createMutation = useMutation({
     mutationFn: (value: string) => createFriendshipApi({ identifier: value }),
     onSuccess: async () => {
-      setErrorText(null);
       setIdentifier("");
       await queryClient.invalidateQueries({ queryKey: ["friendships"] });
     },
@@ -54,12 +54,6 @@ export function FriendsPage() {
 
   return (
     <div className="w-full space-y-6">
-      {errorText && (
-        <Badge variant="destructive" className="w-full justify-start py-1.5">
-          {errorText}
-        </Badge>
-      )}
-
       <Card>
         <CardHeader>
           <CardTitle>{t.friendsTitle}</CardTitle>

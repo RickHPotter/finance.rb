@@ -631,15 +631,6 @@ export function BudgetsPage({
         label={isPt ? "Total filtrado" : "Filtered total"}
       />
 
-      {errorText && (
-        <div
-          role="alert"
-          className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-        >
-          {errorText}
-        </div>
-      )}
-
       <div className="space-y-3 rounded-lg border border-border bg-card p-3 shadow-xs">
         {showMonthGrid ? (
           <MonthYearSelector

@@ -63,7 +63,7 @@ import {
   updateCashTransactionApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { getErrorToastDetails, getTranslations, translateErrorKey } from "@/lib/i18n";
+import { getErrorToastDetails, getTranslations } from "@/lib/i18n";
 import {
   formatCents,
   formatShorterDate,
@@ -1194,13 +1194,6 @@ export function CashTransactionsPage({
     },
   ];
 
-  const queryErrorText =
-    indexQuery.error instanceof ApiClientError
-      ? translateErrorKey(locale, indexQuery.error.body.error_key)
-      : indexQuery.isError
-        ? t.errors.generic
-        : null;
-  const activeErrorText = errorText ?? queryErrorText;
   const bulkPending =
     bulkTogglePaidMutation.isPending ||
     bulkPayMultipleMutation.isPending ||
@@ -1228,15 +1221,6 @@ export function CashTransactionsPage({
         intlLocale={intlLocale}
         label={isPt ? "Total filtrado" : "Filtered total"}
       />
-
-      {activeErrorText && (
-        <div
-          role="alert"
-          className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-        >
-          {activeErrorText}
-        </div>
-      )}
 
       <div className="space-y-3 rounded-lg border border-border bg-card p-3 shadow-xs">
         {showMonthGrid ? (

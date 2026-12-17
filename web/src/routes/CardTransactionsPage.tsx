@@ -49,7 +49,7 @@ import {
   updateCardTransactionApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { getErrorToastDetails, getTranslations, translateErrorKey } from "@/lib/i18n";
+import { getErrorToastDetails, getTranslations } from "@/lib/i18n";
 import {
   formatCents,
   formatShorterDate,
@@ -934,14 +934,6 @@ export function CardTransactionsPage({
     year: "numeric",
   });
 
-  const queryErrorText =
-    indexQuery.error instanceof ApiClientError
-      ? translateErrorKey(locale, indexQuery.error.body.error_key)
-      : indexQuery.isError
-        ? t.errors.generic
-        : null;
-  const activeErrorText = errorText ?? queryErrorText;
-
   return (
     <div className="w-full space-y-6">
       {/* 1. Floating bookmark rendered into outer PageCard slot */}
@@ -950,15 +942,6 @@ export function CardTransactionsPage({
         intlLocale={intlLocale}
         label={isPt ? "Total filtrado" : "Filtered total"}
       />
-
-      {activeErrorText && (
-        <div
-          role="alert"
-          className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-        >
-          {activeErrorText}
-        </div>
-      )}
 
       {/* 0. No outer Page title or enclosing outer Card; compact standalone filter/period container */}
       <div className="space-y-3 rounded-lg border border-border bg-card p-3 shadow-xs">

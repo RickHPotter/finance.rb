@@ -60,7 +60,6 @@ export function DataIndexShell({
   onStatusFilterChange,
   extraFilters,
   extraHeaderActions,
-  errorText,
   empty,
   emptyLabel,
   headers,
@@ -108,15 +107,6 @@ export function DataIndexShell({
 
   return (
     <div className="w-full space-y-4">
-      {errorText && (
-        <div
-          role="alert"
-          className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-        >
-          {errorText}
-        </div>
-      )}
-
       {/* Row 1: Prominent page header + far-right New button */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
         <h1 className="text-2xl font-bold tracking-tight text-foreground">{title}</h1>

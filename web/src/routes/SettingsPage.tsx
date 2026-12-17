@@ -94,7 +94,6 @@ export function SettingsPage({
   const [newContextName, setNewContextName] = useState("");
   const [sourceContextId, setSourceContextId] = useState<string>("");
   const [sourceContextInit, setSourceContextInit] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
 
   useEffect(() => {
@@ -180,7 +179,6 @@ export function SettingsPage({
       }),
     onSuccess: async () => {
       setErrorText(null);
-      setNotice(t.savedNotice);
       notifySuccess(t.savedNotice);
       await queryClient.invalidateQueries({ queryKey: ["profile"] });
       await refreshMe();
@@ -202,7 +200,6 @@ export function SettingsPage({
 
   const handleSaveProfile = (event: FormEvent) => {
     event.preventDefault();
-    setNotice(null);
     saveProfileMutation.mutate();
   };
 
@@ -315,17 +312,6 @@ export function SettingsPage({
 
   return (
     <div className="w-full space-y-6">
-      {notice && (
-        <Badge variant="secondary" className="w-full justify-start py-1.5">
-          {notice}
-        </Badge>
-      )}
-      {errorText && (
-        <Badge variant="destructive" className="w-full justify-start py-1.5">
-          {errorText}
-        </Badge>
-      )}
-
       {showProfile && (
         <>
           <Card>

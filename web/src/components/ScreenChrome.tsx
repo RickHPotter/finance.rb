@@ -86,7 +86,6 @@ export function FormScreenShell({
   title,
   backTo,
   badgeText,
-  errorText,
   children,
 }: {
   title: string;
@@ -100,15 +99,6 @@ export function FormScreenShell({
 
   return (
     <div className="w-full space-y-4">
-      {errorText && (
-        <div
-          role="alert"
-          className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-        >
-          {errorText}
-        </div>
-      )}
-
       <Card className="w-full">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-4">
           <div className="flex items-center gap-2.5">

@@ -1086,27 +1086,43 @@ pub async fn delete_card_transaction(
 
     let mut tx = pool.begin().await?;
 
+    let entity_tx_ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM entity_transactions \
+         WHERE (transactable_type = 'CardTransaction' AND transactable_id = $1) \
+            OR (transactable_type = 'LineItem' AND transactable_id IN ( \
+                SELECT id FROM line_items WHERE transactable_type = 'CardTransaction' AND transactable_id = $1 \
+            ))",
+    )
+    .bind(parent.id)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let exchange_cash_ids: Vec<i64> = if entity_tx_ids.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_scalar(
+            "SELECT DISTINCT cash_transaction_id FROM exchanges \
+             WHERE entity_transaction_id = ANY($1) AND cash_transaction_id IS NOT NULL",
+        )
+        .bind(&entity_tx_ids)
+        .fetch_all(&mut *tx)
+        .await?
+    };
+
     if !historical_correction_confirmation {
         for &cash_id in &touched_cash_ids {
             if cash_transaction_has_paid_history_tx(&mut tx, cash_id).await? {
                 return Ok(Some(Err(CardTxError::PaidHistoryDestroyForbidden)));
             }
         }
+        for &ex_cash_id in &exchange_cash_ids {
+            if cash_transaction_has_paid_history_tx(&mut tx, ex_cash_id).await? {
+                return Ok(Some(Err(CardTxError::PaidHistoryDestroyForbidden)));
+            }
+        }
     }
 
-    sqlx::query(
-        "DELETE FROM category_transactions WHERE transactable_type = 'CardTransaction' AND transactable_id = $1",
-    )
-    .bind(parent.id)
-    .execute(&mut *tx)
-    .await?;
-
-    sqlx::query(
-        "DELETE FROM entity_transactions WHERE transactable_type = 'CardTransaction' AND transactable_id = $1",
-    )
-    .bind(parent.id)
-    .execute(&mut *tx)
-    .await?;
+    purge_card_tx_dependents_tx(&mut tx, parent.id, &entity_tx_ids, &exchange_cash_ids).await?;
 
     sqlx::query(
         "DELETE FROM installments WHERE installment_type = 'CardInstallment' AND card_transaction_id = $1",
@@ -1130,6 +1146,104 @@ pub async fn delete_card_transaction(
     tx.commit().await?;
 
     Ok(Some(Ok(())))
+}
+
+async fn purge_card_tx_dependents_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    card_transaction_id: i64,
+    entity_tx_ids: &[i64],
+    exchange_cash_ids: &[i64],
+) -> Result<(), DbError> {
+    if !entity_tx_ids.is_empty() {
+        sqlx::query("DELETE FROM exchanges WHERE entity_transaction_id = ANY($1)")
+            .bind(entity_tx_ids)
+            .execute(&mut **tx)
+            .await?;
+    }
+
+    if !exchange_cash_ids.is_empty() {
+        sqlx::query("DELETE FROM exchanges WHERE cash_transaction_id = ANY($1)")
+            .bind(exchange_cash_ids)
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query(
+            "DELETE FROM category_transactions \
+             WHERE transactable_type = 'CashTransaction' AND transactable_id = ANY($1)",
+        )
+        .bind(exchange_cash_ids)
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM entity_transactions \
+             WHERE transactable_type = 'CashTransaction' AND transactable_id = ANY($1)",
+        )
+        .bind(exchange_cash_ids)
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM installments \
+             WHERE installment_type = 'CashInstallment' AND cash_transaction_id = ANY($1)",
+        )
+        .bind(exchange_cash_ids)
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query("DELETE FROM cash_transactions WHERE id = ANY($1)")
+            .bind(exchange_cash_ids)
+            .execute(&mut **tx)
+            .await?;
+    }
+
+    sqlx::query(
+        "DELETE FROM category_transactions \
+         WHERE transactable_type = 'LineItem' \
+           AND transactable_id IN ( \
+               SELECT id FROM line_items WHERE transactable_type = 'CardTransaction' AND transactable_id = $1 \
+           )",
+    )
+    .bind(card_transaction_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "DELETE FROM entity_transactions \
+         WHERE transactable_type = 'LineItem' \
+           AND transactable_id IN ( \
+               SELECT id FROM line_items WHERE transactable_type = 'CardTransaction' AND transactable_id = $1 \
+           )",
+    )
+    .bind(card_transaction_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "DELETE FROM line_items WHERE transactable_type = 'CardTransaction' AND transactable_id = $1",
+    )
+    .bind(card_transaction_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "DELETE FROM fiscal_document_links WHERE transactable_type = 'CardTransaction' AND transactable_id = $1",
+    )
+    .bind(card_transaction_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "DELETE FROM category_transactions WHERE transactable_type = 'CardTransaction' AND transactable_id = $1",
+    )
+    .bind(card_transaction_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "DELETE FROM entity_transactions WHERE transactable_type = 'CardTransaction' AND transactable_id = $1",
+    )
+    .bind(card_transaction_id)
+    .execute(&mut **tx)
+    .await?;
+
+    Ok(())
 }
 
 async fn fetch_owned_card(

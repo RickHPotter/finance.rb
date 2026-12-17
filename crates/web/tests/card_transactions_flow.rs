@@ -478,6 +478,7 @@ async fn noncredit_guards_and_jiraiya_04_card_safety_rules_hold() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn card_installment_index_filters_sorts_and_pay_in_advance() {
     let cfg = test_config();
     let pool = connect_pool(&cfg, PoolSettings::default()).await.unwrap();
@@ -577,6 +578,99 @@ async fn card_installment_index_filters_sorts_and_pay_in_advance() {
     .await;
     assert_eq!(over_status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(over_body["error_key"], "card_advance_exceeds_bill");
+
+    // Card transaction linked to an exchange cash transaction cannot be deleted when exchange is paid,
+    // and deletes cleanly (purging the exchange) when unpaid
+    let ctx_id: i64 = sqlx::query_scalar("SELECT id FROM contexts WHERE user_id = $1 LIMIT 1")
+        .bind(seeded.user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let entity_id: i64 = sqlx::query_scalar(
+        "INSERT INTO entities (user_id, entity_name, active, created_at, updated_at) \
+         VALUES ($1, 'Alice', true, NOW(), NOW()) RETURNING id",
+    )
+    .bind(seeded.user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let (_, ex_card) = post_json(
+        &app,
+        "/api/v1/card_transactions",
+        &seeded.token,
+        serde_json::json!({
+            "user_card_id": seeded.credit_card_id,
+            "description": "Shared Dinner",
+            "date": "2027-02-05",
+            "price": -4000,
+            "installments_count": 1,
+            "entity_ids": [entity_id]
+        }),
+    )
+    .await;
+    let ex_card_id = ex_card["transaction"]["id"].as_i64().unwrap();
+    let et_id: i64 = sqlx::query_scalar(
+        "SELECT id FROM entity_transactions WHERE transactable_type = 'CardTransaction' AND transactable_id = $1 LIMIT 1",
+    )
+    .bind(ex_card_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let ex_cash_id: i64 = sqlx::query_scalar(
+        "INSERT INTO cash_transactions (user_id, context_id, description, comment, date, month, year, starting_price, price, paid, imported, cash_transaction_type, cash_installments_count, created_at, updated_at) \
+         VALUES ($1, $2, 'Shared Dinner', '', '2027-02-05', 2, 2027, 2000, 2000, true, false, 'CashTransaction', 1, NOW(), NOW()) RETURNING id",
+    )
+    .bind(seeded.user_id)
+    .bind(ctx_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO installments (installment_type, cash_transaction_id, number, month, year, starting_price, price, paid, date, created_at, updated_at) \
+         VALUES ('CashInstallment', $1, 1, 2, 2027, 2000, 2000, true, '2027-02-05', NOW(), NOW())",
+    )
+    .bind(ex_cash_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO exchanges (entity_transaction_id, cash_transaction_id, bound_type, exchange_type, number, starting_price, price, exchanges_count, date, month, year, created_at, updated_at) \
+         VALUES ($1, $2, 'card_bound', 'monetary', 1, 2000, 2000, 1, '2027-02-05', 2, 2027, NOW(), NOW())",
+    )
+    .bind(et_id)
+    .bind(ex_cash_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let del_paid = Request::builder()
+        .method("DELETE")
+        .uri(format!("/api/v1/card_transactions/{ex_card_id}"))
+        .header("authorization", format!("Bearer {}", seeded.token))
+        .body(Body::empty())
+        .unwrap();
+    let del_paid_resp = app.clone().oneshot(del_paid).await.unwrap();
+    assert_eq!(del_paid_resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    sqlx::query("UPDATE installments SET paid = false WHERE cash_transaction_id = $1")
+        .bind(ex_cash_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE cash_transactions SET paid = false WHERE id = $1")
+        .bind(ex_cash_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let del_unpaid = Request::builder()
+        .method("DELETE")
+        .uri(format!("/api/v1/card_transactions/{ex_card_id}"))
+        .header("authorization", format!("Bearer {}", seeded.token))
+        .body(Body::empty())
+        .unwrap();
+    let del_unpaid_resp = app.clone().oneshot(del_unpaid).await.unwrap();
+    assert_eq!(del_unpaid_resp.status(), StatusCode::NO_CONTENT);
 
     cleanup(&pool, seeded.user_id).await;
 }
