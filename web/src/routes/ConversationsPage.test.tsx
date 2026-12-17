@@ -239,10 +239,9 @@ describe("ConversationsPage", () => {
       expect(screen.getByRole("button", { name: "Muted" }).className).not.toContain(
         "bg-violet-600",
       );
-      expect(screen.getAllByAltText("Bob Sannin")[0]).toHaveAttribute(
-        "src",
-        "/avatars/people/1.png",
-      );
+      const avatars = screen.getAllByAltText("Bob Sannin");
+      expect(avatars[0]).toHaveAttribute("src", "/avatars/people/21.png");
+      expect(avatars[1]).toHaveAttribute("src", "/avatars/people/1.png");
       expect(screen.getByText("Assistant · Bob Sannin")).toBeInTheDocument();
       expect(screen.getByText("Created: CIMENTO")).toBeInTheDocument();
       expect(screen.queryByText("notification:create")).not.toBeInTheDocument();
