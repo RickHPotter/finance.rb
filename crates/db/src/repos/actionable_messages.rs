@@ -694,7 +694,7 @@ async fn destroy_counterpart_tx(
     context_id: i64,
     op_id: Uuid,
 ) -> Result<Option<i64>, DbError> {
-    let Some(cash_id) = sqlx::query_scalar::<_, i64>(
+    let direct_cash_id = sqlx::query_scalar::<_, i64>(
         "SELECT id FROM cash_transactions \
          WHERE user_id = $1 AND context_id = $2 \
            AND reference_transactable_type = $3 AND reference_transactable_id = $4 LIMIT 1",
@@ -704,8 +704,44 @@ async fn destroy_counterpart_tx(
     .bind(msg.reference_transactable_type.as_deref())
     .bind(msg.reference_transactable_id)
     .fetch_optional(&mut **tx)
-    .await?
-    else {
+    .await?;
+
+    let cash_id = match direct_cash_id {
+        Some(id) => Some(id),
+        None if msg.reference_transactable_type.as_deref() == Some("CardTransaction") => {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT ct.id FROM cash_transactions ct \
+                 WHERE ct.user_id = $1 AND ct.context_id = $2 \
+                   AND ct.reference_transactable_type = 'CashTransaction' \
+                   AND ( \
+                       ct.reference_transactable_id IN ( \
+                           SELECT ex.cash_transaction_id FROM exchanges ex \
+                           JOIN entity_transactions et ON et.id = ex.entity_transaction_id \
+                           WHERE ex.cash_transaction_id IS NOT NULL \
+                             AND ( \
+                                 (et.transactable_type = 'CardTransaction' AND et.transactable_id = $3) \
+                                 OR (et.transactable_type = 'LineItem' AND et.transactable_id IN ( \
+                                     SELECT id FROM line_items WHERE transactable_type = 'CardTransaction' AND transactable_id = $3 \
+                                 )) \
+                             ) \
+                       ) \
+                       OR ct.reference_transactable_id IN ( \
+                           SELECT id FROM cash_transactions \
+                           WHERE reference_transactable_type = 'CardTransaction' AND reference_transactable_id = $3 \
+                       ) \
+                   ) \
+                 ORDER BY ct.id ASC LIMIT 1",
+            )
+            .bind(actor_id)
+            .bind(context_id)
+            .bind(msg.reference_transactable_id)
+            .fetch_optional(&mut **tx)
+            .await?
+        }
+        None => None,
+    };
+
+    let Some(cash_id) = cash_id else {
         return Ok(Some(0));
     };
 

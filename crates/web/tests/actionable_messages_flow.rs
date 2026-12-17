@@ -353,6 +353,7 @@ async fn friend_exchange_emits_notification_and_supports_apply_and_revert() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn auto_accept_policy_applies_friend_notification_automatically() {
     let config = test_config();
     let pool = connect_pool(&config, PoolSettings::default())
@@ -413,6 +414,81 @@ async fn auto_accept_policy_applies_friend_notification_automatically() {
     let (_, bob_cash) = get_json(&app, "/api/v1/cash_transactions", &seeded.bob_token).await;
     assert_eq!(bob_cash["transactions"].as_array().unwrap().len(), 1);
     assert_eq!(bob_cash["transactions"][0]["price"], -300);
+
+    // Deleting an unpaid shared CardTransaction with a projected exchange CashTransaction
+    // auto-deletes Bob's mirrored CashTransaction via the assistant destroy notification
+    let uniq = Uuid::new_v4().simple().to_string();
+    let bank_id: i64 = sqlx::query_scalar(
+        "INSERT INTO banks (bank_name, bank_code, created_at, updated_at) VALUES ($1, $2, NOW(), NOW()) RETURNING id",
+    )
+    .bind(format!("TestBank-{uniq}"))
+    .bind(i32::try_from(seeded.alice_id % 900_000 + 100_000).unwrap_or(999_001))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let card_id: i64 = sqlx::query_scalar(
+        "INSERT INTO cards (card_name, bank_id, created_at, updated_at) VALUES ($1, $2, NOW(), NOW()) RETURNING id",
+    )
+    .bind(format!("TestCard-{uniq}"))
+    .bind(bank_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let user_card_id: i64 = sqlx::query_scalar(
+        "INSERT INTO user_cards (user_id, card_id, user_card_name, card_kind, due_date_day, days_until_due_date, active, created_at, updated_at) \
+         VALUES ($1, $2, 'Alice Visa', 'credit', 10, 5, true, NOW(), NOW()) RETURNING id",
+    )
+    .bind(seeded.alice_id)
+    .bind(card_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let (_, alice_card) = post_json(
+        &app,
+        "/api/v1/card_transactions",
+        &seeded.alice_token,
+        serde_json::json!({
+            "user_card_id": user_card_id,
+            "description": "Shared Card Lunch",
+            "date": "2027-03-05",
+            "price": -1000,
+            "installments_count": 1
+        }),
+    )
+    .await;
+    let alice_card_id = alice_card["transaction"]["id"].as_i64().unwrap();
+    let (card_ex_status, _) = post_json(
+        &app,
+        "/api/v1/entity_transactions",
+        &seeded.alice_token,
+        serde_json::json!({
+            "transactable_type": "CardTransaction",
+            "transactable_id": alice_card_id,
+            "entity_id": bob_entity_id,
+            "price": -500,
+            "price_to_be_returned": 500,
+            "exchanges": [
+                { "bound_type": "card_bound", "exchange_type": "monetary", "price": 500, "date": "2027-03-05" }
+            ]
+        }),
+    )
+    .await;
+    assert_eq!(card_ex_status, StatusCode::OK);
+
+    let (_, bob_cash_after_card) = get_json(&app, "/api/v1/cash_transactions", &seeded.bob_token).await;
+    assert_eq!(bob_cash_after_card["transactions"].as_array().unwrap().len(), 2);
+
+    let del_card = Request::builder()
+        .method("DELETE")
+        .uri(format!("/api/v1/card_transactions/{alice_card_id}"))
+        .header("authorization", format!("Bearer {}", seeded.alice_token))
+        .body(Body::empty())
+        .unwrap();
+    let del_card_resp = app.clone().oneshot(del_card).await.unwrap();
+    assert_eq!(del_card_resp.status(), StatusCode::NO_CONTENT);
+
+    let (_, bob_cash_after_del) = get_json(&app, "/api/v1/cash_transactions", &seeded.bob_token).await;
+    assert_eq!(bob_cash_after_del["transactions"].as_array().unwrap().len(), 1);
 
     cleanup(&pool, &[seeded.alice_id, seeded.bob_id]).await;
 }
