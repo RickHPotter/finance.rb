@@ -200,6 +200,10 @@ fn map_category_err(err: CategoryError) -> ApiError {
     match err {
         CategoryError::NotFound => ApiError::not_found("category"),
         CategoryError::ParentNotFound => ApiError::not_found("parent_category"),
+        CategoryError::HasTransactions => {
+            ApiError::new(StatusCode::CONFLICT, ErrorCode::Conflict, "category_has_transactions")
+                .with_detail(err.to_string())
+        }
         other => {
             let key = match other {
                 CategoryError::InvalidName => "invalid_category_name",
@@ -217,7 +221,9 @@ fn map_category_err(err: CategoryError) -> ApiError {
                 CategoryError::ParentInactive => "cannot_be_active_when_parent_inactive",
                 CategoryError::BuiltInProtected => "built_in_category_protected",
                 CategoryError::HasChildren => "category_has_children",
-                CategoryError::NotFound | CategoryError::ParentNotFound => unreachable!(),
+                CategoryError::NotFound
+                | CategoryError::ParentNotFound
+                | CategoryError::HasTransactions => unreachable!(),
             };
             ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::Validation, key)
                 .with_detail(other.to_string())

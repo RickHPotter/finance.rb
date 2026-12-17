@@ -32,7 +32,7 @@ export function ModalDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-xs"
       role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -42,7 +42,7 @@ export function ModalDialog({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-border bg-card p-5 text-card-foreground shadow-2xl"
+        className="my-auto w-full max-w-2xl overflow-visible rounded-xl border border-border bg-card p-5 text-card-foreground shadow-2xl"
       >
         <div className="mb-4 flex items-center justify-between border-b border-border pb-3">
           <h3 className="text-lg font-semibold">{title}</h3>

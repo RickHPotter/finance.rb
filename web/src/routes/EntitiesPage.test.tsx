@@ -108,6 +108,10 @@ describe("EntitiesPage (A4 DataTable, filters, count links & Entity Merge)", () 
       expect(screen.getByRole("link", { name: "New entity" })).toBeInTheDocument();
     });
 
+    // Pressing 'f' hotkey focuses the search input
+    fireEvent.keyDown(window, { key: "f" });
+    expect(document.activeElement).toBe(document.getElementById("data-index-search"));
+
     // Status filter works via stylized Select
     fireEvent.click(screen.getByRole("combobox", { name: "Status" }));
     fireEvent.click(screen.getByRole("option", { name: "Inactive" }));

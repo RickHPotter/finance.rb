@@ -28,6 +28,7 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
+import { useNotifications } from "@/lib/notifications";
 import type { EntityDto } from "@/types/generated/EntityDto";
 import type { EntityMergePlanDto } from "@/types/generated/EntityMergePlanDto";
 
@@ -65,6 +66,7 @@ export function EntitiesPage({
 } = {}) {
   const queryClient = useQueryClient();
   const navigate = useSafeNavigate();
+  const { notifyError, notifySuccess } = useNotifications();
   const { locale } = useAuth();
   const t = getTranslations(locale);
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
@@ -106,11 +108,12 @@ export function EntitiesPage({
   }, [view, detail]);
 
   const handleErr = (err: unknown) => {
-    setErrorText(
+    const msg =
       err instanceof ApiClientError
         ? translateErrorKey(locale, err.body.error_key)
-        : translateErrorKey(locale),
-    );
+        : translateErrorKey(locale);
+    setErrorText(msg);
+    notifyError(msg);
   };
 
   const createMutation = useMutation({
@@ -118,6 +121,7 @@ export function EntitiesPage({
     onSuccess: async () => {
       setErrorText(null);
       setEntityName("");
+      notifySuccess(isPt ? "Entidade criada." : "Entity created.");
       await queryClient.invalidateQueries({ queryKey: ["entities"] });
       navigate("/entities");
     },
@@ -132,6 +136,7 @@ export function EntitiesPage({
       }),
     onSuccess: async () => {
       setErrorText(null);
+      notifySuccess(isPt ? "Entidade atualizada." : "Entity updated.");
       await queryClient.invalidateQueries({ queryKey: ["entities"] });
       await queryClient.invalidateQueries({ queryKey: ["entity", entityId] });
       navigate("/entities");
@@ -144,6 +149,7 @@ export function EntitiesPage({
     onSuccess: async () => {
       setErrorText(null);
       setDeleteTarget(null);
+      notifySuccess(isPt ? "Entidade excluída." : "Entity deleted.");
       await queryClient.invalidateQueries({ queryKey: ["entities"] });
       if (view === "show") navigate("/entities");
     },
@@ -161,7 +167,7 @@ export function EntitiesPage({
     onSuccess: (plan) => {
       setMergePlan(plan);
       setMergeModalOpen(true);
-      setErrorText(plan.reason_code ?? null);
+      setErrorText(plan.reason_code ? translateErrorKey(locale, plan.reason_code) : null);
     },
     onError: handleErr,
   });
@@ -179,6 +185,7 @@ export function EntitiesPage({
       setMergePlan(null);
       setMergeModalOpen(false);
       setErrorText(null);
+      notifySuccess(isPt ? "Entidades mescladas com sucesso." : "Entities merged successfully.");
       await queryClient.invalidateQueries({ queryKey: ["entities"] });
     },
     onError: handleErr,

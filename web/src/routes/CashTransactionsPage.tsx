@@ -104,17 +104,21 @@ function readCashUrlParams(urlSearch?: string) {
       categoryIds: [] as string[],
       entityIds: [] as string[],
       duplicateFrom: undefined as number | undefined,
+      allMonths: false,
     };
   }
   const qs = new URLSearchParams(urlSearch ?? window.location.search);
   const catRaw = qs.get("category_id");
   const entRaw = qs.get("entity_id");
   const dupRaw = qs.get("duplicate_from");
+  const accountId = qs.get("user_bank_account_id") ?? "";
   return {
-    accountId: qs.get("user_bank_account_id") ?? "",
+    accountId,
     categoryIds: catRaw ? [catRaw] : [],
     entityIds: entRaw ? [entRaw] : [],
     duplicateFrom: dupRaw && Number.isFinite(Number(dupRaw)) ? Number(dupRaw) : undefined,
+    allMonths:
+      qs.get("all_months") === "1" || Boolean(accountId) || Boolean(catRaw) || Boolean(entRaw),
   };
 }
 
@@ -226,7 +230,9 @@ export function CashTransactionsPage({
   const [userOverrodeSort, setUserOverrodeSort] = useState(false);
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
   const [filterYear, setFilterYear] = useState(() => new Date().getFullYear());
-  const [periodMode, setPeriodMode] = useState<"default" | "custom" | "all">("default");
+  const [periodMode, setPeriodMode] = useState<"default" | "custom" | "all">(
+    initialParams.allMonths ? "all" : "default",
+  );
   const [selectedMonthYears, setSelectedMonthYears] = useState<number[]>([]);
   const [showMonthGrid, setShowMonthGrid] = useState(true);
 
@@ -268,8 +274,6 @@ export function CashTransactionsPage({
     const next = readCashUrlParams(searchUrlKey);
     setFilterAccountId((prev) => {
       if (prev !== next.accountId) {
-        setPeriodMode("default");
-        setSelectedMonthYears([]);
         setCheckedInstallmentIds([]);
       }
       return next.accountId;
@@ -277,6 +281,8 @@ export function CashTransactionsPage({
     if (view === "index") {
       setFilterCategoryIds(next.categoryIds);
       setFilterEntityIds(next.entityIds);
+      setPeriodMode(next.allMonths ? "all" : "default");
+      setSelectedMonthYears([]);
     } else if (view === "new") {
       if (next.categoryIds.length > 0) setFormCategoryIds(next.categoryIds);
       if (next.entityIds.length > 0) setFormEntityIds(next.entityIds);

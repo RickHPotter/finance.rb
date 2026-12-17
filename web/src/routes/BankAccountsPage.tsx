@@ -26,6 +26,7 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
+import { useNotifications } from "@/lib/notifications";
 import type { UserBankAccountDto } from "@/types/generated/UserBankAccountDto";
 
 export function BankAccountsPage({
@@ -38,6 +39,7 @@ export function BankAccountsPage({
   const queryClient = useQueryClient();
   const navigate = useSafeNavigate();
   const { locale } = useAuth();
+  const { notifyError, notifySuccess } = useNotifications();
   const t = getTranslations(locale);
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
   const isPt = locale === "pt-BR";
@@ -82,11 +84,12 @@ export function BankAccountsPage({
   }, [view, detail]);
 
   const handleApiError = (err: unknown) => {
-    setErrorText(
+    const msg =
       err instanceof ApiClientError
         ? translateErrorKey(locale, err.body.error_key)
-        : translateErrorKey(locale),
-    );
+        : translateErrorKey(locale);
+    setErrorText(msg);
+    notifyError(msg);
   };
 
   const createMutation = useMutation({
@@ -100,6 +103,7 @@ export function BankAccountsPage({
       }),
     onSuccess: async () => {
       setErrorText(null);
+      notifySuccess(isPt ? "Conta bancária criada." : "Bank account created.");
       await queryClient.invalidateQueries({ queryKey: ["user_bank_accounts"] });
       navigate("/accounts");
     },
@@ -117,6 +121,7 @@ export function BankAccountsPage({
       }),
     onSuccess: async () => {
       setErrorText(null);
+      notifySuccess(isPt ? "Conta bancária atualizada." : "Bank account updated.");
       await queryClient.invalidateQueries({ queryKey: ["user_bank_accounts"] });
       await queryClient.invalidateQueries({ queryKey: ["user_bank_account", accountId] });
       navigate("/accounts");
@@ -129,6 +134,7 @@ export function BankAccountsPage({
     onSuccess: async () => {
       setErrorText(null);
       setDeleteTarget(null);
+      notifySuccess(isPt ? "Conta bancária excluída." : "Bank account deleted.");
       await queryClient.invalidateQueries({ queryKey: ["user_bank_accounts"] });
       if (view === "show") navigate("/accounts");
     },

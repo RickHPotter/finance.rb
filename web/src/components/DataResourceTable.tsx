@@ -1,5 +1,5 @@
 import { Eye, FolderPlus, GitMerge, Pencil, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { ModalDialog } from "@/components/ModalDialog";
 import { IndexActionLink, SafeLink } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +14,27 @@ export type ResourceStatusFilter = "all" | "active" | "inactive";
 export function StatusBadge({ active }: { active: boolean }) {
   const { locale } = useAuth();
   const isPt = locale === "pt-BR";
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
+      if (e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        const input = document.getElementById("data-index-search") as HTMLInputElement | null;
+        if (input) {
+          input.focus();
+          input.select();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   return (
     <Badge
       variant={active ? "secondary" : "outline"}
@@ -64,6 +85,27 @@ export function DataIndexShell({
   const { locale } = useAuth();
   const isPt = locale === "pt-BR";
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
+      if (e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        const input = document.getElementById("data-index-search") as HTMLInputElement | null;
+        if (input) {
+          input.focus();
+          input.select();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   return (
     <div className="w-full space-y-4">
       {errorText && (
@@ -87,6 +129,7 @@ export function DataIndexShell({
       {/* Row 2: Domain filter toolbar */}
       <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/30 p-3">
         <Input
+          id="data-index-search"
           aria-label={searchPlaceholder}
           className="max-w-xs bg-background"
           placeholder={searchPlaceholder}

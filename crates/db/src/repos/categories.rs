@@ -108,6 +108,8 @@ pub enum CategoryError {
     BuiltInProtected,
     #[error("cannot delete category that still has subcategories")]
     HasChildren,
+    #[error("category cannot be deleted while it has transactions, budgets, or subscriptions")]
+    HasTransactions,
 }
 
 const CAT_SELECT: &str = "SELECT id, user_id, category_name, built_in, active, colour, \
@@ -409,6 +411,18 @@ pub async fn delete_category(
     .await?;
     if has_children {
         return Ok(Err(CategoryError::HasChildren));
+    }
+
+    let in_use: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM category_transactions WHERE category_id = $1) \
+             OR EXISTS(SELECT 1 FROM budget_categories WHERE category_id = $1) \
+             OR EXISTS(SELECT 1 FROM finance_subscriptions WHERE main_category_id = $1)",
+    )
+    .bind(category_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if in_use {
+        return Ok(Err(CategoryError::HasTransactions));
     }
 
     let op = begin_audit_operation_tx(

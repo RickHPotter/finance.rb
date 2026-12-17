@@ -139,7 +139,7 @@ describe("CardsAccountsPage (A1 Accounts & A2 Cards DataTable parity)", () => {
       );
       expect(screen.getByRole("link", { name: "4" })).toHaveAttribute(
         "href",
-        "/card-transactions?user_card_id=5",
+        "/card-transactions?user_card_id=5&all_months=1",
       );
       expect(screen.getByRole("link", { name: "New bank account" })).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "New card" })).toBeInTheDocument();

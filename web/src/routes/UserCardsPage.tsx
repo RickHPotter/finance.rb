@@ -31,6 +31,7 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
 import { formatCents, formatShorterDate } from "@/lib/money";
+import { useNotifications } from "@/lib/notifications";
 import type { ReferenceMergeMode } from "@/types/generated/ReferenceMergeMode";
 import type { UserCardDto } from "@/types/generated/UserCardDto";
 
@@ -44,6 +45,7 @@ export function UserCardsPage({
   const queryClient = useQueryClient();
   const navigate = useSafeNavigate();
   const { locale } = useAuth();
+  const { notifyError, notifySuccess } = useNotifications();
   const t = getTranslations(locale);
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
   const isPt = locale === "pt-BR";
@@ -112,11 +114,12 @@ export function UserCardsPage({
   }, [view, detail]);
 
   const handleApiError = (err: unknown) => {
-    setErrorText(
+    const msg =
       err instanceof ApiClientError
         ? translateErrorKey(locale, err.body.error_key)
-        : translateErrorKey(locale),
-    );
+        : translateErrorKey(locale);
+    setErrorText(msg);
+    notifyError(msg);
   };
 
   const createMutation = useMutation({
@@ -134,6 +137,7 @@ export function UserCardsPage({
       }),
     onSuccess: async () => {
       setErrorText(null);
+      notifySuccess(isPt ? "Cartão criado." : "Card created.");
       await queryClient.invalidateQueries({ queryKey: ["user_cards"] });
       navigate("/cards");
     },
@@ -155,6 +159,7 @@ export function UserCardsPage({
       }),
     onSuccess: async () => {
       setErrorText(null);
+      notifySuccess(isPt ? "Cartão atualizado." : "Card updated.");
       await queryClient.invalidateQueries({ queryKey: ["user_cards"] });
       await queryClient.invalidateQueries({ queryKey: ["user_card", userCardId] });
       navigate("/cards");
@@ -167,6 +172,7 @@ export function UserCardsPage({
     onSuccess: async () => {
       setErrorText(null);
       setDeleteTarget(null);
+      notifySuccess(isPt ? "Cartão excluído." : "Card deleted.");
       await queryClient.invalidateQueries({ queryKey: ["user_cards"] });
       if (view === "show") navigate("/cards");
     },
@@ -410,7 +416,7 @@ export function UserCardsPage({
                 <div className="text-xs text-muted-foreground">{isPt ? "Transações" : "Transactions"}</div>
                 {detail.card_transactions_count > 0 ? (
                   <SafeLink
-                    to={`/card-transactions?user_card_id=${detail.id}`}
+                    to={`/card-transactions?user_card_id=${detail.id}&all_months=1`}
                     className="font-semibold text-indigo-600 hover:underline dark:text-sky-400"
                   >
                     {detail.card_transactions_count}
@@ -536,7 +542,7 @@ export function UserCardsPage({
               <td className="px-3 py-2.5 text-right font-mono">
                 {card.card_transactions_count > 0 ? (
                   <SafeLink
-                    to={`/card-transactions?user_card_id=${card.id}`}
+                    to={`/card-transactions?user_card_id=${card.id}&all_months=1`}
                     className="font-semibold text-indigo-600 hover:underline dark:text-sky-400"
                   >
                     {card.card_transactions_count}

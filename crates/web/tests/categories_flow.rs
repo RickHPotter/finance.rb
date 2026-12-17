@@ -215,6 +215,7 @@ async fn category_hierarchy_contrast_cascade_and_subtree_rules() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn strict_category_merge_preview_collapse_and_stale_guard() {
     let config = test_config();
     let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
@@ -298,6 +299,18 @@ async fn strict_category_merge_preview_collapse_and_stale_guard() {
     .await;
     assert_eq!(stale_st, StatusCode::CONFLICT);
     assert_eq!(stale["reason_code"], "stale_preview");
+
+    // Cannot delete category while linked to transactions
+    let (del_st, del_body) = send_json(
+        &app,
+        "DELETE",
+        &format!("/api/v1/categories/{src_id}"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(del_st, StatusCode::CONFLICT);
+    assert_eq!(del_body["error_key"], "category_has_transactions");
 
     // Valid digest merges, collapses duplicate, transfers tx1 to dst_id, and deletes src_id
     let (app_st, applied) = send_json(

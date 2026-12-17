@@ -28,6 +28,7 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateCategoryName, translateErrorKey } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
+import { useNotifications } from "@/lib/notifications";
 import type { CategoryDto } from "@/types/generated/CategoryDto";
 import type { CategoryMergePlanDto } from "@/types/generated/CategoryMergePlanDto";
 import type { TextColourMode } from "@/types/generated/TextColourMode";
@@ -45,6 +46,7 @@ export function CategoriesPage({
   const isPt = locale === "pt-BR";
   const queryClient = useQueryClient();
   const navigate = useSafeNavigate();
+  const { notifyError, notifySuccess } = useNotifications();
 
   const readParentQuery = () => {
     if (typeof window === "undefined") return "";
@@ -98,9 +100,10 @@ export function CategoriesPage({
   }, [view, detail]);
 
   const onErr = (err: unknown) => {
-    setNotice(
-      err instanceof ApiClientError ? translateErrorKey(locale, err.body.error_key) : t.errors.generic,
-    );
+    const msg =
+      err instanceof ApiClientError ? translateErrorKey(locale, err.body.error_key) : t.errors.generic;
+    setNotice(msg);
+    notifyError(msg);
   };
 
   const createMutation = useMutation({
@@ -115,6 +118,7 @@ export function CategoriesPage({
     onSuccess: () => {
       setName("");
       setNotice(null);
+      notifySuccess(isPt ? "Categoria criada." : "Category created.");
       void queryClient.invalidateQueries({ queryKey: ["categories"] });
       navigate("/categories");
     },
@@ -133,6 +137,7 @@ export function CategoriesPage({
       }),
     onSuccess: () => {
       setNotice(null);
+      notifySuccess(isPt ? "Categoria atualizada." : "Category updated.");
       void queryClient.invalidateQueries({ queryKey: ["categories"] });
       navigate("/categories");
     },
@@ -144,6 +149,7 @@ export function CategoriesPage({
     onSuccess: () => {
       setNotice(null);
       setDeleteTarget(null);
+      notifySuccess(isPt ? "Categoria excluída." : "Category deleted.");
       void queryClient.invalidateQueries({ queryKey: ["categories"] });
       if (view === "show") navigate("/categories");
     },
@@ -161,7 +167,7 @@ export function CategoriesPage({
     onSuccess: (plan) => {
       setMergePlan(plan);
       setMergeModalOpen(true);
-      setNotice(plan.reason_code ?? null);
+      setNotice(plan.reason_code ? translateErrorKey(locale, plan.reason_code) : null);
     },
     onError: onErr,
   });
@@ -175,10 +181,11 @@ export function CategoriesPage({
         confirmed: true,
       });
     },
-    onSuccess: (res) => {
+    onSuccess: () => {
       setMergePlan(null);
       setMergeModalOpen(false);
-      setNotice(`Merge ${res.status}`);
+      setNotice(null);
+      notifySuccess(isPt ? "Categorias mescladas com sucesso." : "Categories merged successfully.");
       void queryClient.invalidateQueries({ queryKey: ["categories"] });
     },
     onError: onErr,
