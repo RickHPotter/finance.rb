@@ -287,6 +287,7 @@ async fn friend_exchange_emits_notification_and_supports_apply_and_revert() {
 
     // Bob sees conversation with pending notification
     let (_, convs) = get_json(&app, "/api/v1/conversations", &seeded.bob_token).await;
+    assert_eq!(convs["conversations"][0]["kind"], "assistant");
     let conv_pub = convs["conversations"][0]["public_id"].as_str().unwrap();
     let (_, detail) = get_json(
         &app,

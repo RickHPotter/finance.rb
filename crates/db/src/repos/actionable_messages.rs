@@ -135,7 +135,16 @@ pub(crate) async fn emit_friend_exchange_notification_tx(
     )
     .await?;
 
-    let new_msg_id = insert_notification_message_tx(tx, conv_id, params).await?;
+    let receiver_first_name: Option<String> = sqlx::query_scalar(
+        "SELECT first_name FROM user_profiles WHERE user_id = $1 LIMIT 1",
+    )
+    .bind(friend_user_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .flatten();
+
+    let new_msg_id =
+        insert_notification_message_tx(tx, conv_id, params, receiver_first_name.as_deref()).await?;
 
     let auto_accept = link
         .policies
@@ -155,6 +164,7 @@ async fn insert_notification_message_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     conv_id: i64,
     params: &FriendNotificationParams<'_>,
+    receiver_first_name: Option<&str>,
 ) -> Result<i64, DbError> {
     let mirrored_exchanges: Vec<Value> = params
         .exchanges
@@ -174,16 +184,34 @@ async fn insert_notification_message_tx(
         .exchanges
         .first()
         .map_or_else(|| "2027-01-01".to_owned(), |e| e.date.date().to_string());
+    let tx_label = if params.transactable_type == "CardTransaction" {
+        "Card Transaction"
+    } else {
+        "Cash Transaction"
+    };
+    let event_json = json!({
+        "action": params.action,
+        "receiver_first_name": receiver_first_name,
+        "transaction_type": params.transactable_type,
+        "details": {
+            "transaction_label": tx_label,
+            "description": params.description,
+            "date": first_date,
+            "price": mirrored_total,
+            "installments_count": mirrored_exchanges.len(),
+            "installments": mirrored_exchanges,
+        },
+    });
 
     let headers_json = if params.action == "destroy" {
         json!({
             "version": "message_notification_v2",
-            "event": { "action": "destroy" }
+            "event": event_json,
         })
     } else {
         json!({
             "version": "message_notification_v2",
-            "event": { "action": params.action },
+            "event": event_json,
             "intent": params.intent,
             "replay": {
                 "description": params.description,
@@ -950,7 +978,7 @@ async fn ensure_friend_conversation_tx(
 ) -> Result<i64, DbError> {
     let existing: Option<i64> = sqlx::query_scalar(
         "SELECT id FROM conversations \
-         WHERE kind = 'human' AND friendship_id = $1 \
+         WHERE kind = 'assistant' AND friendship_id = $1 \
            AND ($2::text IS NULL AND scenario_key IS NULL OR scenario_key = $2) \
          ORDER BY id ASC LIMIT 1",
     )
@@ -966,7 +994,7 @@ async fn ensure_friend_conversation_tx(
     let conv_id: i64 = sqlx::query_scalar(
         "INSERT INTO conversations \
             (kind, friendship_id, scenario_key, last_message_at, created_at, updated_at) \
-         VALUES ('human', $1, $2, NOW(), NOW(), NOW()) RETURNING id",
+         VALUES ('assistant', $1, $2, NOW(), NOW(), NOW()) RETURNING id",
     )
     .bind(friendship_id)
     .bind(scenario_key)
