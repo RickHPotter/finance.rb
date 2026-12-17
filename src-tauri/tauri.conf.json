@@ -27,7 +27,8 @@
     "active": true,
     "targets": ["nsis", "msi", "deb", "appimage"],
     "icon": [
-      "icons/icon.png"
+      "icons/icon.png",
+      "icons/icon.ico"
     ]
   }
 }
