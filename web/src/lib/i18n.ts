@@ -247,7 +247,8 @@ const EN = {
     user_not_found: "User not found.",
     paid_history_locked: "Paid history locks this change.",
     paid_history_date_invalid: "Unpaid installment dates must stay after the latest paid date.",
-    paid_history_destroy_forbidden: "Cannot delete a transaction with paid installments without confirmation.",
+    paid_history_destroy_forbidden: "Transactions with paid history cannot be deleted.",
+    card_advance_exceeds_bill: "Advance payment cannot exceed the remaining bill total.",
     noncredit_single_installment: "Prepaid and debit cards allow only 1 installment.",
     cross_kind_card_change: "Cannot move a transaction across card kinds.",
     noncredit_card_advance: "CARD ADVANCE is only supported on credit cards.",
@@ -576,7 +577,8 @@ const PT_BR: typeof EN = {
     user_not_found: "Usuário não encontrado.",
     paid_history_locked: "Histórico pago impede esta alteração.",
     paid_history_date_invalid: "Datas em aberto devem ser posteriores à última parcela paga.",
-    paid_history_destroy_forbidden: "Não é possível excluir transação com parcelas pagas sem confirmação.",
+    paid_history_destroy_forbidden: "Transações com histórico pago não podem ser excluídas.",
+    card_advance_exceeds_bill: "O adiantamento não pode ultrapassar o valor restante da fatura.",
     noncredit_single_installment: "Cartões pré-pago e débito aceitam apenas 1 parcela.",
     cross_kind_card_change: "Não é possível trocar para cartão de outro tipo.",
     noncredit_card_advance: "CARD ADVANCE é exclusivo de cartão de crédito.",
@@ -730,4 +732,30 @@ export function translateErrorKey(locale: Locale, errorKey?: string): string {
     return dict.errors[errorKey];
   }
   return dict.errors.generic;
+}
+
+export function getErrorToastDetails(
+  locale: Locale,
+  errorKey?: string,
+): {
+  title: string;
+  message: string;
+  suggestedFix?: { label: string; text: string };
+} {
+  const isPt = locale === "pt-BR";
+  const title = isPt ? "Atenção!" : "Attention!";
+  const message = translateErrorKey(locale, errorKey);
+  if (errorKey === "paid_history_destroy_forbidden") {
+    return {
+      title,
+      message,
+      suggestedFix: {
+        label: isPt ? "Sugestão de correção" : "Suggested fix",
+        text: isPt
+          ? "Não exclua histórico quitado. Mantenha o registro existente e crie um lançamento compensatório ou de estorno."
+          : "Do not delete settled history. Keep the existing record and create a compensating or reversing entry instead.",
+      },
+    };
+  }
+  return { title, message };
 }

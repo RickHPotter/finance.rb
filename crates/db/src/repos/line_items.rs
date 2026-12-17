@@ -530,7 +530,7 @@ async fn ensure_discount_category_tx(
     .map_err(DbError::from)
 }
 
-async fn refresh_category_rollup_stats_tx(
+pub(crate) async fn refresh_category_rollup_stats_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     category_ids: &[i64],
 ) -> Result<(), DbError> {

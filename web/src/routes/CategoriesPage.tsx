@@ -522,11 +522,11 @@ export function CategoriesPage({
         {(() => {
           const categoryById = new Map(categories.map((c) => [c.id, c]));
           const formatMergeLabel = (c: CategoryDto) => {
-            const ownName = translateCategoryName(c.category_name, locale, c.built_in);
+            const ownName = translateCategoryName(c.category_name, c.built_in, locale);
             if (c.parent_category_id === null) return ownName;
             const parent = categoryById.get(c.parent_category_id);
             if (!parent) return ownName;
-            const parentName = translateCategoryName(parent.category_name, locale, parent.built_in);
+            const parentName = translateCategoryName(parent.category_name, parent.built_in, locale);
             return `${parentName} → ${ownName}`;
           };
           const mergeOptions = categories

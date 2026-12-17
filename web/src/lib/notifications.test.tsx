@@ -15,6 +15,20 @@ function TriggerButtons() {
       <button type="button" onClick={() => notifySuccess("Queued async OCR")}>
         Trigger Success
       </button>
+      <button
+        type="button"
+        onClick={() =>
+          notifyError("Transactions with paid history cannot be deleted.", {
+            title: "Attention!",
+            suggestedFix: {
+              label: "Suggested fix",
+              text: "Do not delete settled history.",
+            },
+          })
+        }
+      >
+        Trigger Fix
+      </button>
     </div>
   );
 }
@@ -64,5 +78,21 @@ describe("NotificationProvider", () => {
       vi.advanceTimersByTime(3000);
     });
     expect(screen.queryByText("Queued async OCR")).not.toBeInTheDocument();
+  });
+
+  it("renders title and suggested fix callout when provided", () => {
+    render(
+      <NotificationProvider>
+        <TriggerButtons />
+      </NotificationProvider>,
+    );
+
+    fireEvent.click(screen.getByText("Trigger Fix"));
+    expect(screen.getByText("Attention!")).toBeInTheDocument();
+    expect(
+      screen.getByText("Transactions with paid history cannot be deleted."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Suggested fix")).toBeInTheDocument();
+    expect(screen.getByText("Do not delete settled history.")).toBeInTheDocument();
   });
 });

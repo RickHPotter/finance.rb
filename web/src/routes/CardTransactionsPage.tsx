@@ -49,7 +49,7 @@ import {
   updateCardTransactionApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { getTranslations, translateErrorKey } from "@/lib/i18n";
+import { getErrorToastDetails, getTranslations, translateErrorKey } from "@/lib/i18n";
 import {
   formatCents,
   formatShorterDate,
@@ -371,18 +371,23 @@ export function CardTransactionsPage({
     : "/card-transactions";
 
   const handleApiError = (err: unknown) => {
-    const msg =
-      err instanceof ApiClientError
-        ? translateErrorKey(locale, err.body.error_key)
-        : translateErrorKey(locale);
-    setErrorText(msg);
-    notifyError(msg);
+    const details = getErrorToastDetails(
+      locale,
+      err instanceof ApiClientError ? err.body.error_key : undefined,
+    );
+    setErrorText(details.message);
+    notifyError(details.message, {
+      title: details.title,
+      suggestedFix: details.suggestedFix,
+    });
   };
 
   const invalidateCardQueries = async () => {
     await queryClient.invalidateQueries({ queryKey: ["card_installments"] });
     await queryClient.invalidateQueries({ queryKey: ["card_transactions"] });
     await queryClient.invalidateQueries({ queryKey: ["user_cards"] });
+    await queryClient.invalidateQueries({ queryKey: ["categories"] });
+    await queryClient.invalidateQueries({ queryKey: ["entities"] });
   };
 
   const saveMutation = useMutation({
@@ -414,7 +419,15 @@ export function CardTransactionsPage({
     },
     onSuccess: async (res) => {
       setErrorText(null);
-      notifySuccess(t.savedNotice);
+      notifySuccess(
+        view === "edit"
+          ? isPt
+            ? "Transação de cartão atualizada."
+            : "Card transaction updated."
+          : isPt
+            ? "Transação de cartão criada."
+            : "Card transaction created.",
+      );
       await invalidateCardQueries();
       await queryClient.invalidateQueries({
         queryKey: ["card_transaction", res.transaction.id],
@@ -440,7 +453,7 @@ export function CardTransactionsPage({
     onSuccess: async () => {
       setErrorText(null);
       setAdvanceWindow(null);
-      notifySuccess(t.savedNotice);
+      notifySuccess(isPt ? "Adiantamento de cartão registrado." : "Card paid in advance.");
       await invalidateCardQueries();
     },
     onError: handleApiError,
@@ -484,7 +497,7 @@ export function CardTransactionsPage({
     onSuccess: async () => {
       setCheckedTxIds([]);
       await queryClient.invalidateQueries({ queryKey: ["subscriptions"] });
-      notifySuccess(t.savedNotice);
+      notifySuccess(isPt ? "Transações adicionadas à assinatura." : "Added to subscription.");
     },
     onError: handleApiError,
   });

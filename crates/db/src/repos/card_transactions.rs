@@ -220,6 +220,7 @@ pub enum CardTxError {
     PaidHistoryLocked,
     PaidHistoryDateInvalid,
     PaidHistoryDestroyForbidden,
+    AdvanceExceedsBill,
 }
 
 #[must_use]
@@ -2407,6 +2408,26 @@ pub async fn pay_card_in_advance(
 
     if cash_transaction_has_paid_history_tx(&mut tx, projection_cash_id).await? {
         return Ok(Err(CardTxError::PaidHistoryLocked));
+    }
+
+    let bill_sum: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(ci.price), 0)::bigint \
+         FROM installments ci \
+         JOIN card_transactions ct ON ct.id = ci.card_transaction_id \
+         WHERE ci.installment_type = 'CardInstallment' \
+           AND ct.context_id = $1 \
+           AND ct.user_card_id = $2 \
+           AND ci.month = $3 \
+           AND ci.year = $4",
+    )
+    .bind(context_id)
+    .bind(card.id)
+    .bind(input.month)
+    .bind(input.year)
+    .fetch_one(&mut *tx)
+    .await?;
+    if bill_sum >= 0 || i64::from(price_i32) > -bill_sum {
+        return Ok(Err(CardTxError::AdvanceExceedsBill));
     }
 
     let desc = format!(

@@ -419,6 +419,7 @@ fn map_card_tx_error(err: CardTxError) -> ApiError {
                 CardTxError::PaidHistoryLocked => "paid_history_locked",
                 CardTxError::PaidHistoryDateInvalid => "paid_history_date_invalid",
                 CardTxError::PaidHistoryDestroyForbidden => "paid_history_destroy_forbidden",
+                CardTxError::AdvanceExceedsBill => "card_advance_exceeds_bill",
                 CardTxError::UserCardNotOwned
                 | CardTxError::CategoryNotOwned
                 | CardTxError::EntityNotOwned => unreachable!(),

@@ -267,7 +267,15 @@ export function SubscriptionsPage({
     },
     onSuccess: async () => {
       setNotice(null);
-      notifySuccess(t.savedNotice);
+      notifySuccess(
+        view === "edit"
+          ? isPt
+            ? "Assinatura atualizada."
+            : "Subscription updated."
+          : isPt
+            ? "Assinatura criada."
+            : "Subscription created.",
+      );
       await invalidateSubQueries();
       navigate("/subscriptions");
     },
@@ -294,7 +302,11 @@ export function SubscriptionsPage({
     onSuccess: async (res) => {
       setSelectedIds([]);
       setNotice(`Updated ${res.updated_count} subscription(s).`);
-      notifySuccess(t.savedNotice);
+      notifySuccess(
+        isPt
+          ? `${res.updated_count} assinatura(s) atualizada(s).`
+          : `Updated ${res.updated_count} subscription(s).`,
+      );
       await invalidateSubQueries();
     },
     onError: onErr,

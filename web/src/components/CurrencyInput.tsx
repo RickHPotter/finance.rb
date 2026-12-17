@@ -60,14 +60,15 @@ export function CurrencyInput({
     }
   }, [valueCents, forceExpense, forceIncome]);
 
-  const applySignedValue = (rawText: string, expenseMode: boolean) => {
-    const parsed = parseCurrencyToCents(rawText);
-    if (parsed === null) {
-      onChangeCents(0);
-      return;
-    }
-    const magnitude = Math.abs(parsed);
-    onChangeCents(expenseMode ? -magnitude : magnitude);
+  const currentAbsCents = () => {
+    const digits = text.replace(/\D/g, "");
+    return digits ? Number.parseInt(digits, 10) : Math.abs(valueCents);
+  };
+
+  const applyAtmCents = (nextAbs: number, expenseMode: boolean) => {
+    const clamped = Math.min(Math.max(0, Math.trunc(nextAbs)), 999_999_999);
+    setText((clamped / 100).toFixed(2));
+    onChangeCents(expenseMode ? -clamped : clamped);
   };
 
   return (
@@ -85,7 +86,7 @@ export function CurrencyInput({
             onClick={() => {
               const nextMode = !isExpense;
               setIsExpense(nextMode);
-              applySignedValue(text, nextMode);
+              applyAtmCents(currentAbsCents(), nextMode);
             }}
             className={`shrink-0 rounded-md border px-2.5 py-2 text-xs font-semibold transition-colors ${
               isExpense
@@ -102,7 +103,7 @@ export function CurrencyInput({
           </span>
           <Input
             id={id}
-            inputMode="decimal"
+            inputMode="numeric"
             value={text}
             onFocus={(e) => e.currentTarget.select()}
             onKeyDown={(e) => {
@@ -111,7 +112,7 @@ export function CurrencyInput({
                 e.preventDefault();
                 if (!signLocked) {
                   setIsExpense(true);
-                  applySignedValue(text, true);
+                  applyAtmCents(currentAbsCents(), true);
                 }
                 return;
               }
@@ -119,13 +120,30 @@ export function CurrencyInput({
                 e.preventDefault();
                 if (!signLocked) {
                   setIsExpense(false);
-                  applySignedValue(text, false);
+                  applyAtmCents(currentAbsCents(), false);
                 }
                 return;
               }
+              if (/^[0-9]$/.test(e.key)) {
+                e.preventDefault();
+                const digit = Number(e.key);
+                const el = e.currentTarget;
+                const allSelected =
+                  el.selectionStart === 0 && el.selectionEnd === el.value.length;
+                const nextAbs = allSelected ? digit : currentAbsCents() * 10 + digit;
+                applyAtmCents(nextAbs, isExpense);
+                return;
+              }
+              if (e.key === "Backspace" || e.key === "Delete") {
+                e.preventDefault();
+                const el = e.currentTarget;
+                const allSelected =
+                  el.selectionStart === 0 && el.selectionEnd === el.value.length;
+                const nextAbs = allSelected ? 0 : Math.floor(currentAbsCents() / 10);
+                applyAtmCents(nextAbs, isExpense);
+                return;
+              }
               const allowedControl = [
-                "Backspace",
-                "Delete",
                 "Tab",
                 "Enter",
                 "Escape",
@@ -136,8 +154,7 @@ export function CurrencyInput({
                 "Home",
                 "End",
               ];
-              if (allowedControl.includes(e.key)) return;
-              if (!/^[0-9.,]$/.test(e.key)) {
+              if (!allowedControl.includes(e.key)) {
                 e.preventDefault();
               }
             }}
@@ -151,9 +168,9 @@ export function CurrencyInput({
               if (nextMode !== isExpense) {
                 setIsExpense(nextMode);
               }
-              const sanitized = raw.replace(/[^0-9.,]/g, "");
-              setText(sanitized);
-              applySignedValue(sanitized, nextMode);
+              const digits = raw.replace(/\D/g, "");
+              const nextAbs = digits ? Number.parseInt(digits, 10) : 0;
+              applyAtmCents(nextAbs, nextMode);
             }}
             className="pl-8 font-mono"
           />

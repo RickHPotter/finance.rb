@@ -561,5 +561,22 @@ async fn card_installment_index_filters_sorts_and_pay_in_advance() {
             .contains("CARD ADVANCE")
     );
 
+    // Paying more than remaining bill total is rejected
+    let (over_status, over_body) = post_json(
+        &app,
+        "/api/v1/card_transactions/pay_in_advance",
+        &seeded.token,
+        serde_json::json!({
+            "user_card_id": seeded.credit_card_id,
+            "month": target_month,
+            "year": target_year,
+            "date": pay_date,
+            "price": 50_000
+        }),
+    )
+    .await;
+    assert_eq!(over_status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(over_body["error_key"], "card_advance_exceeds_bill");
+
     cleanup(&pool, seeded.user_id).await;
 }

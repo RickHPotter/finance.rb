@@ -271,7 +271,15 @@ export function BudgetsPage({
     },
     onSuccess: async () => {
       setErrorText(null);
-      notifySuccess(t.savedNotice);
+      notifySuccess(
+        view === "edit"
+          ? isPt
+            ? "Orçamento atualizado."
+            : "Budget updated."
+          : isPt
+            ? "Orçamento criado."
+            : "Budget created.",
+      );
       await invalidateBudgetQueries();
       navigate("/budgets");
     },
@@ -296,7 +304,7 @@ export function BudgetsPage({
     onSuccess: async () => {
       setErrorText(null);
       setCheckedIds([]);
-      notifySuccess(t.savedNotice);
+      notifySuccess(isPt ? "Orçamentos atualizados." : "Budgets updated.");
       await invalidateBudgetQueries();
     },
     onError: handleApiError,

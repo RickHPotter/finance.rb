@@ -840,10 +840,13 @@ async fn execute_audited_plans(
     })?;
 
     let mut applied_count = 0usize;
+    let mut affected_targets = std::collections::BTreeSet::new();
     for plan in plans {
         if plan.status != AllocationPlanStatus::Eligible {
             continue;
         }
+        affected_targets.extend(plan.ids_before.iter().copied());
+        affected_targets.extend(plan.ids_after.iter().copied());
         apply_owner_plan_tx(
             tx.as_mut(),
             input.mutation.owner_type,
@@ -875,6 +878,22 @@ async fn execute_audited_plans(
             detail: "audit snapshot overflow",
         })?;
         applied_count += 1;
+    }
+
+    if input.mutation.owner_type != AllocationOwnerType::Budget && !affected_targets.is_empty() {
+        let affected_vec: Vec<i64> = affected_targets.into_iter().collect();
+        match input.mutation.allocation_type {
+            AllocationTargetKind::Category => {
+                crate::repos::line_items::refresh_category_rollup_stats_tx(tx, &affected_vec)
+                    .await?;
+            }
+            AllocationTargetKind::Entity => {
+                for eid in affected_vec {
+                    crate::repos::entities::refresh_entity_aggregates_tx(tx.as_mut(), user_id, eid)
+                        .await?;
+                }
+            }
+        }
     }
 
     Ok((op.id, applied_count))

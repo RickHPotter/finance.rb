@@ -376,7 +376,7 @@ export function PiggyBanksPage({
     },
     onSuccess: async (_created, vars) => {
       setErrorText(null);
-      notifySuccess(t.savedNotice);
+      notifySuccess(isPt ? "Investimento salvo." : "Investment saved.");
       await invalidateInvestmentQueries();
       if (view === "new" && continueChain && !vars?.finishChain) {
         if (newParams.nextDay) {
@@ -457,7 +457,7 @@ export function PiggyBanksPage({
     onSuccess: (res) => {
       setPlan(null);
       setNotice(`Applied: ${res.status}`);
-      notifySuccess(t.savedNotice);
+      notifySuccess(isPt ? "Conciliação aplicada." : "Reconciliation applied.");
       void invalidateInvestmentQueries();
     },
     onError: handleApiError,

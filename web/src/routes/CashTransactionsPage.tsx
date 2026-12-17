@@ -63,7 +63,7 @@ import {
   updateCashTransactionApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { getTranslations, translateErrorKey } from "@/lib/i18n";
+import { getErrorToastDetails, getTranslations, translateErrorKey } from "@/lib/i18n";
 import {
   formatCents,
   formatShorterDate,
@@ -538,12 +538,15 @@ export function CashTransactionsPage({
     : "/cash";
 
   const handleApiError = (err: unknown) => {
-    const msg =
-      err instanceof ApiClientError
-        ? translateErrorKey(locale, err.body.error_key)
-        : translateErrorKey(locale);
-    setErrorText(msg);
-    notifyError(msg);
+    const details = getErrorToastDetails(
+      locale,
+      err instanceof ApiClientError ? err.body.error_key : undefined,
+    );
+    setErrorText(details.message);
+    notifyError(details.message, {
+      title: details.title,
+      suggestedFix: details.suggestedFix,
+    });
   };
 
   const invalidateCashQueries = async () => {
@@ -551,6 +554,8 @@ export function CashTransactionsPage({
     await queryClient.invalidateQueries({ queryKey: ["cash_transactions"] });
     await queryClient.invalidateQueries({ queryKey: ["budgets"] });
     await queryClient.invalidateQueries({ queryKey: ["user_bank_accounts"] });
+    await queryClient.invalidateQueries({ queryKey: ["categories"] });
+    await queryClient.invalidateQueries({ queryKey: ["entities"] });
   };
 
   const deleteBudgetMutation = useMutation({
@@ -592,7 +597,15 @@ export function CashTransactionsPage({
     },
     onSuccess: async (res) => {
       setErrorText(null);
-      notifySuccess(t.savedNotice);
+      notifySuccess(
+        view === "edit"
+          ? isPt
+            ? "Transação em caixa atualizada."
+            : "Cash transaction updated."
+          : isPt
+            ? "Transação em caixa criada."
+            : "Cash transaction created.",
+      );
       await invalidateCashQueries();
       await queryClient.invalidateQueries({
         queryKey: ["cash_transaction", res.transaction.id],
@@ -633,7 +646,7 @@ export function CashTransactionsPage({
     onSuccess: async () => {
       setErrorText(null);
       setCheckedInstallmentIds([]);
-      notifySuccess(t.savedNotice);
+      notifySuccess(isPt ? "Status de pagamento atualizado." : "Paid status updated.");
       await invalidateCashQueries();
     },
     onError: handleApiError,
@@ -654,7 +667,7 @@ export function CashTransactionsPage({
       setErrorText(null);
       setPayModalOpen(false);
       setCheckedInstallmentIds([]);
-      notifySuccess(t.savedNotice);
+      notifySuccess(isPt ? "Pagamento registrado." : "Payment recorded.");
       await invalidateCashQueries();
     },
     onError: handleApiError,
@@ -671,7 +684,7 @@ export function CashTransactionsPage({
       setErrorText(null);
       setTransferModalOpen(false);
       setCheckedInstallmentIds([]);
-      notifySuccess(t.savedNotice);
+      notifySuccess(isPt ? "Transações transferidas." : "Transactions transferred.");
       await invalidateCashQueries();
     },
     onError: handleApiError,
@@ -694,7 +707,7 @@ export function CashTransactionsPage({
     onSuccess: async () => {
       setErrorText(null);
       setCheckedInstallmentIds([]);
-      notifySuccess(t.savedNotice);
+      notifySuccess(isPt ? "Conta bancária atualizada." : "Bank account updated.");
       await invalidateCashQueries();
     },
     onError: handleApiError,
@@ -711,7 +724,7 @@ export function CashTransactionsPage({
     onSuccess: async () => {
       setCheckedInstallmentIds([]);
       await queryClient.invalidateQueries({ queryKey: ["subscriptions"] });
-      notifySuccess(t.savedNotice);
+      notifySuccess(isPt ? "Transações adicionadas à assinatura." : "Added to subscription.");
     },
     onError: handleApiError,
   });

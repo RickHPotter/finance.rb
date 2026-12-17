@@ -77,6 +77,49 @@ describe("OROCHIMARU-10 Slice 1 financial inputs & chrome", () => {
     expect(screen.queryByRole("button", { name: /Expense|Income/ })).toBeNull();
     fireEvent.change(screen.getByLabelText("Positive"), { target: { value: "-75.00" } });
     expect(onPositiveChange).toHaveBeenLastCalledWith(7500);
+
+    // ATM-style cents entry builds digits on the go (1 -> 0.01 -> 0.11 -> 1.11, Backspace -> 0.11)
+    cleanup();
+    let atmCents = 0;
+    const onAtmChange = vi.fn((next: number) => {
+      atmCents = next;
+    });
+    const { rerender } = render(
+      wrap(
+        <CurrencyInput
+          id="atm-amount"
+          label="ATM"
+          valueCents={atmCents}
+          onChangeCents={onAtmChange}
+        />,
+      ),
+    );
+    const atmInput = screen.getByLabelText("ATM") as HTMLInputElement;
+    const typeKey = (key: string) => {
+      fireEvent.keyDown(atmInput, { key });
+      rerender(
+        wrap(
+          <CurrencyInput
+            id="atm-amount"
+            label="ATM"
+            valueCents={atmCents}
+            onChangeCents={onAtmChange}
+          />,
+        ),
+      );
+    };
+    typeKey("1");
+    expect(atmInput.value).toBe("0.01");
+    expect(atmCents).toBe(-1);
+    typeKey("1");
+    expect(atmInput.value).toBe("0.11");
+    expect(atmCents).toBe(-11);
+    typeKey("1");
+    expect(atmInput.value).toBe("1.11");
+    expect(atmCents).toBe(-111);
+    typeKey("Backspace");
+    expect(atmInput.value).toBe("0.11");
+    expect(atmCents).toBe(-11);
   });
 
   it("navigates years, picks months, and shows period summary header", () => {

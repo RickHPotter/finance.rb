@@ -446,7 +446,7 @@ pub async fn preview_entity_merge(
     compute_entity_merge_plan_conn(&mut conn, user_id, source_id, destination_id).await
 }
 
-async fn refresh_entity_aggregates_tx(
+pub(crate) async fn refresh_entity_aggregates_tx(
     tx: &mut PgConnection,
     user_id: i64,
     entity_id: i64,
