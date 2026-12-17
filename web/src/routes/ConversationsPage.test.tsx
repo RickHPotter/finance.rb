@@ -227,8 +227,18 @@ describe("ConversationsPage", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Human" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Assistant" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Active" }).className).toContain("bg-primary");
+      expect(screen.getByRole("button", { name: "Unread" }).className).not.toContain("bg-rose-600");
+      expect(screen.getByRole("button", { name: "Human" }).className).toContain("bg-primary");
+      expect(screen.getByRole("button", { name: "Assistant" }).className).toContain(
+        "bg-amber-500",
+      );
+      expect(screen.getByRole("button", { name: "Archived" }).className).not.toContain(
+        "bg-sky-600",
+      );
+      expect(screen.getByRole("button", { name: "Muted" }).className).not.toContain(
+        "bg-violet-600",
+      );
       expect(screen.getAllByAltText("Bob Sannin")[0]).toHaveAttribute(
         "src",
         "/avatars/people/1.png",
@@ -237,6 +247,13 @@ describe("ConversationsPage", () => {
       expect(screen.getByText("Created: CIMENTO")).toBeInTheDocument();
       expect(screen.queryByText("notification:create")).not.toBeInTheDocument();
     });
+
+    fireEvent.click(screen.getByRole("button", { name: "Human" }));
+    await waitFor(() => {
+      expect(screen.queryByText("Hey!")).not.toBeInTheDocument();
+      expect(screen.getByText("Assistant · Bob Sannin")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Human" }));
 
     fireEvent.click(screen.getByText("Assistant · Bob Sannin"));
 

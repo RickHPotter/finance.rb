@@ -28,7 +28,8 @@ import { useNotifications } from "@/lib/notifications";
 import type { MessageActionKind } from "@/types/generated/MessageActionKind";
 import type { MessageDto } from "@/types/generated/MessageDto";
 
-type FilterValue = "active" | "unread" | "human" | "assistant" | "archived" | "muted";
+type ReadFilter = "active" | "unread";
+type ConversationKindFilter = "human" | "assistant";
 type AssistantMessageFilter = "all" | "pending";
 type MessageSide = "theirs" | "mine";
 
@@ -40,16 +41,23 @@ export function ConversationsPage() {
   const t = getTranslations(locale);
   const isPt = locale === "pt-BR";
 
-  const [filter, setFilter] = useState<FilterValue>("active");
+  const [readFilter, setReadFilter] = useState<ReadFilter>("active");
+  const [selectedKinds, setSelectedKinds] = useState<ConversationKindFilter[]>([
+    "human",
+    "assistant",
+  ]);
+  const [showArchived, setShowArchived] = useState(false);
+  const [showMuted, setShowMuted] = useState(false);
   const [selectedPublicId, setSelectedPublicId] = useState<string | null>(null);
   const [draftBody, setDraftBody] = useState("");
   const [messageFilter, setMessageFilter] = useState<AssistantMessageFilter>("pending");
   const [messageSides, setMessageSides] = useState<MessageSide[]>(["theirs", "mine"]);
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
 
+  const queryFilter = showArchived ? "archived" : "active";
   const listQuery = useQuery({
-    queryKey: ["conversations", filter],
-    queryFn: () => listConversations(filter),
+    queryKey: ["conversations", queryFilter],
+    queryFn: () => listConversations(queryFilter),
   });
 
   const friendshipsQuery = useQuery({
@@ -139,38 +147,27 @@ export function ConversationsPage() {
     });
   };
 
+  const toggleKind = (kind: ConversationKindFilter) => {
+    setSelectedKinds((prev) => {
+      if (prev.includes(kind)) {
+        const next = prev.filter((k) => k !== kind);
+        return next.length > 0 ? next : [kind];
+      }
+      return [...prev, kind];
+    });
+  };
+
   const acceptedFriends =
     friendshipsQuery.data?.friendships.filter((f) => f.state === "accepted") ?? [];
 
-  const filterOptions: Array<{ key: FilterValue; label: string; activeClass: string }> = [
-    { key: "active", label: t.filterActive, activeClass: "" },
-    {
-      key: "unread",
-      label: t.filterUnread,
-      activeClass: "border-rose-600 bg-rose-600 text-white hover:bg-rose-700",
-    },
-    {
-      key: "human",
-      label: isPt ? "Humano" : "Human",
-      activeClass: "",
-    },
-    {
-      key: "assistant",
-      label: isPt ? "Assistente" : "Assistant",
-      activeClass:
-        "border-amber-500 bg-amber-500 text-stone-950 hover:bg-amber-600 dark:border-amber-400",
-    },
-    {
-      key: "archived",
-      label: t.filterArchived,
-      activeClass: "border-sky-600 bg-sky-600 text-white hover:bg-sky-700",
-    },
-    {
-      key: "muted",
-      label: t.filterMuted,
-      activeClass: "border-violet-600 bg-violet-600 text-white hover:bg-violet-700",
-    },
-  ];
+  const filteredConversations = (listQuery.data?.conversations ?? []).filter((conv) => {
+    if (readFilter === "unread" && conv.unread_count <= 0) return false;
+    const convKind: ConversationKindFilter =
+      conv.kind === "assistant" ? "assistant" : "human";
+    if (!selectedKinds.includes(convKind)) return false;
+    if (showMuted && !conv.muted_at) return false;
+    return true;
+  });
 
   const formatConvTitle = (kind: string, counterpart: string) =>
     kind === "assistant"
@@ -204,8 +201,8 @@ export function ConversationsPage() {
   }, [selectedPublicId, visibleMessages.length, messageFilter, messageSides]);
 
   return (
-    <div className="grid w-full gap-6 md:grid-cols-3">
-      <Card className="md:col-span-1">
+    <div className="grid w-full gap-6 md:grid-cols-[17.5rem_minmax(0,1fr)]">
+      <Card>
         <CardHeader className="space-y-3">
           <div className="flex items-center justify-between">
             <CardTitle>{t.inboxTitle}</CardTitle>
@@ -213,21 +210,75 @@ export function ConversationsPage() {
               <Badge>{listQuery.data.total_unread}</Badge>
             )}
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {filterOptions.map(({ key, label, activeClass }) => {
-              const selected = filter === key;
-              return (
-                <Button
-                  key={key}
-                  size="sm"
-                  variant={selected ? "default" : "outline"}
-                  className={selected && activeClass ? activeClass : undefined}
-                  onClick={() => setFilter(key)}
-                >
-                  {label}
-                </Button>
-              );
-            })}
+          <div className="space-y-1.5">
+            <div className="grid grid-cols-2 gap-1.5">
+              <Button
+                size="sm"
+                variant={readFilter === "active" ? "default" : "outline"}
+                onClick={() => setReadFilter("active")}
+              >
+                {t.filterActive}
+              </Button>
+              <Button
+                size="sm"
+                variant={readFilter === "unread" ? "default" : "outline"}
+                className={
+                  readFilter === "unread"
+                    ? "border-rose-600 bg-rose-600 text-white hover:bg-rose-700"
+                    : undefined
+                }
+                onClick={() => setReadFilter("unread")}
+              >
+                {t.filterUnread}
+              </Button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <Button
+                size="sm"
+                variant={selectedKinds.includes("human") ? "default" : "outline"}
+                onClick={() => toggleKind("human")}
+              >
+                {isPt ? "Humano" : "Human"}
+              </Button>
+              <Button
+                size="sm"
+                variant={selectedKinds.includes("assistant") ? "default" : "outline"}
+                className={
+                  selectedKinds.includes("assistant")
+                    ? "border-amber-500 bg-amber-500 text-stone-950 hover:bg-amber-600 dark:border-amber-400"
+                    : undefined
+                }
+                onClick={() => toggleKind("assistant")}
+              >
+                {isPt ? "Assistente" : "Assistant"}
+              </Button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <Button
+                size="sm"
+                variant={showArchived ? "default" : "outline"}
+                className={
+                  showArchived
+                    ? "border-sky-600 bg-sky-600 text-white hover:bg-sky-700"
+                    : undefined
+                }
+                onClick={() => setShowArchived((prev) => !prev)}
+              >
+                {t.filterArchived}
+              </Button>
+              <Button
+                size="sm"
+                variant={showMuted ? "default" : "outline"}
+                className={
+                  showMuted
+                    ? "border-violet-600 bg-violet-600 text-white hover:bg-violet-700"
+                    : undefined
+                }
+                onClick={() => setShowMuted((prev) => !prev)}
+              >
+                {t.filterMuted}
+              </Button>
+            </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -252,10 +303,10 @@ export function ConversationsPage() {
           )}
 
           <ul className="divide-y divide-border rounded-md border border-border">
-            {listQuery.data?.conversations.length === 0 && (
+            {filteredConversations.length === 0 && (
               <li className="p-3 text-xs text-muted-foreground">{t.noConversations}</li>
             )}
-            {listQuery.data?.conversations.map((conv) => {
+            {filteredConversations.map((conv) => {
               const isAssistant = conv.kind === "assistant";
               const isSelected = selectedPublicId === conv.public_id;
               const counterpart = conv.counterpart_display_name ?? conv.counterpart_email;
@@ -315,7 +366,7 @@ export function ConversationsPage() {
         </CardContent>
       </Card>
 
-      <Card className="md:col-span-2">
+      <Card>
         <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-start sm:justify-between">
           <div className="space-y-1">
             <CardTitle className="flex items-center gap-2">
