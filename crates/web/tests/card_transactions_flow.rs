@@ -579,6 +579,17 @@ async fn card_installment_index_filters_sorts_and_pay_in_advance() {
     assert_eq!(over_status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(over_body["error_key"], "card_advance_exceeds_bill");
 
+    // Cycle with a paid CARD ADVANCE blocks deleting transactions in that cycle
+    let created_id = created["transaction"]["id"].as_i64().unwrap();
+    let del_adv_cycle = Request::builder()
+        .method("DELETE")
+        .uri(format!("/api/v1/card_transactions/{created_id}"))
+        .header("authorization", format!("Bearer {}", seeded.token))
+        .body(Body::empty())
+        .unwrap();
+    let del_adv_resp = app.clone().oneshot(del_adv_cycle).await.unwrap();
+    assert_eq!(del_adv_resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
     // Card transaction linked to an exchange cash transaction cannot be deleted when exchange is paid,
     // and deletes cleanly (purging the exchange) when unpaid
     let ctx_id: i64 = sqlx::query_scalar("SELECT id FROM contexts WHERE user_id = $1 LIMIT 1")

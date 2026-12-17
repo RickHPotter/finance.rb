@@ -2,17 +2,21 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use finance_domain::{
-    APP_TIMEZONE, CardKind, Cents, InstallmentSnapshot, TextColourMode, add_months_clamped,
-    assess_contrast, calculate_reference_dates, can_destroy_with_history,
+    APP_TIMEZONE, AuditSource, CardKind, Cents, InstallmentSnapshot, TextColourMode,
+    add_months_clamped, assess_contrast, calculate_reference_dates, can_destroy_with_history,
     can_edit_unpaid_future_installments, has_paid_history, split_installments,
 };
+use serde_json::json;
 use sqlx::{FromRow, PgPool};
 
 use crate::pool::DbError;
+use crate::repos::actionable_messages::{FriendNotificationParams, emit_friend_exchange_notification_tx};
+use crate::repos::audits::{BeginAuditOperationInput, begin_audit_operation_tx};
 use crate::repos::cards_and_banks::{ReferenceRecord, UserCardRecord};
 use crate::repos::cash_transactions::{
     default_paid_for_date, recalculate_context_balances_tx, validate_description,
 };
+use crate::repos::exchanges::fetch_exchanges_for_et_tx;
 use crate::types::cents_to_pg;
 
 #[derive(Debug, Clone, FromRow)]
@@ -1110,6 +1114,18 @@ pub async fn delete_card_transaction(
     };
 
     if !historical_correction_confirmation {
+        let mut cycles: BTreeSet<(i32, i32)> = installments
+            .iter()
+            .map(|i| (i.month, i.year))
+            .collect();
+        cycles.insert((parent.month, parent.year));
+        for (m, y) in cycles {
+            if card_cycle_has_paid_advance_tx(&mut tx, context_id, parent.user_card_id, m, y)
+                .await?
+            {
+                return Ok(Some(Err(CardTxError::PaidHistoryDestroyForbidden)));
+            }
+        }
         for &cash_id in &touched_cash_ids {
             if cash_transaction_has_paid_history_tx(&mut tx, cash_id).await? {
                 return Ok(Some(Err(CardTxError::PaidHistoryDestroyForbidden)));
@@ -1122,6 +1138,14 @@ pub async fn delete_card_transaction(
         }
     }
 
+    emit_destroy_notifications_for_card_tx(
+        &mut tx,
+        user_id,
+        context_id,
+        &parent,
+        &entity_tx_ids,
+    )
+    .await?;
     purge_card_tx_dependents_tx(&mut tx, parent.id, &entity_tx_ids, &exchange_cash_ids).await?;
 
     sqlx::query(
@@ -1146,6 +1170,110 @@ pub async fn delete_card_transaction(
     tx.commit().await?;
 
     Ok(Some(Ok(())))
+}
+
+async fn card_cycle_has_paid_advance_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    context_id: i64,
+    user_card_id: i64,
+    month: i32,
+    year: i32,
+) -> Result<bool, DbError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS( \
+             SELECT 1 \
+             FROM card_transactions ct \
+             JOIN category_transactions catx \
+               ON catx.transactable_type = 'CardTransaction' AND catx.transactable_id = ct.id \
+             JOIN categories c ON c.id = catx.category_id \
+             WHERE ct.context_id = $1 \
+               AND ct.user_card_id = $2 \
+               AND ct.month = $3 \
+               AND ct.year = $4 \
+               AND c.category_name = 'CARD ADVANCE' \
+               AND ct.advance_cash_transaction_id IS NOT NULL \
+               AND ( \
+                   EXISTS( \
+                       SELECT 1 FROM cash_transactions act \
+                       WHERE act.id = ct.advance_cash_transaction_id AND act.paid = true \
+                   ) \
+                   OR EXISTS( \
+                       SELECT 1 FROM installments ci \
+                       WHERE ci.cash_transaction_id = ct.advance_cash_transaction_id AND ci.paid = true \
+                   ) \
+               ) \
+         )",
+    )
+    .bind(context_id)
+    .bind(user_card_id)
+    .bind(month)
+    .bind(year)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(DbError::Sqlx)
+}
+
+async fn emit_destroy_notifications_for_card_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: i64,
+    context_id: i64,
+    parent: &CardTransactionRecord,
+    entity_tx_ids: &[i64],
+) -> Result<(), DbError> {
+    if entity_tx_ids.is_empty() {
+        return Ok(());
+    }
+    let et_targets: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT et.id, et.entity_id \
+         FROM entity_transactions et \
+         WHERE et.id = ANY($1) \
+           AND EXISTS(SELECT 1 FROM exchanges ex WHERE ex.entity_transaction_id = et.id)",
+    )
+    .bind(entity_tx_ids)
+    .fetch_all(&mut **tx)
+    .await?;
+    if et_targets.is_empty() {
+        return Ok(());
+    }
+
+    let op = begin_audit_operation_tx(
+        tx,
+        BeginAuditOperationInput {
+            actor_id: Some(user_id),
+            context_id: Some(context_id),
+            request_id: None,
+            source: AuditSource::Api,
+            parent_operation_id: None,
+            rollback_of_operation_id: None,
+            selected_version_id: None,
+            metadata: json!({ "action": "delete_card_transaction", "card_transaction_id": parent.id }),
+        },
+    )
+    .await?
+    .map_err(|_| DbError::InvalidPoolSetting {
+        detail: "audit metadata overflow",
+    })?;
+
+    for (et_id, entity_id) in et_targets {
+        let ex_rows = fetch_exchanges_for_et_tx(tx, et_id).await?;
+        emit_friend_exchange_notification_tx(
+            tx,
+            &FriendNotificationParams {
+                sender_id: user_id,
+                sender_context_id: context_id,
+                entity_id,
+                transactable_type: "CardTransaction",
+                transactable_id: parent.id,
+                description: &parent.description,
+                exchanges: &ex_rows,
+                action: "destroy",
+                op_id: op.id,
+                intent: None,
+            },
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 async fn purge_card_tx_dependents_tx(

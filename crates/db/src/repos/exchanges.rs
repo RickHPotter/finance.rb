@@ -784,7 +784,7 @@ async fn fetch_exchanges_for_et(
     .map_err(DbError::Sqlx)
 }
 
-async fn fetch_exchanges_for_et_tx(
+pub(crate) async fn fetch_exchanges_for_et_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     entity_transaction_id: i64,
 ) -> Result<Vec<ExchangeRecord>, DbError> {
