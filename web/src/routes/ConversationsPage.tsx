@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, ExternalLink, MessageSquare } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,6 +45,7 @@ export function ConversationsPage() {
   const [draftBody, setDraftBody] = useState("");
   const [messageFilter, setMessageFilter] = useState<AssistantMessageFilter>("pending");
   const [messageSides, setMessageSides] = useState<MessageSide[]>(["theirs", "mine"]);
+  const messagesScrollRef = useRef<HTMLDivElement | null>(null);
 
   const listQuery = useQuery({
     queryKey: ["conversations", filter],
@@ -195,6 +196,13 @@ export function ConversationsPage() {
       })
     : allMessages;
 
+  useEffect(() => {
+    const el = messagesScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [selectedPublicId, visibleMessages.length, messageFilter, messageSides]);
+
   return (
     <div className="grid w-full gap-6 md:grid-cols-3">
       <Card className="md:col-span-1">
@@ -272,20 +280,31 @@ export function ConversationsPage() {
                         : "hover:bg-secondary/60"
                     } ${isSelected ? "ring-1 ring-inset ring-primary/60" : ""}`}
                   >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-1.5">
-                        {isAssistant ? (
-                          <Bot className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                        ) : (
-                          <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
+                    <div className="flex min-w-0 items-center gap-3">
+                      <img
+                        src={`/avatars/${conv.counterpart_avatar_name ?? "people/0.png"}`}
+                        alt={counterpart}
+                        className={`size-10 shrink-0 rounded-full bg-white object-cover ring-2 ${
+                          isAssistant
+                            ? "ring-amber-200 dark:ring-amber-500/40"
+                            : "ring-border"
+                        }`}
+                      />
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-1.5">
+                          {isAssistant ? (
+                            <Bot className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                          ) : (
+                            <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
+                          )}
+                          <span className="truncate font-medium">
+                            {formatConvTitle(conv.kind, counterpart)}
+                          </span>
+                        </div>
+                        {preview && (
+                          <div className="truncate text-xs text-muted-foreground">{preview}</div>
                         )}
-                        <span className="truncate font-medium">
-                          {formatConvTitle(conv.kind, counterpart)}
-                        </span>
                       </div>
-                      {preview && (
-                        <div className="truncate text-xs text-muted-foreground">{preview}</div>
-                      )}
                     </div>
                     {conv.unread_count > 0 && <Badge>{conv.unread_count}</Badge>}
                   </button>
@@ -301,24 +320,41 @@ export function ConversationsPage() {
           <div className="space-y-1">
             <CardTitle className="flex items-center gap-2">
               {activeConversation ? (
-                <>
-                  <span>
-                    {formatConvTitle(
-                      activeConversation.kind,
+                <div className="flex items-center gap-3">
+                  <img
+                    src={`/avatars/${activeConversation.counterpart_avatar_name ?? "people/0.png"}`}
+                    alt={
                       activeConversation.counterpart_display_name ??
-                        activeConversation.counterpart_email,
-                    )}
-                  </span>
-                  <Badge variant={isAssistantConv ? "secondary" : "outline"} className="text-[10px]">
-                    {isAssistantConv
-                      ? isPt
-                        ? "Assistente"
-                        : "Assistant"
-                      : isPt
-                        ? "Chat"
-                        : "Human"}
-                  </Badge>
-                </>
+                      activeConversation.counterpart_email
+                    }
+                    className={`size-11 shrink-0 rounded-full bg-white object-cover ring-2 ${
+                      isAssistantConv
+                        ? "ring-amber-200 dark:ring-amber-500/40"
+                        : "ring-border"
+                    }`}
+                  />
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="truncate">
+                      {formatConvTitle(
+                        activeConversation.kind,
+                        activeConversation.counterpart_display_name ??
+                          activeConversation.counterpart_email,
+                      )}
+                    </span>
+                    <Badge
+                      variant={isAssistantConv ? "secondary" : "outline"}
+                      className="text-[10px]"
+                    >
+                      {isAssistantConv
+                        ? isPt
+                          ? "Assistente"
+                          : "Assistant"
+                        : isPt
+                          ? "Chat"
+                          : "Human"}
+                    </Badge>
+                  </div>
+                </div>
               ) : (
                 t.inboxTitle
               )}
@@ -405,7 +441,10 @@ export function ConversationsPage() {
         <CardContent className="space-y-4">
           {detailQuery.data ? (
             <>
-              <div className="max-h-[34rem] space-y-3 overflow-y-auto rounded-md border border-border p-3">
+              <div
+                ref={messagesScrollRef}
+                className="max-h-[34rem] space-y-3 overflow-y-auto rounded-md border border-border p-3"
+              >
                 {visibleMessages.length === 0 ? (
                   <p className="py-8 text-center text-xs text-muted-foreground">
                     {isPt ? "Nenhuma mensagem neste filtro." : "No messages match this filter."}
@@ -569,11 +608,21 @@ function MessageBubble({
       : null;
 
   return (
-    <div
-      className={`rounded-xl border p-3 text-sm ${
-        isMine ? "ml-8 bg-secondary/70 border-border" : "mr-8 bg-background border-border"
-      } ${isActionable ? "ring-1 ring-amber-500/20" : ""}`}
-    >
+    <div className={`flex items-end gap-2.5 ${isMine ? "justify-end" : "justify-start"}`}>
+      {isActionable && (
+        <img
+          src="/avatars/people/21.png"
+          alt={presenterLabel}
+          className={`size-9 shrink-0 self-end rounded-full bg-white object-cover ring-2 ring-amber-200 ${
+            isMine ? "order-last" : ""
+          }`}
+        />
+      )}
+      <div
+        className={`flex-1 rounded-xl border p-3 text-sm ${
+          isMine ? "ml-8 bg-secondary/70 border-border" : "mr-8 bg-background border-border"
+        } ${isActionable ? "ring-1 ring-amber-500/20" : ""}`}
+      >
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="font-semibold">
           {presenterLabel}
@@ -790,6 +839,7 @@ function MessageBubble({
           </Button>
         </div>
       )}
+      </div>
     </div>
   );
 }

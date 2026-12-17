@@ -44,6 +44,7 @@ pub struct ConversationSummaryDto {
     pub scenario_key: Option<String>,
     pub counterpart_email: String,
     pub counterpart_display_name: Option<String>,
+    pub counterpart_avatar_name: Option<String>,
     #[ts(type = "number")]
     pub unread_count: i64,
     pub last_message_body: Option<String>,
@@ -102,6 +103,7 @@ impl From<&ConversationSummaryRow> for ConversationSummaryDto {
             scenario_key: row.scenario_key.clone(),
             counterpart_email: row.counterpart_email.clone(),
             counterpart_display_name: row.counterpart_display_name.clone(),
+            counterpart_avatar_name: row.counterpart_avatar_name.clone(),
             unread_count: row.unread_count,
             last_message_body: row.last_message_body.clone(),
             last_message_kind: row.last_message_kind.clone(),
@@ -445,6 +447,7 @@ mod tests {
             counterpart_id: 9,
             counterpart_email: "bob@example.com".to_owned(),
             counterpart_display_name: Some("Bob".to_owned()),
+            counterpart_avatar_name: Some("people/1.png".to_owned()),
             unread_count: 1,
             last_message_body: Some("notification:create".to_owned()),
             last_message_kind: Some("transaction_notification".to_owned()),

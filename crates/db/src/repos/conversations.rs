@@ -76,6 +76,7 @@ pub struct ConversationSummaryRow {
     pub counterpart_id: i64,
     pub counterpart_email: String,
     pub counterpart_display_name: Option<String>,
+    pub counterpart_avatar_name: Option<String>,
     pub unread_count: i64,
     pub last_message_body: Option<String>,
     pub last_message_kind: Option<String>,
@@ -119,6 +120,9 @@ const CONVERSATION_SUMMARY_SELECT: &str = "\
            cp.archived_at, cp.muted_at, cp.last_read_message_id, \
            other_u.id AS counterpart_id, other_u.email AS counterpart_email, \
            other_up.display_name AS counterpart_display_name, \
+           (SELECT e.avatar_name FROM entities e \
+            WHERE e.user_id = $1 AND e.friendship_id = c.friendship_id \
+            ORDER BY e.id ASC LIMIT 1) AS counterpart_avatar_name, \
            (SELECT COUNT(*) FROM messages m \
             WHERE m.conversation_id = c.id \
               AND m.superseded_by_id IS NULL \

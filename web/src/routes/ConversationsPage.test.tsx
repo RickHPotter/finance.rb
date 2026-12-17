@@ -74,6 +74,7 @@ describe("ConversationsPage", () => {
                 scenario_key: null,
                 counterpart_email: "bob@example.com",
                 counterpart_display_name: "Bob Sannin",
+                counterpart_avatar_name: "people/1.png",
                 unread_count: 1,
                 last_message_body: "notification:create",
                 last_message_kind: "transaction_notification",
@@ -117,6 +118,7 @@ describe("ConversationsPage", () => {
                 scenario_key: null,
                 counterpart_email: "bob@example.com",
                 counterpart_display_name: "Bob Sannin",
+                counterpart_avatar_name: "people/1.png",
                 unread_count: 0,
                 last_message_body: "Hey!",
                 last_message_kind: "human",
@@ -179,6 +181,7 @@ describe("ConversationsPage", () => {
                 scenario_key: null,
                 counterpart_email: "bob@example.com",
                 counterpart_display_name: "Bob Sannin",
+                counterpart_avatar_name: "people/1.png",
                 unread_count: 1,
                 last_message_body: "notification:create",
                 last_message_kind: "transaction_notification",
@@ -194,6 +197,7 @@ describe("ConversationsPage", () => {
                 scenario_key: null,
                 counterpart_email: "bob@example.com",
                 counterpart_display_name: "Bob Sannin",
+                counterpart_avatar_name: "people/1.png",
                 unread_count: 0,
                 last_message_body: "Hey!",
                 last_message_kind: "human",
@@ -225,6 +229,10 @@ describe("ConversationsPage", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Human" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Assistant" })).toBeInTheDocument();
+      expect(screen.getAllByAltText("Bob Sannin")[0]).toHaveAttribute(
+        "src",
+        "/avatars/people/1.png",
+      );
       expect(screen.getByText("Assistant · Bob Sannin")).toBeInTheDocument();
       expect(screen.getByText("Created: CIMENTO")).toBeInTheDocument();
       expect(screen.queryByText("notification:create")).not.toBeInTheDocument();
@@ -234,6 +242,10 @@ describe("ConversationsPage", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Hello, Alice!")).toBeInTheDocument();
+      expect(screen.getByAltText("Assistant of Bob Sannin")).toHaveAttribute(
+        "src",
+        "/avatars/people/21.png",
+      );
       expect(screen.getByText("CIMENTO")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Pending (1)" }).className).toContain("bg-primary");
       expect(screen.getByRole("button", { name: "All" }).className).not.toContain("bg-primary");

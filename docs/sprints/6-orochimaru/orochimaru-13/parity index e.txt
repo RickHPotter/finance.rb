@@ -35,4 +35,5 @@ E3
 2. Added full `human` vs `assistant` conversation kind parity:
    - All 6 inbox filters (`active`, `unread`, `human`, `assistant`, `archived`, `muted`).
    - Assistant threads hide the message composer (`send_human_message` also rejects `assistant` conversations with 422 `assistant_conversation_read_only`) and provide `Pending` (default active) / `All` + `Theirs`/`Mine` thread filters.
+   - Conversation list cards, thread headers, and assistant notification bubbles render counterpart entity/profile avatars (`counterpart_avatar_name`, falling back to `people/0.png`) and the assistant avatar (`people/21.png`), and threads auto-scroll to the bottom (latest messages) on open/filter/send.
 3. Implemented full actionable message cards and workflow actions (`Apply`/`Update`/`Delete`, `OK` acknowledge, `Reject`, `Revert`, `Auto-applied` & status badges, and sender transaction link) wired to `POST /api/v1/conversations/:id/messages/:messageId/actions`.
