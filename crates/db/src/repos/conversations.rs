@@ -58,6 +58,7 @@ pub enum ConversationMutationError {
     FriendshipUnavailable,
     InvalidKind,
     EmptyMessageBody,
+    AssistantReadOnly,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -77,6 +78,8 @@ pub struct ConversationSummaryRow {
     pub counterpart_display_name: Option<String>,
     pub unread_count: i64,
     pub last_message_body: Option<String>,
+    pub last_message_kind: Option<String>,
+    pub last_message_headers: Option<String>,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -87,9 +90,15 @@ pub struct MessageRow {
     pub author_email: String,
     pub author_display_name: Option<String>,
     pub body: Option<String>,
+    pub headers: Option<String>,
     pub kind: String,
     pub action_state: Option<String>,
+    pub auto_applied: bool,
+    pub applied_at: Option<NaiveDateTime>,
+    pub reverted_at: Option<NaiveDateTime>,
     pub superseded_by_id: Option<i64>,
+    pub reference_transactable_type: Option<String>,
+    pub reference_transactable_id: Option<i64>,
     pub read_at: Option<NaiveDateTime>,
     pub created_at: NaiveDateTime,
 }
@@ -117,7 +126,13 @@ const CONVERSATION_SUMMARY_SELECT: &str = "\
               AND m.id > COALESCE(cp.last_read_message_id, 0)) AS unread_count, \
            (SELECT m2.body FROM messages m2 \
             WHERE m2.conversation_id = c.id AND m2.superseded_by_id IS NULL \
-            ORDER BY m2.id DESC LIMIT 1) AS last_message_body \
+            ORDER BY m2.id DESC LIMIT 1) AS last_message_body, \
+           (SELECT m2.kind FROM messages m2 \
+            WHERE m2.conversation_id = c.id AND m2.superseded_by_id IS NULL \
+            ORDER BY m2.id DESC LIMIT 1) AS last_message_kind, \
+           (SELECT m2.headers FROM messages m2 \
+            WHERE m2.conversation_id = c.id AND m2.superseded_by_id IS NULL \
+            ORDER BY m2.id DESC LIMIT 1) AS last_message_headers \
     FROM conversations c \
     JOIN friendships f ON f.id = c.friendship_id AND f.state = 'accepted' \
     JOIN conversation_participants cp ON cp.conversation_id = c.id AND cp.user_id = $1 \
@@ -268,8 +283,10 @@ pub async fn get_conversation_with_messages(
 
     let messages = sqlx::query_as::<_, MessageRow>(
         "SELECT m.id, m.conversation_id, m.user_id, u.email AS author_email, \
-                up.display_name AS author_display_name, m.body, m.kind, m.action_state, \
-                m.superseded_by_id, m.read_at, m.created_at \
+                up.display_name AS author_display_name, m.body, m.headers, m.kind, \
+                m.action_state, m.auto_applied, m.applied_at, m.reverted_at, \
+                m.superseded_by_id, m.reference_transactable_type, \
+                m.reference_transactable_id, m.read_at, m.created_at \
          FROM messages m \
          JOIN users u ON u.id = m.user_id \
          LEFT JOIN user_profiles up ON up.user_id = u.id \
@@ -308,6 +325,10 @@ pub async fn send_human_message(
         return Ok(None);
     };
 
+    if conv.kind == ConversationKind::Assistant.as_str() {
+        return Ok(Some(Err(ConversationMutationError::AssistantReadOnly)));
+    }
+
     let mut tx = pool.begin().await?;
 
     let message_id: i64 = sqlx::query_scalar(
@@ -344,8 +365,10 @@ pub async fn send_human_message(
 
     let row = sqlx::query_as::<_, MessageRow>(
         "SELECT m.id, m.conversation_id, m.user_id, u.email AS author_email, \
-                up.display_name AS author_display_name, m.body, m.kind, m.action_state, \
-                m.superseded_by_id, m.read_at, m.created_at \
+                up.display_name AS author_display_name, m.body, m.headers, m.kind, \
+                m.action_state, m.auto_applied, m.applied_at, m.reverted_at, \
+                m.superseded_by_id, m.reference_transactable_type, \
+                m.reference_transactable_id, m.read_at, m.created_at \
          FROM messages m \
          JOIN users u ON u.id = m.user_id \
          LEFT JOIN user_profiles up ON up.user_id = u.id \

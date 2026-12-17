@@ -18,7 +18,45 @@ describe("SettingsPage", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.endsWith("/api/v1/auth/me")) {
+        if (url.endsWith("/api/v1/user_bank_accounts")) {
         return Promise.resolve(
+          new Response(JSON.stringify([{ id: 7, bank_name: "Nubank", name: "Nubank" }]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/user_cards")) {
+        return Promise.resolve(
+          new Response(JSON.stringify([{ id: 3, card_brand_name: "Visa", name: "Visa Infinite" }]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/reminders/due_payments")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              overdue_count: 1,
+              due_today_count: 0,
+              due_tomorrow_count: 0,
+              items: [
+                {
+                  installment_id: 99,
+                  cash_transaction_id: 501,
+                  description: "Internet Bill",
+                  price: -12000,
+                  due_date: "2026-12-15",
+                  bucket: "overdue",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
           new Response(
             JSON.stringify({
               user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
@@ -45,7 +83,45 @@ describe("SettingsPage", () => {
         );
       }
       if (url.endsWith("/api/v1/profile")) {
+        if (url.endsWith("/api/v1/user_bank_accounts")) {
         return Promise.resolve(
+          new Response(JSON.stringify([{ id: 7, bank_name: "Nubank", name: "Nubank" }]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/user_cards")) {
+        return Promise.resolve(
+          new Response(JSON.stringify([{ id: 3, card_brand_name: "Visa", name: "Visa Infinite" }]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/reminders/due_payments")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              overdue_count: 1,
+              due_today_count: 0,
+              due_tomorrow_count: 0,
+              items: [
+                {
+                  installment_id: 99,
+                  cash_transaction_id: 501,
+                  description: "Internet Bill",
+                  price: -12000,
+                  due_date: "2026-12-15",
+                  bucket: "overdue",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
           new Response(
             JSON.stringify({
               profile: {
@@ -66,6 +142,44 @@ describe("SettingsPage", () => {
                 default_cash_transaction_date_order: "cash_installment_date",
                 default_cash_transaction_user_bank_account_id: null,
               },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.endsWith("/api/v1/user_bank_accounts")) {
+        return Promise.resolve(
+          new Response(JSON.stringify([{ id: 7, bank_name: "Nubank", name: "Nubank" }]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/user_cards")) {
+        return Promise.resolve(
+          new Response(JSON.stringify([{ id: 3, card_brand_name: "Visa", name: "Visa Infinite" }]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/reminders/due_payments")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              overdue_count: 1,
+              due_today_count: 0,
+              due_tomorrow_count: 0,
+              items: [
+                {
+                  installment_id: 99,
+                  cash_transaction_id: 501,
+                  description: "Internet Bill",
+                  price: -12000,
+                  due_date: "2026-12-15",
+                  bucket: "overdue",
+                },
+              ],
             }),
             { status: 200, headers: { "Content-Type": "application/json" } },
           ),
@@ -109,7 +223,13 @@ describe("SettingsPage", () => {
       expect(screen.getByRole("combobox", { name: "Row color mode" })).toHaveTextContent(
         "Row coloured",
       );
-      expect(screen.getByText("Personal Main")).toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: "Default exchange type" })).toHaveTextContent(
+        "Standalone",
+      );
+      expect(screen.getAllByText("Personal Main").length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByText("a@b.com")).toBeInTheDocument();
+      expect(screen.getByText("Internet Bill")).toBeInTheDocument();
+      expect(screen.queryByText("Web Push Subscriptions")).not.toBeInTheDocument();
     });
   });
 
@@ -118,7 +238,45 @@ describe("SettingsPage", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.endsWith("/api/v1/auth/me")) {
+        if (url.endsWith("/api/v1/user_bank_accounts")) {
         return Promise.resolve(
+          new Response(JSON.stringify([{ id: 7, bank_name: "Nubank", name: "Nubank" }]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/user_cards")) {
+        return Promise.resolve(
+          new Response(JSON.stringify([{ id: 3, card_brand_name: "Visa", name: "Visa Infinite" }]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/reminders/due_payments")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              overdue_count: 1,
+              due_today_count: 0,
+              due_tomorrow_count: 0,
+              items: [
+                {
+                  installment_id: 99,
+                  cash_transaction_id: 501,
+                  description: "Internet Bill",
+                  price: -12000,
+                  due_date: "2026-12-15",
+                  bucket: "overdue",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
           new Response(
             JSON.stringify({
               user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
@@ -145,7 +303,45 @@ describe("SettingsPage", () => {
         );
       }
       if (url.endsWith("/api/v1/contexts") && init?.method === "POST") {
+        if (url.endsWith("/api/v1/user_bank_accounts")) {
         return Promise.resolve(
+          new Response(JSON.stringify([{ id: 7, bank_name: "Nubank", name: "Nubank" }]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/user_cards")) {
+        return Promise.resolve(
+          new Response(JSON.stringify([{ id: 3, card_brand_name: "Visa", name: "Visa Infinite" }]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/reminders/due_payments")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              overdue_count: 1,
+              due_today_count: 0,
+              due_tomorrow_count: 0,
+              items: [
+                {
+                  installment_id: 99,
+                  cash_transaction_id: 501,
+                  description: "Internet Bill",
+                  price: -12000,
+                  due_date: "2026-12-15",
+                  bucket: "overdue",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
           new Response(
             JSON.stringify({
               id: 2,
@@ -156,6 +352,44 @@ describe("SettingsPage", () => {
               scenario_key: "sc-2",
             }),
             { status: 201, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.endsWith("/api/v1/user_bank_accounts")) {
+        return Promise.resolve(
+          new Response(JSON.stringify([{ id: 7, bank_name: "Nubank", name: "Nubank" }]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/user_cards")) {
+        return Promise.resolve(
+          new Response(JSON.stringify([{ id: 3, card_brand_name: "Visa", name: "Visa Infinite" }]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/reminders/due_payments")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              overdue_count: 1,
+              due_today_count: 0,
+              due_tomorrow_count: 0,
+              items: [
+                {
+                  installment_id: 99,
+                  cash_transaction_id: 501,
+                  description: "Internet Bill",
+                  price: -12000,
+                  due_date: "2026-12-15",
+                  bucket: "overdue",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
           ),
         );
       }

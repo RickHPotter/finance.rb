@@ -47,6 +47,8 @@ pub struct ConversationSummaryDto {
     #[ts(type = "number")]
     pub unread_count: i64,
     pub last_message_body: Option<String>,
+    pub last_message_kind: Option<String>,
+    pub last_message_headers: Option<String>,
     pub last_message_at: String,
     pub archived_at: Option<String>,
     pub muted_at: Option<String>,
@@ -70,8 +72,17 @@ pub struct MessageDto {
     pub author_email: String,
     pub author_display_name: Option<String>,
     pub body: Option<String>,
+    pub headers: Option<String>,
     pub kind: String,
     pub action_state: Option<String>,
+    pub auto_applied: bool,
+    pub applied_at: Option<String>,
+    pub reverted_at: Option<String>,
+    #[ts(type = "number | null")]
+    pub superseded_by_id: Option<i64>,
+    pub reference_transactable_type: Option<String>,
+    #[ts(type = "number | null")]
+    pub reference_transactable_id: Option<i64>,
     pub created_at: String,
 }
 
@@ -93,6 +104,8 @@ impl From<&ConversationSummaryRow> for ConversationSummaryDto {
             counterpart_display_name: row.counterpart_display_name.clone(),
             unread_count: row.unread_count,
             last_message_body: row.last_message_body.clone(),
+            last_message_kind: row.last_message_kind.clone(),
+            last_message_headers: row.last_message_headers.clone(),
             last_message_at: row.last_message_at.and_utc().to_rfc3339(),
             archived_at: row.archived_at.map(|ts| ts.and_utc().to_rfc3339()),
             muted_at: row.muted_at.map(|ts| ts.and_utc().to_rfc3339()),
@@ -108,8 +121,15 @@ impl From<&MessageRow> for MessageDto {
             author_email: row.author_email.clone(),
             author_display_name: row.author_display_name.clone(),
             body: row.body.clone(),
+            headers: row.headers.clone(),
             kind: row.kind.clone(),
             action_state: row.action_state.clone(),
+            auto_applied: row.auto_applied,
+            applied_at: row.applied_at.map(|ts| ts.and_utc().to_rfc3339()),
+            reverted_at: row.reverted_at.map(|ts| ts.and_utc().to_rfc3339()),
+            superseded_by_id: row.superseded_by_id,
+            reference_transactable_type: row.reference_transactable_type.clone(),
+            reference_transactable_id: row.reference_transactable_id,
             created_at: row.created_at.and_utc().to_rfc3339(),
         }
     }
@@ -131,6 +151,11 @@ fn map_conversation_error(err: ConversationMutationError) -> ApiError {
             StatusCode::UNPROCESSABLE_ENTITY,
             ErrorCode::Validation,
             "empty_message_body",
+        ),
+        ConversationMutationError::AssistantReadOnly => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::Validation,
+            "assistant_conversation_read_only",
         ),
     }
 }
@@ -398,5 +423,70 @@ mod tests {
             map_conversation_error(ConversationMutationError::EmptyMessageBody).status,
             StatusCode::UNPROCESSABLE_ENTITY
         );
+        let assistant_err = map_conversation_error(ConversationMutationError::AssistantReadOnly);
+        assert_eq!(assistant_err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(assistant_err.error_key, "assistant_conversation_read_only");
+    }
+
+    #[test]
+    fn maps_summary_and_message_rows_with_headers_and_actionable_metadata() {
+        let now = chrono::NaiveDateTime::default();
+        let summary = ConversationSummaryRow {
+            id: 1,
+            public_id: Uuid::nil(),
+            kind: "assistant".to_owned(),
+            scenario_key: None,
+            friendship_id: Some(2),
+            friendship_public_id: Some("f-2".to_owned()),
+            last_message_at: now,
+            archived_at: None,
+            muted_at: None,
+            last_read_message_id: None,
+            counterpart_id: 9,
+            counterpart_email: "bob@example.com".to_owned(),
+            counterpart_display_name: Some("Bob".to_owned()),
+            unread_count: 1,
+            last_message_body: Some("notification:create".to_owned()),
+            last_message_kind: Some("transaction_notification".to_owned()),
+            last_message_headers: Some(r#"{"version":"message_notification_v2"}"#.to_owned()),
+        };
+        let summary_dto = ConversationSummaryDto::from(&summary);
+        assert_eq!(summary_dto.last_message_kind.as_deref(), Some("transaction_notification"));
+        assert_eq!(
+            summary_dto.last_message_headers.as_deref(),
+            Some(r#"{"version":"message_notification_v2"}"#)
+        );
+
+        let msg = MessageRow {
+            id: 10,
+            conversation_id: 1,
+            user_id: 9,
+            author_email: "bob@example.com".to_owned(),
+            author_display_name: Some("Bob".to_owned()),
+            body: Some("notification:create".to_owned()),
+            headers: Some(r#"{"version":"message_notification_v2"}"#.to_owned()),
+            kind: "transaction_notification".to_owned(),
+            action_state: Some("accepted".to_owned()),
+            auto_applied: true,
+            applied_at: Some(now),
+            reverted_at: None,
+            superseded_by_id: None,
+            reference_transactable_type: Some("CashTransaction".to_owned()),
+            reference_transactable_id: Some(42),
+            read_at: None,
+            created_at: now,
+        };
+        let msg_dto = MessageDto::from(&msg);
+        assert_eq!(
+            msg_dto.headers.as_deref(),
+            Some(r#"{"version":"message_notification_v2"}"#)
+        );
+        assert!(msg_dto.auto_applied);
+        assert!(msg_dto.applied_at.is_some());
+        assert_eq!(
+            msg_dto.reference_transactable_type.as_deref(),
+            Some("CashTransaction")
+        );
+        assert_eq!(msg_dto.reference_transactable_id, Some(42));
     }
 }

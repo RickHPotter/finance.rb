@@ -281,6 +281,11 @@ const EN = {
     duplicate_fiscal_draft: "A saved draft already exists for this fiscal access key.",
     unsupported_content_type: "Unsupported attachment file type.",
     attachment_too_large: "Attachment exceeds the 10 MiB size limit.",
+    assistant_conversation_read_only: "Assistant conversations are read-only.",
+    paid_history: "Paid history locks this change.",
+    state_unavailable: "This action is not available for the current message state.",
+    wrong_recipient: "Only the recipient can perform this action.",
+    wrong_context: "Switch to the matching context before acting on this message.",
     generic: "Request failed. Please try again.",
   } as Record<string, string>,
 };
@@ -566,6 +571,11 @@ const PT_BR: typeof EN = {
     duplicate_fiscal_draft: "Já existe um rascunho salvo para esta chave fiscal.",
     unsupported_content_type: "Tipo de arquivo de anexo não suportado.",
     attachment_too_large: "O anexo excede o limite de 10 MiB.",
+    assistant_conversation_read_only: "Conversas com o assistente são somente leitura.",
+    paid_history: "Histórico pago impede esta alteração.",
+    state_unavailable: "Esta ação não está disponível para o estado atual da mensagem.",
+    wrong_recipient: "Apenas o destinatário pode executar esta ação.",
+    wrong_context: "Troque para o contexto correspondente antes de agir nesta mensagem.",
     generic: "A solicitação falhou. Tente novamente.",
   },
 };

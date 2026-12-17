@@ -78,6 +78,10 @@ Shared structure across all four screens:
   - **Deep Cloning & Purging**: `/contexts/new` includes a **Clone from** selector defaulting to the active/main context, `create_context` (`crates/db/src/repos/contexts.rs`) performs fast set-based PostgreSQL deep-cloning inside a single transaction when `source_context_id` is provided (`Logic::ContextCloneService` parity), and `delete_derived_context` performs set-based PostgreSQL dependent purging (`Logic::ContextPurgeService` parity) after archival.
 - **D3 & D4 — Hub: HealthCheck & Audit**
   - Deferred to [`orochimaru-16`](file:///home/lovelace/personal/finance.rb/docs/sprints/6-orochimaru/orochimaru-16/01-product-and-data-contract.md) alongside specs parity, following [`orochimaru-14`](file:///home/lovelace/personal/finance.rb/docs/sprints/6-orochimaru/orochimaru-14/01-product-and-data-contract.md) (`#forms`) and [`orochimaru-15`](file:///home/lovelace/personal/finance.rb/docs/sprints/6-orochimaru/orochimaru-15/01-product-and-data-contract.md) (`#show`).
-
-### Pending Screen Groups (to be expanded from upcoming user input files)
-- **E1–E3**: Profile (`Me`, `Friendships`, `Conversations`)
+- **E1 — Profile: Me (`/settings`)**
+  - Reworked `SettingsPage.tsx` with a Profile Overview banner card (avatar initials, live display name, email, active context, locale/timezone), organized **Identity & Region** and **Finance & Display Preferences** sections (supporting Rails `masculine`/`feminine` sex values, user-card landing pages, default exchange bound type, default cash bank account, and cash/card date orders), and polished **Due Payment Reminders** with KPI pills and interactive links to `/cash-transactions/:id/edit`. Removed the placeholder Web Push Subscriptions UI card (backend endpoints retained).
+- **E2 — Profile: Friendships (`/friends`)**
+  - Kept as-is (`All good`).
+- **E3 — Profile: Conversations (`/conversations`)**
+  - Added all 6 inbox filter pills (`active`, `unread`, `human`, `assistant`, `archived`, `muted`), kind-aware rendering (`assistant` vs `human`), and structured `message_notification_v2` / `message_paid_state_v1` header formatting (`web/src/lib/message-format.ts`) in both list previews and thread cards.
+  - Enforced read-only assistant feeds in UI and Rust (`send_human_message` returns 422 `assistant_conversation_read_only`), added assistant `All`/`Pending` + `Theirs`/`Mine` thread filters, and wired full actionable message buttons (`Apply`/`Update`/`Delete`, `OK` acknowledge, `Reject`, `Revert`, plus sender transaction links).

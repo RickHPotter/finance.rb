@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CalendarClock, Globe2, Layers, Mail, User as UserIcon } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { FormScreenShell, IndexActionLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
@@ -12,14 +13,13 @@ import {
   archiveContextApi,
   createContext,
   deleteContextApi,
-  deletePushSubscriptionApi,
   fetchDuePayments,
   fetchProfile,
   listContexts,
-  listPushSubscriptions,
+  listUserBankAccounts,
+  listUserCards,
   unarchiveContextApi,
   updateProfileApi,
-  upsertPushSubscriptionApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
@@ -37,41 +37,63 @@ export function SettingsPage({
   const showContexts = section === "all" || section === "contexts";
   const queryClient = useQueryClient();
   const navigate = useSafeNavigate();
-  const { locale, switchContext, refreshMe } = useAuth();
+  const { locale, me, switchContext, refreshMe } = useAuth();
   const { notifyError, notifySuccess } = useNotifications();
   const t = getTranslations(locale);
+  const isPt = locale === "pt-BR";
 
   const profileQuery = useQuery({
     queryKey: ["profile"],
     queryFn: fetchProfile,
+    enabled: showProfile,
   });
 
   const contextsQuery = useQuery({
     queryKey: ["contexts"],
     queryFn: listContexts,
-  });
-
-  const pushQuery = useQuery({
-    queryKey: ["push-subscriptions"],
-    queryFn: listPushSubscriptions,
+    enabled: showContexts,
   });
 
   const dueQuery = useQuery({
     queryKey: ["due-payments"],
     queryFn: fetchDuePayments,
+    enabled: showProfile,
+  });
+
+  const bankAccountsQuery = useQuery({
+    queryKey: ["user-bank-accounts"],
+    queryFn: listUserBankAccounts,
+    enabled: showProfile,
+  });
+
+  const userCardsQuery = useQuery({
+    queryKey: ["user-cards"],
+    queryFn: listUserCards,
+    enabled: showProfile,
   });
 
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [profileLocale, setProfileLocale] = useState("en");
   const [timezone, setTimezone] = useState("UTC");
+  const [sex, setSex] = useState("not_specified");
   const [theme, setTheme] = useState("light");
   const [landingPage, setLandingPage] = useState("cash_transactions");
   const [rowColorMode, setRowColorMode] = useState<"row_coloured" | "badges_only">("row_coloured");
+  const [exchangeBoundType, setExchangeBoundType] = useState<"standalone" | "card_bound">(
+    "standalone",
+  );
+  const [defaultCashBankAccountId, setDefaultCashBankAccountId] = useState<string>("");
+  const [defaultCashDateOrder, setDefaultCashDateOrder] = useState<
+    "cash_installment_date" | "cash_transaction_date"
+  >("cash_installment_date");
+  const [defaultCardDateOrder, setDefaultCardDateOrder] = useState<
+    "card_installment_date" | "card_transaction_date"
+  >("card_installment_date");
+
   const [newContextName, setNewContextName] = useState("");
   const [sourceContextId, setSourceContextId] = useState<string>("");
   const [sourceContextInit, setSourceContextInit] = useState(false);
-  const [pushEndpoint, setPushEndpoint] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -81,6 +103,7 @@ export function SettingsPage({
       setLastName(profileQuery.data.profile.last_name ?? "");
       setProfileLocale(profileQuery.data.profile.locale);
       setTimezone(profileQuery.data.profile.timezone);
+      setSex(profileQuery.data.profile.sex || "not_specified");
     }
     if (profileQuery.data?.preference) {
       setTheme(profileQuery.data.preference.theme);
@@ -89,6 +112,26 @@ export function SettingsPage({
         profileQuery.data.preference.row_color_mode === "badges_only"
           ? "badges_only"
           : "row_coloured",
+      );
+      setExchangeBoundType(
+        profileQuery.data.preference.exchange_default_bound_type === "card_bound"
+          ? "card_bound"
+          : "standalone",
+      );
+      setDefaultCashBankAccountId(
+        profileQuery.data.preference.default_cash_transaction_user_bank_account_id
+          ? String(profileQuery.data.preference.default_cash_transaction_user_bank_account_id)
+          : "",
+      );
+      setDefaultCashDateOrder(
+        profileQuery.data.preference.default_cash_transaction_date_order === "cash_transaction_date"
+          ? "cash_transaction_date"
+          : "cash_installment_date",
+      );
+      setDefaultCardDateOrder(
+        profileQuery.data.preference.default_card_transaction_date_order === "card_transaction_date"
+          ? "card_transaction_date"
+          : "card_installment_date",
       );
     }
   }, [profileQuery.data]);
@@ -113,29 +156,6 @@ export function SettingsPage({
     notifyError(msg);
   };
 
-  const upsertPushMutation = useMutation({
-    mutationFn: () =>
-      upsertPushSubscriptionApi({
-        endpoint: pushEndpoint.trim(),
-        p256dh: "browser-p256dh-placeholder",
-        auth: "browser-auth-placeholder",
-      }),
-    onSuccess: async () => {
-      setPushEndpoint("");
-      notifySuccess("Push subscription registered.");
-      await queryClient.invalidateQueries({ queryKey: ["push-subscriptions"] });
-    },
-    onError: handleApiError,
-  });
-
-  const deletePushMutation = useMutation({
-    mutationFn: (id: number) => deletePushSubscriptionApi(id),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["push-subscriptions"] });
-    },
-    onError: handleApiError,
-  });
-
   const saveProfileMutation = useMutation({
     mutationFn: () =>
       updateProfileApi({
@@ -144,16 +164,24 @@ export function SettingsPage({
           last_name: lastName,
           locale: profileLocale,
           timezone,
+          sex,
         },
         preference: {
           theme,
           landing_page: landingPage,
           row_color_mode: rowColorMode,
+          exchange_default_bound_type: exchangeBoundType,
+          default_cash_transaction_user_bank_account_id: defaultCashBankAccountId
+            ? Number(defaultCashBankAccountId)
+            : null,
+          default_cash_transaction_date_order: defaultCashDateOrder,
+          default_card_transaction_date_order: defaultCardDateOrder,
         },
       }),
     onSuccess: async () => {
       setErrorText(null);
       setNotice(t.savedNotice);
+      notifySuccess(t.savedNotice);
       await queryClient.invalidateQueries({ queryKey: ["profile"] });
       await refreshMe();
     },
@@ -189,7 +217,6 @@ export function SettingsPage({
   };
 
   if (showContexts && view === "new") {
-    const isPt = locale === "pt-BR";
     const cloneOptions = [
       ...(contextsQuery.data?.contexts ?? [])
         .filter((c) => !c.archived_at)
@@ -230,6 +257,62 @@ export function SettingsPage({
     );
   }
 
+  const liveDisplayName =
+    [firstName.trim(), lastName.trim()].filter(Boolean).join(" ") ||
+    me?.profile?.display_name ||
+    me?.user.email ||
+    "User";
+  const initials = liveDisplayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+
+  const landingOptions = [
+    { value: "cash_transactions", label: isPt ? "Caixa (PIX)" : "Cash Transactions" },
+    { value: "card_transactions", label: isPt ? "Cartões" : "Card Transactions" },
+    { value: "balance", label: isPt ? "Balanço" : "Balance" },
+    { value: "investments", label: isPt ? "Investimentos" : "Investments" },
+    { value: "budgets", label: isPt ? "Orçamentos" : "Budgets" },
+    { value: "subscriptions", label: isPt ? "Assinaturas" : "Subscriptions" },
+    ...(userCardsQuery.data ?? []).map((card) => ({
+      value: `card_transactions_${card.id}`,
+      label: isPt ? `Cartão: ${card.name}` : `Card: ${card.name}`,
+    })),
+  ];
+
+  const bankAccountOptions = [
+    { value: "", label: isPt ? "Nenhuma (selecionar manualmente)" : "None (select manually)" },
+    ...(bankAccountsQuery.data ?? []).map((acc) => ({
+      value: String(acc.id),
+      label: acc.name ?? acc.bank_name,
+    })),
+  ];
+
+  const dueItems = dueQuery.data?.items ?? [];
+  const bucketBadge = (bucket: string) => {
+    if (bucket === "overdue") {
+      return {
+        label: isPt ? "Atrasado" : "Overdue",
+        className:
+          "border-rose-300 bg-rose-100 text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/60 dark:text-rose-200",
+      };
+    }
+    if (bucket === "due_today") {
+      return {
+        label: isPt ? "Vence hoje" : "Due today",
+        className:
+          "border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/60 dark:text-amber-200",
+      };
+    }
+    return {
+      label: isPt ? "Amanhã" : "Tomorrow",
+      className:
+        "border-sky-300 bg-sky-100 text-sky-900 dark:border-sky-500/40 dark:bg-sky-950/60 dark:text-sky-200",
+    };
+  };
+
   return (
     <div className="w-full space-y-6">
       {notice && (
@@ -244,255 +327,418 @@ export function SettingsPage({
       )}
 
       {showProfile && (
-      <Card>
-        <CardHeader>
-          <CardTitle>{t.settingsTitle}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form className="grid gap-4 sm:grid-cols-2" onSubmit={handleSaveProfile}>
-            <div className="space-y-1.5">
-              <Label htmlFor="first-name">{t.firstName}</Label>
-              <Input
-                id="first-name"
-                value={firstName}
-                onChange={(e) => setFirstName(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="last-name">{t.lastName}</Label>
-              <Input
-                id="last-name"
-                value={lastName}
-                onChange={(e) => setLastName(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="locale-select">{t.localeLabel}</Label>
-              <Select
-                id="locale-select"
-                ariaLabel={t.localeLabel}
-                searchable={false}
-                value={profileLocale}
-                onValueChange={setProfileLocale}
-                options={[
-                  { value: "en", label: "English (en)" },
-                  { value: "pt-BR", label: "Português (pt-BR)" },
-                ]}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="timezone-input">{t.timezoneLabel}</Label>
-              <Input
-                id="timezone-input"
-                value={timezone}
-                onChange={(e) => setTimezone(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="theme-select">{t.themeLabel}</Label>
-              <Select
-                id="theme-select"
-                ariaLabel={t.themeLabel}
-                searchable={false}
-                value={theme}
-                onValueChange={setTheme}
-                options={[
-                  { value: "system", label: "system" },
-                  { value: "light", label: "light" },
-                  { value: "dark", label: "dark" },
-                ]}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="landing-select">{t.landingPageLabel}</Label>
-              <Select
-                id="landing-select"
-                ariaLabel={t.landingPageLabel}
-                searchable={false}
-                value={landingPage}
-                onValueChange={setLandingPage}
-                options={[
-                  { value: "cash_transactions", label: "cash_transactions" },
-                  { value: "card_transactions", label: "card_transactions" },
-                  { value: "balance", label: "balance" },
-                  { value: "investments", label: "investments" },
-                  { value: "budgets", label: "budgets" },
-                  { value: "subscriptions", label: "subscriptions" },
-                ]}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="row-color-mode-select">
-                {locale === "pt-BR" ? "Cor das linhas" : "Row color mode"}
-              </Label>
-              <Select
-                id="row-color-mode-select"
-                ariaLabel={locale === "pt-BR" ? "Cor das linhas" : "Row color mode"}
-                searchable={false}
-                value={rowColorMode}
-                onValueChange={(v) =>
-                  setRowColorMode(v === "badges_only" ? "badges_only" : "row_coloured")
-                }
-                options={[
-                  {
-                    value: "row_coloured",
-                    label: locale === "pt-BR" ? "Linha colorida" : "Row coloured",
-                  },
-                  {
-                    value: "badges_only",
-                    label: locale === "pt-BR" ? "Apenas badges" : "Badges only",
-                  },
-                ]}
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <Button type="submit" disabled={saveProfileMutation.isPending}>
-                {t.saveChanges}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+        <>
+          <Card>
+            <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-6">
+              <div className="flex items-center gap-4">
+                <div
+                  aria-hidden="true"
+                  className="flex size-14 shrink-0 items-center justify-center rounded-full border border-border bg-secondary text-lg font-bold tracking-wide text-foreground"
+                >
+                  {initials || <UserIcon className="size-6" />}
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <h2 className="truncate text-xl font-bold tracking-tight text-foreground">
+                    {liveDisplayName}
+                  </h2>
+                  {me?.user.email && (
+                    <p className="flex items-center gap-1.5 truncate text-sm text-muted-foreground">
+                      <Mail className="size-3.5 shrink-0" />
+                      <span className="truncate">{me.user.email}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {me?.active_context && (
+                  <Badge variant="secondary" className="gap-1.5 px-2.5 py-1 text-xs">
+                    <Layers className="size-3" />
+                    <span>{me.active_context.name}</span>
+                  </Badge>
+                )}
+                <Badge variant="outline" className="gap-1.5 px-2.5 py-1 text-xs">
+                  <Globe2 className="size-3" />
+                  <span>
+                    {profileLocale} · {timezone}
+                  </span>
+                </Badge>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>{t.settingsTitle}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form className="space-y-6" onSubmit={handleSaveProfile}>
+                <section className="space-y-3">
+                  <h3 className="border-b border-border pb-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                    {isPt ? "Identidade & Região" : "Identity & Region"}
+                  </h3>
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="first-name">{t.firstName}</Label>
+                      <Input
+                        id="first-name"
+                        value={firstName}
+                        onChange={(e) => setFirstName(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="last-name">{t.lastName}</Label>
+                      <Input
+                        id="last-name"
+                        value={lastName}
+                        onChange={(e) => setLastName(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="sex-select">{isPt ? "Gênero" : "Sex"}</Label>
+                      <Select
+                        id="sex-select"
+                        ariaLabel={isPt ? "Gênero" : "Sex"}
+                        searchable={false}
+                        value={sex}
+                        onValueChange={setSex}
+                        options={[
+                          {
+                            value: "not_specified",
+                            label: isPt ? "Não especificado" : "Not specified",
+                          },
+                          { value: "masculine", label: isPt ? "Masculino" : "Masculine" },
+                          { value: "feminine", label: isPt ? "Feminino" : "Feminine" },
+                        ]}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="locale-select">{t.localeLabel}</Label>
+                      <Select
+                        id="locale-select"
+                        ariaLabel={t.localeLabel}
+                        searchable={false}
+                        value={profileLocale}
+                        onValueChange={setProfileLocale}
+                        options={[
+                          { value: "en", label: "English (en)" },
+                          { value: "pt-BR", label: "Português (pt-BR)" },
+                        ]}
+                      />
+                    </div>
+                    <div className="space-y-1.5 sm:col-span-2 lg:col-span-2">
+                      <Label htmlFor="timezone-input">{t.timezoneLabel}</Label>
+                      <Input
+                        id="timezone-input"
+                        value={timezone}
+                        onChange={(e) => setTimezone(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                </section>
+
+                <section className="space-y-3">
+                  <h3 className="border-b border-border pb-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                    {isPt ? "Preferências Financeiras & Exibição" : "Finance & Display Preferences"}
+                  </h3>
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="theme-select">{t.themeLabel}</Label>
+                      <Select
+                        id="theme-select"
+                        ariaLabel={t.themeLabel}
+                        searchable={false}
+                        value={theme}
+                        onValueChange={setTheme}
+                        options={[
+                          { value: "system", label: isPt ? "Sistema" : "System" },
+                          { value: "light", label: isPt ? "Claro" : "Light" },
+                          { value: "dark", label: isPt ? "Escuro" : "Dark" },
+                        ]}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="landing-select">{t.landingPageLabel}</Label>
+                      <Select
+                        id="landing-select"
+                        ariaLabel={t.landingPageLabel}
+                        searchable={false}
+                        value={landingPage}
+                        onValueChange={setLandingPage}
+                        options={landingOptions}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="row-color-mode-select">
+                        {isPt ? "Cor das linhas" : "Row color mode"}
+                      </Label>
+                      <Select
+                        id="row-color-mode-select"
+                        ariaLabel={isPt ? "Cor das linhas" : "Row color mode"}
+                        searchable={false}
+                        value={rowColorMode}
+                        onValueChange={(v) =>
+                          setRowColorMode(v === "badges_only" ? "badges_only" : "row_coloured")
+                        }
+                        options={[
+                          {
+                            value: "row_coloured",
+                            label: isPt ? "Linha colorida" : "Row coloured",
+                          },
+                          {
+                            value: "badges_only",
+                            label: isPt ? "Apenas badges" : "Badges only",
+                          },
+                        ]}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="exchange-bound-select">
+                        {isPt ? "Tipo padrão de rateio" : "Default exchange type"}
+                      </Label>
+                      <Select
+                        id="exchange-bound-select"
+                        ariaLabel={isPt ? "Tipo padrão de rateio" : "Default exchange type"}
+                        searchable={false}
+                        value={exchangeBoundType}
+                        onValueChange={(v) =>
+                          setExchangeBoundType(v === "card_bound" ? "card_bound" : "standalone")
+                        }
+                        options={[
+                          { value: "standalone", label: isPt ? "Avulso (Standalone)" : "Standalone" },
+                          {
+                            value: "card_bound",
+                            label: isPt ? "Vinculado ao cartão" : "Card-bound",
+                          },
+                        ]}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="default-cash-bank-select">
+                        {isPt ? "Conta padrão (Caixa)" : "Default cash bank account"}
+                      </Label>
+                      <Select
+                        id="default-cash-bank-select"
+                        ariaLabel={isPt ? "Conta padrão (Caixa)" : "Default cash bank account"}
+                        searchable={false}
+                        value={defaultCashBankAccountId}
+                        onValueChange={setDefaultCashBankAccountId}
+                        options={bankAccountOptions}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="cash-date-order-select">
+                        {isPt ? "Ordenação de data (Caixa)" : "Default cash date order"}
+                      </Label>
+                      <Select
+                        id="cash-date-order-select"
+                        ariaLabel={isPt ? "Ordenação de data (Caixa)" : "Default cash date order"}
+                        searchable={false}
+                        value={defaultCashDateOrder}
+                        onValueChange={(v) =>
+                          setDefaultCashDateOrder(
+                            v === "cash_transaction_date"
+                              ? "cash_transaction_date"
+                              : "cash_installment_date",
+                          )
+                        }
+                        options={[
+                          {
+                            value: "cash_installment_date",
+                            label: isPt ? "Data da parcela" : "Installment date",
+                          },
+                          {
+                            value: "cash_transaction_date",
+                            label: isPt ? "Data da transação" : "Transaction date",
+                          },
+                        ]}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="card-date-order-select">
+                        {isPt ? "Ordenação de data (Cartão)" : "Default card date order"}
+                      </Label>
+                      <Select
+                        id="card-date-order-select"
+                        ariaLabel={isPt ? "Ordenação de data (Cartão)" : "Default card date order"}
+                        searchable={false}
+                        value={defaultCardDateOrder}
+                        onValueChange={(v) =>
+                          setDefaultCardDateOrder(
+                            v === "card_transaction_date"
+                              ? "card_transaction_date"
+                              : "card_installment_date",
+                          )
+                        }
+                        options={[
+                          {
+                            value: "card_installment_date",
+                            label: isPt ? "Data da parcela" : "Installment date",
+                          },
+                          {
+                            value: "card_transaction_date",
+                            label: isPt ? "Data da transação" : "Transaction date",
+                          },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                </section>
+
+                <div>
+                  <Button type="submit" disabled={saveProfileMutation.isPending}>
+                    {t.saveChanges}
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        </>
       )}
 
       {showContexts && (
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-          <CardTitle>{t.contextsTitle}</CardTitle>
-          <IndexActionLink to="/contexts/new" label={t.newContext} />
-        </CardHeader>
-        <CardContent>
-
-          <ul className="divide-y divide-border rounded-md border border-border">
-            {contextsQuery.data?.contexts.map((ctx) => {
-              const isActive = ctx.id === contextsQuery.data?.active_context_id;
-              return (
-                <li
-                  key={ctx.id}
-                  className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium">{ctx.name}</span>
-                    {ctx.main && <Badge variant="secondary">{t.mainBadge}</Badge>}
-                    {ctx.archived_at && (
-                      <Badge variant="outline">{t.archivedBadge}</Badge>
-                    )}
-                    {isActive && <Badge>{t.activeContext}</Badge>}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {!isActive && !ctx.archived_at && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          void switchContext(ctx.id).then(() =>
-                            queryClient.invalidateQueries({ queryKey: ["contexts"] }),
-                          );
-                        }}
-                      >
-                        {t.switchContext}
-                      </Button>
-                    )}
-                    {!ctx.main && !ctx.archived_at && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          void archiveContextApi(ctx.id).then(() =>
-                            queryClient.invalidateQueries({ queryKey: ["contexts"] }),
-                          );
-                        }}
-                      >
-                        {t.archiveContext}
-                      </Button>
-                    )}
-                    {!ctx.main && ctx.archived_at && (
-                      <>
+        <Card>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+            <CardTitle>{t.contextsTitle}</CardTitle>
+            <IndexActionLink to="/contexts/new" label={t.newContext} />
+          </CardHeader>
+          <CardContent>
+            <ul className="divide-y divide-border rounded-md border border-border">
+              {contextsQuery.data?.contexts.map((ctx) => {
+                const isActive = ctx.id === contextsQuery.data?.active_context_id;
+                return (
+                  <li
+                    key={ctx.id}
+                    className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium">{ctx.name}</span>
+                      {ctx.main && <Badge variant="secondary">{t.mainBadge}</Badge>}
+                      {ctx.archived_at && <Badge variant="outline">{t.archivedBadge}</Badge>}
+                      {isActive && <Badge>{t.activeContext}</Badge>}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {!isActive && !ctx.archived_at && (
                         <Button
                           variant="outline"
                           size="sm"
                           onClick={() => {
-                            void unarchiveContextApi(ctx.id).then(() =>
+                            void switchContext(ctx.id).then(() =>
                               queryClient.invalidateQueries({ queryKey: ["contexts"] }),
                             );
                           }}
                         >
-                          {t.unarchiveContext}
+                          {t.switchContext}
                         </Button>
+                      )}
+                      {!ctx.main && !ctx.archived_at && (
                         <Button
                           variant="outline"
                           size="sm"
                           onClick={() => {
-                            void deleteContextApi(ctx.id).then(() =>
+                            void archiveContextApi(ctx.id).then(() =>
                               queryClient.invalidateQueries({ queryKey: ["contexts"] }),
                             );
                           }}
                         >
-                          {t.deleteContext}
+                          {t.archiveContext}
                         </Button>
-                      </>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </CardContent>
-      </Card>
+                      )}
+                      {!ctx.main && ctx.archived_at && (
+                        <>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              void unarchiveContextApi(ctx.id).then(() =>
+                                queryClient.invalidateQueries({ queryKey: ["contexts"] }),
+                              );
+                            }}
+                          >
+                            {t.unarchiveContext}
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              void deleteContextApi(ctx.id).then(() =>
+                                queryClient.invalidateQueries({ queryKey: ["contexts"] }),
+                              );
+                            }}
+                          >
+                            {t.deleteContext}
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </CardContent>
+        </Card>
       )}
 
       {showProfile && (
-      <>
-      <Card>
-        <CardHeader>
-          <CardTitle>{t.duePaymentsTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2 text-sm">
-          <p className="text-muted-foreground">
-            Overdue: {dueQuery.data?.overdue_count ?? 0} | Due today:{" "}
-            {dueQuery.data?.due_today_count ?? 0} | Tomorrow: {dueQuery.data?.due_tomorrow_count ?? 0}
-          </p>
-          {(dueQuery.data?.items ?? []).map((item) => (
-            <div key={item.installment_id} className="flex items-center justify-between rounded border border-border p-2">
-              <span>
-                {item.description} ({item.due_date}) <Badge variant="secondary">{item.bucket}</Badge>
+        <Card>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2">
+              <CalendarClock className="size-4 text-muted-foreground" />
+              <span>{t.duePaymentsTitle}</span>
+            </CardTitle>
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+              <span className="inline-flex items-center gap-1 rounded-full border border-rose-300 bg-rose-50 px-2.5 py-0.5 text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/50 dark:text-rose-200">
+                {isPt ? "Atrasados" : "Overdue"}: {dueQuery.data?.overdue_count ?? 0}
               </span>
-              <span className="font-mono">{formatCents(item.price)}</span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200">
+                {isPt ? "Hoje" : "Due today"}: {dueQuery.data?.due_today_count ?? 0}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-50 px-2.5 py-0.5 text-sky-900 dark:border-sky-500/40 dark:bg-sky-950/50 dark:text-sky-200">
+                {isPt ? "Amanhã" : "Tomorrow"}: {dueQuery.data?.due_tomorrow_count ?? 0}
+              </span>
             </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t.pushTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex gap-2">
-            <Input
-              placeholder="https://fcm.googleapis.com/..."
-              value={pushEndpoint}
-              onChange={(e) => setPushEndpoint(e.target.value)}
-            />
-            <Button
-              variant="secondary"
-              disabled={!pushEndpoint.trim() || upsertPushMutation.isPending}
-              onClick={() => upsertPushMutation.mutate()}
-            >
-              Add Push Endpoint
-            </Button>
-          </div>
-          {(pushQuery.data?.subscriptions ?? []).map((sub) => (
-            <div key={sub.id} className="flex items-center justify-between rounded border border-border p-2 text-xs">
-              <span className="truncate">{sub.endpoint ?? `#${sub.id}`}</span>
-              <Button variant="outline" size="sm" onClick={() => deletePushMutation.mutate(sub.id)}>
-                {t.deleteItem}
-              </Button>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-      </>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            {dueItems.length === 0 ? (
+              <div className="rounded-md border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                {isPt
+                  ? "Nenhum vencimento pendente para ontem, hoje ou amanhã."
+                  : "No pending due payments for overdue, today, or tomorrow."}
+              </div>
+            ) : (
+              <ul className="divide-y divide-border rounded-md border border-border">
+                {dueItems.map((item) => {
+                  const badge = bucketBadge(item.bucket);
+                  return (
+                    <li key={item.installment_id}>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/cash-transactions/${item.cash_transaction_id}/edit`)}
+                        className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition hover:bg-secondary/60"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${badge.className}`}
+                          >
+                            {badge.label}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="truncate font-medium text-foreground">
+                              {item.description}
+                            </div>
+                            <div className="text-xs text-muted-foreground">{item.due_date}</div>
+                          </div>
+                        </div>
+                        <span className="shrink-0 font-mono text-sm font-semibold tabular-nums text-foreground">
+                          {formatCents(item.price)}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
       )}
     </div>
   );

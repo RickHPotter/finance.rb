@@ -23,14 +23,16 @@ E3. Profile - Conversations
 ---
 
 E1
-1. Needs a rework. The original page is just a #form which is absurd.
-2. Web Push Subscriptions - does this make sense?
-3. Due Payment Reminders - Very Nice. Keep it but make it better in terms of style.
+1. Reworked Profile - Me (`SettingsPage.tsx`) with a Profile Overview banner card (avatar initials, live display name, email, active context, locale/timezone), organized Identity & Region + Finance & Display Preferences sections (including sex with `masculine`/`feminine`/`not_specified`, landing page with user cards, default exchange bound type, default cash bank account, and cash/card date orders).
+2. Removed the placeholder Web Push Subscriptions UI card from Profile - Me (backend push endpoints remain intact for future browser/Tauri integration).
+3. Polished Due Payment Reminders card with color-coded KPI pills (Overdue, Due today, Tomorrow), interactive rows linking to `/cash-transactions/:id/edit`, localized bucket badges, and empty state.
 
 E2
 All good.
 
 E3
-1. notification:create is the "messages". I guess the wrong db column is being used.
-2. The kind is not being considered. There are two kinds: human and assistant. There are different rules in each conversation. For example, not possible to send messages to assistants.
-3. The whole actionable_message needs to be completely on pair with the original in functionality.
+1. Fixed `notification:create` raw body display by exposing `messages.headers`, `last_message_kind`, and `last_message_headers` in the Rust conversation DTOs and formatting `message_notification_v2` / `message_paid_state_v1` payloads in `web/src/lib/message-format.ts`.
+2. Added full `human` vs `assistant` conversation kind parity:
+   - All 6 inbox filters (`active`, `unread`, `human`, `assistant`, `archived`, `muted`).
+   - Assistant threads hide the message composer (`send_human_message` also rejects `assistant` conversations with 422 `assistant_conversation_read_only`) and provide `All`/`Pending` + `Theirs`/`Mine` thread filters.
+3. Implemented full actionable message cards and workflow actions (`Apply`/`Update`/`Delete`, `OK` acknowledge, `Reject`, `Revert`, `Auto-applied` & status badges, and sender transaction link) wired to `POST /api/v1/conversations/:id/messages/:messageId/actions`.

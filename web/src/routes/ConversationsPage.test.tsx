@@ -1,20 +1,39 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setAccessToken } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth-context";
 import { ConversationsPage } from "@/routes/ConversationsPage";
 
+const SAMPLE_HEADERS = JSON.stringify({
+  version: "message_notification_v2",
+  event: {
+    action: "create",
+    receiver_first_name: "Alice",
+    transaction_type: "CashTransaction",
+    details: {
+      transaction_label: "Cash Transaction",
+      description: "CIMENTO",
+      date: "2026-12-11T12:47:00-03:00",
+      reference_month_year: "12/2026",
+      price: -15000,
+      installments_count: 1,
+      installments: [{ number: 1, date: "2026-12-11", price: -15000 }],
+    },
+  },
+});
+
 describe("ConversationsPage", () => {
   afterEach(() => {
+    cleanup();
     window.localStorage.clear();
     vi.restoreAllMocks();
   });
 
-  it("renders conversation list and unread badges", async () => {
+  it("renders all 6 inbox filters, formats notification previews, hides composer on assistant threads, and dispatches actionable message actions", async () => {
     setAccessToken("test-token");
 
-    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.endsWith("/api/v1/auth/me")) {
         return Promise.resolve(
@@ -44,25 +63,147 @@ describe("ConversationsPage", () => {
           }),
         );
       }
-      return Promise.resolve(
-        new Response(
-          JSON.stringify({
-            conversations: [
-              {
-                public_id: "c-1",
+      if (url.endsWith("/api/v1/conversations/c-assist")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              conversation: {
+                public_id: "c-assist",
+                kind: "assistant",
+                friendship_public_id: "f-1",
+                scenario_key: null,
+                counterpart_email: "bob@example.com",
+                counterpart_display_name: "Bob Sannin",
+                unread_count: 1,
+                last_message_body: "notification:create",
+                last_message_kind: "transaction_notification",
+                last_message_headers: SAMPLE_HEADERS,
+                last_message_at: "2026-12-15T10:00:00Z",
+                archived_at: null,
+                muted_at: null,
+              },
+              messages: [
+                {
+                  id: 337,
+                  user_id: 2,
+                  author_email: "bob@example.com",
+                  author_display_name: "Bob Sannin",
+                  body: "notification:create",
+                  headers: SAMPLE_HEADERS,
+                  kind: "transaction_notification",
+                  action_state: "pending",
+                  auto_applied: false,
+                  applied_at: null,
+                  reverted_at: null,
+                  superseded_by_id: null,
+                  reference_transactable_type: "CashTransaction",
+                  reference_transactable_id: 99,
+                  created_at: "2026-12-15T10:00:00Z",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.endsWith("/api/v1/conversations/c-human")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              conversation: {
+                public_id: "c-human",
                 kind: "human",
                 friendship_public_id: "f-1",
                 scenario_key: null,
                 counterpart_email: "bob@example.com",
                 counterpart_display_name: "Bob Sannin",
-                unread_count: 2,
+                unread_count: 0,
                 last_message_body: "Hey!",
+                last_message_kind: "human",
+                last_message_headers: null,
                 last_message_at: "2026-12-15T10:00:00Z",
                 archived_at: null,
                 muted_at: null,
               },
+              messages: [
+                {
+                  id: 12,
+                  user_id: 2,
+                  author_email: "bob@example.com",
+                  author_display_name: "Bob Sannin",
+                  body: "Hey!",
+                  headers: null,
+                  kind: "human",
+                  action_state: null,
+                  auto_applied: false,
+                  applied_at: null,
+                  reverted_at: null,
+                  superseded_by_id: null,
+                  reference_transactable_type: null,
+                  reference_transactable_id: null,
+                  created_at: "2026-12-15T10:00:00Z",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (
+        url.endsWith("/api/v1/conversations/c-assist/messages/337/actions") &&
+        init?.method === "POST"
+      ) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              message_id: 337,
+              action: "apply",
+              outcome: "succeeded",
+              resulting_state: "accepted",
+              error_code: null,
+              audit_operation_id: null,
+              local_cash_transaction_id: 500,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            conversations: [
+              {
+                public_id: "c-assist",
+                kind: "assistant",
+                friendship_public_id: "f-1",
+                scenario_key: null,
+                counterpart_email: "bob@example.com",
+                counterpart_display_name: "Bob Sannin",
+                unread_count: 1,
+                last_message_body: "notification:create",
+                last_message_kind: "transaction_notification",
+                last_message_headers: SAMPLE_HEADERS,
+                last_message_at: "2026-12-15T10:00:00Z",
+                archived_at: null,
+                muted_at: null,
+              },
+              {
+                public_id: "c-human",
+                kind: "human",
+                friendship_public_id: "f-1",
+                scenario_key: null,
+                counterpart_email: "bob@example.com",
+                counterpart_display_name: "Bob Sannin",
+                unread_count: 0,
+                last_message_body: "Hey!",
+                last_message_kind: "human",
+                last_message_headers: null,
+                last_message_at: "2026-12-14T10:00:00Z",
+                archived_at: null,
+                muted_at: null,
+              },
             ],
-            total_unread: 2,
+            total_unread: 1,
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
@@ -82,8 +223,39 @@ describe("ConversationsPage", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Bob Sannin")).toBeInTheDocument();
-      expect(screen.getByText("Hey!")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Human" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Assistant" })).toBeInTheDocument();
+      expect(screen.getByText("Assistant · Bob Sannin")).toBeInTheDocument();
+      expect(screen.getByText("Created: CIMENTO")).toBeInTheDocument();
+      expect(screen.queryByText("notification:create")).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText("Assistant · Bob Sannin"));
+
+    await waitFor(() => {
+      expect(screen.getByText("Hello, Alice!")).toBeInTheDocument();
+      expect(screen.getByText("CIMENTO")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "All" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Pending (1)" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Theirs" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Mine" })).toBeInTheDocument();
+      expect(screen.queryByPlaceholderText("Write a message...")).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => {
+      const actionCall = fetchSpy.mock.calls.find(
+        ([u, i]) =>
+          String(u).endsWith("/api/v1/conversations/c-assist/messages/337/actions") &&
+          i?.method === "POST",
+      );
+      expect(actionCall).toBeTruthy();
+      expect(String(actionCall?.[1]?.body)).toContain('"action":"apply"');
+    });
+
+    fireEvent.click(screen.getByText("Bob Sannin"));
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText("Write a message...")).toBeInTheDocument();
     });
   });
 });

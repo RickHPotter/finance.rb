@@ -20,7 +20,14 @@ pub const LANDING_PAGES: &[&str] = &[
     "budgets",
     "subscriptions",
 ];
-pub const SEX_VALUES: &[&str] = &["not_specified", "male", "female", "other"];
+pub const SEX_VALUES: &[&str] = &[
+    "not_specified",
+    "masculine",
+    "feminine",
+    "male",
+    "female",
+    "other",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfileValidationError {
