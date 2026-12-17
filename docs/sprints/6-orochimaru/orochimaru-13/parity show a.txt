@@ -1,0 +1,31 @@
+A1. Data - Accounts
+A2. Data - Cards
+A3. Data - Categories
+A4. Data - Entities
+
+BX. Card - <User-Card>
+BY. Card - Search
+
+C1. Cash - Cash Transactions (PIX)
+C2. Cash - Budgets
+C3. Cash - Investments
+C4. Cash - Subscriptions
+
+D1. Hub - Balance
+D2. Hub - Contexts
+D3. Hub - HealthCheck
+D4. Hub - Audit
+
+E1. Profile - Me
+E2. Profile - Friendships
+E3. Profile - Conversations
+
+---
+
+A1
+
+A2
+
+A3
+
+A4

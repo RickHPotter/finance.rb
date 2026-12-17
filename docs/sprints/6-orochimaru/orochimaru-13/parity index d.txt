@@ -32,7 +32,7 @@ D1
 D2
 `Hub - Contexts` (`/contexts`):
 - Keep the current Rust/React UI (preferred over the original Rails UI).
-- Implemented fast set-based PostgreSQL deep-cloning in `create_context` (`crates/db/src/repos/contexts.rs`) when `source_context_id` is passed (`clone_core_tables_tx`, `clone_tx_and_investments_tx`, `clone_installments_and_items_tx`, `clone_allocations_and_exchanges_tx`), and added a **Clone from** selector on `/contexts/new` (defaulting to the active/main context) so creating a scenario clones the full ledger cleanly.
+- Implemented fast set-based PostgreSQL deep-cloning in `create_context` (`crates/db/src/repos/contexts.rs`) when `source_context_id` is passed (`clone_core_tables_tx`, `clone_tx_and_investments_tx`, `clone_installments_and_items_tx`, `clone_allocations_and_exchanges_tx`), added a **Clone from** selector on `/contexts/new` (defaulting to the active/main context), and implemented full set-based PostgreSQL purging in `delete_derived_context` (`Logic::ContextPurgeService` parity) so archiving + deleting a cloned scenario cleanly removes all dependent ledger rows.
 
 D3 & D4
 `Hub - HealthCheck` (`/status`) & `Hub - Audit` (`/audits`):

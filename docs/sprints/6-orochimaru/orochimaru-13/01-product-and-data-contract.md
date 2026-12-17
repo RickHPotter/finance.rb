@@ -75,7 +75,7 @@ Shared structure across all four screens:
   - **History Content & Menu Icon**: Uses **Chart.js** (`BalanceTrendSvgChart` + `BalanceExtremesSvgChart` with `monthlyRangeConnectorPlugin`, smooth curves, Y-axis short currency ticks, and interactive tooltips matching Rails); compact **Low / Current / High** summary strip; `Balance` submenu icon in `AppTabs.tsx` uses `PieChart`.
 - **D2 — Hub: Contexts (`/contexts`)**
   - Keep current Rust/React UI.
-  - **Deep Cloning**: `/contexts/new` includes a **Clone from** selector defaulting to the active/main context, and `create_context` (`crates/db/src/repos/contexts.rs`) performs fast set-based PostgreSQL deep-cloning inside a single transaction when `source_context_id` is provided, matching `Logic::ContextCloneService`.
+  - **Deep Cloning & Purging**: `/contexts/new` includes a **Clone from** selector defaulting to the active/main context, `create_context` (`crates/db/src/repos/contexts.rs`) performs fast set-based PostgreSQL deep-cloning inside a single transaction when `source_context_id` is provided (`Logic::ContextCloneService` parity), and `delete_derived_context` performs set-based PostgreSQL dependent purging (`Logic::ContextPurgeService` parity) after archival.
 - **D3 & D4 — Hub: HealthCheck & Audit**
   - Deferred to [`orochimaru-16`](file:///home/lovelace/personal/finance.rb/docs/sprints/6-orochimaru/orochimaru-16/01-product-and-data-contract.md) alongside specs parity, following [`orochimaru-14`](file:///home/lovelace/personal/finance.rb/docs/sprints/6-orochimaru/orochimaru-14/01-product-and-data-contract.md) (`#forms`) and [`orochimaru-15`](file:///home/lovelace/personal/finance.rb/docs/sprints/6-orochimaru/orochimaru-15/01-product-and-data-contract.md) (`#show`).
 

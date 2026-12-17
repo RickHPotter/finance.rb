@@ -383,6 +383,7 @@ async fn context_isolation_blocks_cross_user_access_and_headers() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn cloning_a_context_deep_copies_ledger_transactions_installments_and_budgets() {
     let config = test_config();
     let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
@@ -473,6 +474,51 @@ async fn cloning_a_context_deep_copies_ledger_transactions_installments_and_budg
     .await
     .unwrap();
     assert_eq!(cloned_budget_count, 1);
+
+    // Archive and delete the cloned context -> purges dependent cloned rows while leaving Main intact
+    let archive_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!("/api/v1/contexts/{cloned_ctx_id}/archive"))
+                .header(AUTHORIZATION, format!("Bearer {}", seeded.token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(archive_res.status(), StatusCode::OK);
+
+    let delete_res = app
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/api/v1/contexts/{cloned_ctx_id}"))
+                .header(AUTHORIZATION, format!("Bearer {}", seeded.token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(delete_res.status(), StatusCode::NO_CONTENT);
+
+    let ctx_remaining: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contexts WHERE id = $1")
+        .bind(cloned_ctx_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(ctx_remaining, 0);
+
+    let main_tx_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM cash_transactions WHERE user_id = $1 AND context_id = $2",
+    )
+    .bind(seeded.user_id)
+    .bind(seeded.main_context_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(main_tx_count, 1);
 
     cleanup_account(&pool, seeded.user_id).await;
 }

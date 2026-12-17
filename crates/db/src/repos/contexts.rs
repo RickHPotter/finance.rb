@@ -575,19 +575,188 @@ pub async fn delete_derived_context(
         return Ok(Some(Err(ContextMutationError::HasDerivedContexts)));
     }
 
-    let res = sqlx::query("DELETE FROM contexts WHERE id = $1 AND user_id = $2")
-        .bind(context_id)
-        .bind(user_id)
-        .execute(pool)
-        .await;
+    let mut tx = pool.begin().await?;
+    if let Err(err) = purge_context_dependents_tx(&mut tx, context_id).await {
+        if matches!(err, DbError::Sqlx(sqlx::Error::Database(ref db_err)) if db_err.is_foreign_key_violation())
+        {
+            return Ok(Some(Err(ContextMutationError::HasDependentRecords)));
+        }
+        return Err(err);
+    }
 
-    match res {
-        Ok(_) => Ok(Some(Ok(()))),
-        Err(sqlx::Error::Database(db_err)) if db_err.is_foreign_key_violation() => {
+    match purge_context_parents_tx(&mut tx, user_id, context_id).await {
+        Ok(()) => {
+            tx.commit().await?;
+            Ok(Some(Ok(())))
+        }
+        Err(DbError::Sqlx(sqlx::Error::Database(ref db_err)))
+            if db_err.is_foreign_key_violation() =>
+        {
             Ok(Some(Err(ContextMutationError::HasDependentRecords)))
         }
-        Err(err) => Err(DbError::Sqlx(err)),
+        Err(err) => Err(err),
     }
+}
+
+async fn purge_context_dependents_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    context_id: i64,
+) -> Result<(), DbError> {
+    sqlx::query(
+        "DELETE FROM exchanges WHERE cash_transaction_id IN (SELECT id FROM cash_transactions WHERE context_id = $1) \
+         OR entity_transaction_id IN ( \
+           SELECT et.id FROM entity_transactions et WHERE \
+             (et.transactable_type = 'Subscription' AND et.transactable_id IN (SELECT id FROM finance_subscriptions WHERE context_id = $1)) \
+             OR (et.transactable_type = 'CashTransaction' AND et.transactable_id IN (SELECT id FROM cash_transactions WHERE context_id = $1)) \
+             OR (et.transactable_type = 'CardTransaction' AND et.transactable_id IN (SELECT id FROM card_transactions WHERE context_id = $1)) \
+             OR (et.transactable_type = 'LineItem' AND et.transactable_id IN ( \
+               SELECT id FROM line_items WHERE \
+                 (transactable_type = 'CashTransaction' AND transactable_id IN (SELECT id FROM cash_transactions WHERE context_id = $1)) \
+                 OR (transactable_type = 'CardTransaction' AND transactable_id IN (SELECT id FROM card_transactions WHERE context_id = $1)) \
+             )) \
+         )",
+    )
+    .bind(context_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "DELETE FROM installments WHERE \
+         (installment_type = 'CashInstallment' AND cash_transaction_id IN (SELECT id FROM cash_transactions WHERE context_id = $1)) \
+         OR (installment_type = 'CardInstallment' AND card_transaction_id IN (SELECT id FROM card_transactions WHERE context_id = $1))",
+    )
+    .bind(context_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query("DELETE FROM investments WHERE context_id = $1")
+        .bind(context_id)
+        .execute(&mut **tx)
+        .await?;
+
+    sqlx::query(
+        "DELETE FROM piggy_banks WHERE \
+         source_cash_transaction_id IN (SELECT id FROM cash_transactions WHERE context_id = $1) \
+         OR return_cash_transaction_id IN (SELECT id FROM cash_transactions WHERE context_id = $1)",
+    )
+    .bind(context_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "DELETE FROM budget_categories WHERE budget_id IN (SELECT id FROM budgets WHERE context_id = $1)",
+    )
+    .bind(context_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "DELETE FROM budget_entities WHERE budget_id IN (SELECT id FROM budgets WHERE context_id = $1)",
+    )
+    .bind(context_id)
+    .execute(&mut **tx)
+    .await?;
+
+    Ok(())
+}
+
+async fn purge_context_parents_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: i64,
+    context_id: i64,
+) -> Result<(), DbError> {
+    sqlx::query(
+        "DELETE FROM category_transactions WHERE \
+         (transactable_type = 'Subscription' AND transactable_id IN (SELECT id FROM finance_subscriptions WHERE context_id = $1)) \
+         OR (transactable_type = 'CashTransaction' AND transactable_id IN (SELECT id FROM cash_transactions WHERE context_id = $1)) \
+         OR (transactable_type = 'CardTransaction' AND transactable_id IN (SELECT id FROM card_transactions WHERE context_id = $1)) \
+         OR (transactable_type = 'Investment' AND transactable_id IN (SELECT id FROM investments WHERE context_id = $1)) \
+         OR (transactable_type = 'LineItem' AND transactable_id IN ( \
+           SELECT id FROM line_items WHERE \
+             (transactable_type = 'CashTransaction' AND transactable_id IN (SELECT id FROM cash_transactions WHERE context_id = $1)) \
+             OR (transactable_type = 'CardTransaction' AND transactable_id IN (SELECT id FROM card_transactions WHERE context_id = $1)) \
+         ))",
+    )
+    .bind(context_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "DELETE FROM entity_transactions WHERE \
+         (transactable_type = 'Subscription' AND transactable_id IN (SELECT id FROM finance_subscriptions WHERE context_id = $1)) \
+         OR (transactable_type = 'CashTransaction' AND transactable_id IN (SELECT id FROM cash_transactions WHERE context_id = $1)) \
+         OR (transactable_type = 'CardTransaction' AND transactable_id IN (SELECT id FROM card_transactions WHERE context_id = $1)) \
+         OR (transactable_type = 'LineItem' AND transactable_id IN ( \
+           SELECT id FROM line_items WHERE \
+             (transactable_type = 'CashTransaction' AND transactable_id IN (SELECT id FROM cash_transactions WHERE context_id = $1)) \
+             OR (transactable_type = 'CardTransaction' AND transactable_id IN (SELECT id FROM card_transactions WHERE context_id = $1)) \
+         ))",
+    )
+    .bind(context_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "DELETE FROM active_storage_attachments WHERE name = 'receipts' AND ( \
+         (record_type = 'CashTransaction' AND record_id IN (SELECT id FROM cash_transactions WHERE context_id = $1)) \
+         OR (record_type = 'CardTransaction' AND record_id IN (SELECT id FROM card_transactions WHERE context_id = $1)) \
+         OR (record_type = 'LineItem' AND record_id IN ( \
+           SELECT id FROM line_items WHERE \
+             (transactable_type = 'CashTransaction' AND transactable_id IN (SELECT id FROM cash_transactions WHERE context_id = $1)) \
+             OR (transactable_type = 'CardTransaction' AND transactable_id IN (SELECT id FROM card_transactions WHERE context_id = $1)) \
+         )) \
+        )",
+    )
+    .bind(context_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "DELETE FROM line_items WHERE \
+         (transactable_type = 'CashTransaction' AND transactable_id IN (SELECT id FROM cash_transactions WHERE context_id = $1)) \
+         OR (transactable_type = 'CardTransaction' AND transactable_id IN (SELECT id FROM card_transactions WHERE context_id = $1))",
+    )
+    .bind(context_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query("DELETE FROM fiscal_document_links WHERE context_id = $1")
+        .bind(context_id)
+        .execute(&mut **tx)
+        .await?;
+
+    sqlx::query("DELETE FROM \"references\" WHERE context_id = $1")
+        .bind(context_id)
+        .execute(&mut **tx)
+        .await?;
+
+    sqlx::query("DELETE FROM card_transactions WHERE context_id = $1")
+        .bind(context_id)
+        .execute(&mut **tx)
+        .await?;
+
+    sqlx::query("DELETE FROM cash_transactions WHERE context_id = $1")
+        .bind(context_id)
+        .execute(&mut **tx)
+        .await?;
+
+    sqlx::query("DELETE FROM budgets WHERE context_id = $1")
+        .bind(context_id)
+        .execute(&mut **tx)
+        .await?;
+
+    sqlx::query("DELETE FROM finance_subscriptions WHERE context_id = $1")
+        .bind(context_id)
+        .execute(&mut **tx)
+        .await?;
+
+    sqlx::query("DELETE FROM contexts WHERE id = $1 AND user_id = $2")
+        .bind(context_id)
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+
+    Ok(())
 }
 
 #[cfg(test)]
