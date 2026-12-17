@@ -366,8 +366,8 @@ export function ConversationsPage() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-start sm:justify-between">
+      <Card className="flex h-[calc(100svh-14rem)] min-h-[36rem] flex-col">
+        <CardHeader className="flex shrink-0 flex-col gap-3 space-y-0 sm:flex-row sm:items-start sm:justify-between">
           <div className="space-y-1">
             <CardTitle className="flex items-center gap-2">
               {activeConversation ? (
@@ -489,12 +489,12 @@ export function ConversationsPage() {
             </div>
           )}
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="flex min-h-0 flex-1 flex-col gap-4">
           {detailQuery.data ? (
             <>
               <div
                 ref={messagesScrollRef}
-                className="max-h-[34rem] space-y-3 overflow-y-auto rounded-md border border-border p-3"
+                className="min-h-0 flex-1 space-y-3 overflow-y-auto rounded-md border border-border p-3"
               >
                 {visibleMessages.length === 0 ? (
                   <p className="py-8 text-center text-xs text-muted-foreground">
@@ -516,13 +516,13 @@ export function ConversationsPage() {
               </div>
 
               {isAssistantConv ? (
-                <div className="rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200">
+                <div className="shrink-0 rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200">
                   {isPt
                     ? "Feed do assistente é somente leitura — use os botões de ação nas mensagens acima."
                     : "Assistant feed is read-only — use the action buttons on the messages above."}
                 </div>
               ) : (
-                <form className="flex gap-2" onSubmit={handleSend}>
+                <form className="flex shrink-0 gap-2" onSubmit={handleSend}>
                   <Input
                     placeholder={t.messagePlaceholder}
                     value={draftBody}
@@ -535,7 +535,9 @@ export function ConversationsPage() {
               )}
             </>
           ) : (
-            <p className="text-sm text-muted-foreground">{t.noConversations}</p>
+            <div className="flex flex-1 items-center justify-center">
+              <p className="text-sm text-muted-foreground">{t.noConversations}</p>
+            </div>
           )}
         </CardContent>
       </Card>
