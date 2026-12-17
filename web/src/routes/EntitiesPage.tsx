@@ -167,7 +167,7 @@ export function EntitiesPage({
     onSuccess: (plan) => {
       setMergePlan(plan);
       setMergeModalOpen(true);
-      setErrorText(plan.reason_code ? translateErrorKey(locale, plan.reason_code) : null);
+      setErrorText(null);
     },
     onError: handleErr,
   });
@@ -356,7 +356,6 @@ export function EntitiesPage({
         searchPlaceholder={isPt ? "Filtrar por entidade..." : "Filter by entity..."}
         statusFilter={statusFilter}
         onStatusFilterChange={setStatusFilter}
-        errorText={errorText}
         empty={filteredEntities.length === 0}
         headers={[
           { key: "icon", label: isPt ? "Ícone" : "Icon", align: "center" },
@@ -494,7 +493,14 @@ export function EntitiesPage({
                   <div className="font-mono font-semibold">{mergePlan.conflict_count}</div>
                 </div>
               </div>
-              {mergePlan.reason_code && <Badge variant="destructive">{mergePlan.reason_code}</Badge>}
+              {mergePlan.reason_code && (
+                <div
+                  role="alert"
+                  className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive"
+                >
+                  {translateErrorKey(locale, mergePlan.reason_code)}
+                </div>
+              )}
             </div>
           )}
 

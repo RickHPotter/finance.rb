@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { NotificationProvider, useNotifications } from "@/lib/notifications";
 
 function TriggerButtons() {
@@ -20,6 +20,11 @@ function TriggerButtons() {
 }
 
 describe("NotificationProvider", () => {
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
   it("stacks multiple failure and status notifications and dismisses independently", () => {
     render(
       <NotificationProvider>
@@ -42,5 +47,22 @@ describe("NotificationProvider", () => {
     fireEvent.click(dismissButtons[0]);
     expect(screen.queryByText("Generic save failure")).not.toBeInTheDocument();
     expect(screen.getByText("Validation: amount cannot be zero")).toBeInTheDocument();
+  });
+
+  it("auto-dismisses floating notifications after 3 seconds", () => {
+    vi.useFakeTimers();
+    render(
+      <NotificationProvider>
+        <TriggerButtons />
+      </NotificationProvider>,
+    );
+
+    fireEvent.click(screen.getByText("Trigger Success"));
+    expect(screen.getByText("Queued async OCR")).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(screen.queryByText("Queued async OCR")).not.toBeInTheDocument();
   });
 });

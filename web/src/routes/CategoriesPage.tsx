@@ -167,7 +167,7 @@ export function CategoriesPage({
     onSuccess: (plan) => {
       setMergePlan(plan);
       setMergeModalOpen(true);
-      setNotice(plan.reason_code ? translateErrorKey(locale, plan.reason_code) : null);
+      setNotice(null);
     },
     onError: onErr,
   });
@@ -432,7 +432,6 @@ export function CategoriesPage({
         searchPlaceholder={isPt ? "Filtrar por categoria..." : "Filter by category..."}
         statusFilter={statusFilter}
         onStatusFilterChange={setStatusFilter}
-        errorText={notice}
         empty={filteredCategories.length === 0}
         headers={[
           { key: "name", label: isPt ? "Categoria" : "Category", align: "center" },
@@ -520,6 +519,21 @@ export function CategoriesPage({
         title={t.categoryMergeTitle}
         onClose={() => setMergeModalOpen(false)}
       >
+        {(() => {
+          const categoryById = new Map(categories.map((c) => [c.id, c]));
+          const formatMergeLabel = (c: CategoryDto) => {
+            const ownName = translateCategoryName(c.category_name, locale, c.built_in);
+            if (c.parent_category_id === null) return ownName;
+            const parent = categoryById.get(c.parent_category_id);
+            if (!parent) return ownName;
+            const parentName = translateCategoryName(parent.category_name, locale, parent.built_in);
+            return `${parentName} → ${ownName}`;
+          };
+          const mergeOptions = categories
+            .filter((c) => !c.built_in)
+            .map((c) => ({ value: String(c.id), label: formatMergeLabel(c) }))
+            .sort((a, b) => a.label.localeCompare(b.label, intlLocale));
+          return (
         <div className="space-y-4 text-sm">
           <div className="grid gap-3 md:grid-cols-2">
             <div className="space-y-1">
@@ -529,12 +543,7 @@ export function CategoriesPage({
                 value={mergeSourceId}
                 onValueChange={setMergeSourceId}
                 placeholder="Select source..."
-                options={[
-                  { value: "", label: "Select source..." },
-                  ...categories
-                    .filter((c) => !c.built_in)
-                    .map((c) => ({ value: String(c.id), label: c.category_name })),
-                ]}
+                options={[{ value: "", label: "Select source..." }, ...mergeOptions]}
               />
             </div>
             <div className="space-y-1">
@@ -544,12 +553,7 @@ export function CategoriesPage({
                 value={mergeDestId}
                 onValueChange={setMergeDestId}
                 placeholder="Select destination..."
-                options={[
-                  { value: "", label: "Select destination..." },
-                  ...categories
-                    .filter((c) => !c.built_in)
-                    .map((c) => ({ value: String(c.id), label: c.category_name })),
-                ]}
+                options={[{ value: "", label: "Select destination..." }, ...mergeOptions]}
               />
             </div>
           </div>
@@ -574,7 +578,14 @@ export function CategoriesPage({
                   <div className="font-mono font-semibold">{mergePlan.conflict_count}</div>
                 </div>
               </div>
-              {mergePlan.reason_code && <Badge variant="destructive">{mergePlan.reason_code}</Badge>}
+              {mergePlan.reason_code && (
+                <div
+                  role="alert"
+                  className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive"
+                >
+                  {translateErrorKey(locale, mergePlan.reason_code)}
+                </div>
+              )}
             </div>
           )}
 
@@ -596,6 +607,8 @@ export function CategoriesPage({
             )}
           </div>
         </div>
+          );
+        })()}
       </ModalDialog>
 
       <ConfirmDeleteDialog

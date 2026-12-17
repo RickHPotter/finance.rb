@@ -509,7 +509,6 @@ export function UserCardsPage({
             ]}
           />
         }
-        errorText={errorText}
         empty={filteredCards.length === 0}
         headers={[
           { key: "kind", label: isPt ? "Tipo" : "Type", align: "center" },

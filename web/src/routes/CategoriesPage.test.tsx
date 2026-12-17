@@ -152,6 +152,7 @@ describe("CategoriesPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Merge Organic" }));
     await waitFor(() => {
       expect(screen.getByRole("dialog", { name: "Strict Category Merge" })).toBeInTheDocument();
+      expect(screen.getByLabelText("Source Category")).toHaveTextContent("Groceries → Organic");
     });
 
     fireEvent.click(screen.getByLabelText("Destination Category"));

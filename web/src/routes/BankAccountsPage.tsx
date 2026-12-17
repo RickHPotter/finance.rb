@@ -344,7 +344,6 @@ export function BankAccountsPage({
         searchPlaceholder={isPt ? "Filtrar por nome..." : "Filter by name..."}
         statusFilter={statusFilter}
         onStatusFilterChange={setStatusFilter}
-        errorText={errorText}
         empty={filteredAccounts.length === 0}
         headers={[
           { key: "bank", label: isPt ? "Banco" : "Bank", align: "center" },

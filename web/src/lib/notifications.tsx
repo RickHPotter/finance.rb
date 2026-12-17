@@ -1,4 +1,13 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 export type NotificationTone = "info" | "success" | "error";
 
@@ -32,22 +41,51 @@ let toastSeq = 0;
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastNotification[]>([]);
+  const timersRef = useRef<Map<string, number>>(new Map());
 
-  const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((item) => item.id !== id));
+  const clearTimer = useCallback((id: string) => {
+    const timerId = timersRef.current.get(id);
+    if (timerId !== undefined) {
+      window.clearTimeout(timerId);
+      timersRef.current.delete(id);
+    }
   }, []);
 
+  const dismissToast = useCallback(
+    (id: string) => {
+      clearTimer(id);
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    },
+    [clearTimer],
+  );
+
   const clearToasts = useCallback(() => {
+    timersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    timersRef.current.clear();
     setToasts([]);
   }, []);
 
-  const pushToast = useCallback((tone: NotificationTone, message: string) => {
-    const trimmed = message.trim();
-    if (!trimmed) return;
-    toastSeq += 1;
-    const id = `toast-${toastSeq}`;
-    setToasts((prev) => [...prev, { id, tone, message: trimmed }]);
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+      timersRef.current.clear();
+    };
   }, []);
+
+  const pushToast = useCallback(
+    (tone: NotificationTone, message: string) => {
+      const trimmed = message.trim();
+      if (!trimmed) return;
+      toastSeq += 1;
+      const id = `toast-${toastSeq}`;
+      setToasts((prev) => [...prev, { id, tone, message: trimmed }]);
+      const timerId = window.setTimeout(() => {
+        dismissToast(id);
+      }, 3000);
+      timersRef.current.set(id, timerId);
+    },
+    [dismissToast],
+  );
 
   const notifySuccess = useCallback(
     (message: string) => pushToast("success", message),
@@ -81,7 +119,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
                 toast.tone === "error"
                   ? "flex items-start justify-between gap-2 rounded-md border border-destructive bg-destructive px-3 py-2 text-xs text-destructive-foreground shadow-md"
                   : toast.tone === "success"
-                    ? "flex items-start justify-between gap-2 rounded-md border border-border bg-card px-3 py-2 text-xs text-foreground shadow-md"
+                    ? "flex items-start justify-between gap-2 rounded-md border border-emerald-600 bg-emerald-600 px-3 py-2 text-xs text-white shadow-md"
                     : "flex items-start justify-between gap-2 rounded-md border border-border bg-muted px-3 py-2 text-xs text-foreground shadow-md"
               }
             >
