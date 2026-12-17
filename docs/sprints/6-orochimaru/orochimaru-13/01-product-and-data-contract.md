@@ -84,4 +84,4 @@ Shared structure across all four screens:
   - Kept as-is (`All good`).
 - **E3 — Profile: Conversations (`/conversations`)**
   - Added all 6 inbox filter pills (`active`, `unread`, `human`, `assistant`, `archived`, `muted`), kind-aware rendering (`assistant` vs `human`), and structured `message_notification_v2` / `message_paid_state_v1` header formatting (`web/src/lib/message-format.ts`) in both list previews and thread cards.
-  - Enforced read-only assistant feeds in UI and Rust (`send_human_message` returns 422 `assistant_conversation_read_only`), added assistant `All`/`Pending` + `Theirs`/`Mine` thread filters, and wired full actionable message buttons (`Apply`/`Update`/`Delete`, `OK` acknowledge, `Reject`, `Revert`, plus sender transaction links).
+  - Enforced read-only assistant feeds in UI and Rust (`send_human_message` returns 422 `assistant_conversation_read_only`), added assistant `Pending` (default active) / `All` + `Theirs`/`Mine` thread filters, and wired full actionable message buttons (`Apply`/`Update`/`Delete`, `OK` acknowledge, `Reject`, `Revert`, plus sender transaction links).

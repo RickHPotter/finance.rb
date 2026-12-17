@@ -235,8 +235,8 @@ describe("ConversationsPage", () => {
     await waitFor(() => {
       expect(screen.getByText("Hello, Alice!")).toBeInTheDocument();
       expect(screen.getByText("CIMENTO")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "All" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Pending (1)" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Pending (1)" }).className).toContain("bg-primary");
+      expect(screen.getByRole("button", { name: "All" }).className).not.toContain("bg-primary");
       expect(screen.getByRole("button", { name: "Theirs" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Mine" })).toBeInTheDocument();
       expect(screen.queryByPlaceholderText("Write a message...")).not.toBeInTheDocument();

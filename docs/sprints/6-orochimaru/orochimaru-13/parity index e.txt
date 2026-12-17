@@ -34,5 +34,5 @@ E3
 1. Fixed `notification:create` raw body display by exposing `messages.headers`, `last_message_kind`, and `last_message_headers` in the Rust conversation DTOs and formatting `message_notification_v2` / `message_paid_state_v1` payloads in `web/src/lib/message-format.ts`.
 2. Added full `human` vs `assistant` conversation kind parity:
    - All 6 inbox filters (`active`, `unread`, `human`, `assistant`, `archived`, `muted`).
-   - Assistant threads hide the message composer (`send_human_message` also rejects `assistant` conversations with 422 `assistant_conversation_read_only`) and provide `All`/`Pending` + `Theirs`/`Mine` thread filters.
+   - Assistant threads hide the message composer (`send_human_message` also rejects `assistant` conversations with 422 `assistant_conversation_read_only`) and provide `Pending` (default active) / `All` + `Theirs`/`Mine` thread filters.
 3. Implemented full actionable message cards and workflow actions (`Apply`/`Update`/`Delete`, `OK` acknowledge, `Reject`, `Revert`, `Auto-applied` & status badges, and sender transaction link) wired to `POST /api/v1/conversations/:id/messages/:messageId/actions`.

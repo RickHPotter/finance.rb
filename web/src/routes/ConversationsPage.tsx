@@ -43,7 +43,7 @@ export function ConversationsPage() {
   const [filter, setFilter] = useState<FilterValue>("active");
   const [selectedPublicId, setSelectedPublicId] = useState<string | null>(null);
   const [draftBody, setDraftBody] = useState("");
-  const [messageFilter, setMessageFilter] = useState<AssistantMessageFilter>("all");
+  const [messageFilter, setMessageFilter] = useState<AssistantMessageFilter>("pending");
   const [messageSides, setMessageSides] = useState<MessageSide[]>(["theirs", "mine"]);
 
   const listQuery = useQuery({
@@ -263,7 +263,7 @@ export function ConversationsPage() {
                     type="button"
                     onClick={() => {
                       setSelectedPublicId(conv.public_id);
-                      setMessageFilter("all");
+                      setMessageFilter("pending");
                       setMessageSides(["theirs", "mine"]);
                     }}
                     className={`flex w-full items-start justify-between gap-2 p-3 text-left text-sm transition ${
@@ -327,17 +327,17 @@ export function ConversationsPage() {
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
                 <Button
                   size="sm"
-                  variant={messageFilter === "all" ? "default" : "outline"}
-                  onClick={() => setMessageFilter("all")}
-                >
-                  {isPt ? "Todas" : "All"}
-                </Button>
-                <Button
-                  size="sm"
                   variant={messageFilter === "pending" ? "default" : "outline"}
                   onClick={() => setMessageFilter("pending")}
                 >
                   {isPt ? `Pendentes (${pendingCount})` : `Pending (${pendingCount})`}
+                </Button>
+                <Button
+                  size="sm"
+                  variant={messageFilter === "all" ? "default" : "outline"}
+                  onClick={() => setMessageFilter("all")}
+                >
+                  {isPt ? "Todas" : "All"}
                 </Button>
                 <span className="px-1 text-xs text-muted-foreground">|</span>
                 <Button
