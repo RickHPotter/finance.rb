@@ -737,15 +737,14 @@ export function UserCardsPage({
                   {t.editLabel}
                 </SafeLink>
                 {detail.card_transactions_count === 0 && (
-                  <Button
+                  <button
                     type="button"
-                    variant="destructive"
-                    size="sm"
                     onClick={() => setDeleteTarget(detail)}
+                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md border border-red-500 bg-red-100 px-3 text-sm font-medium text-red-900 transition-colors hover:bg-red-500 hover:text-white dark:border-red-700/70 dark:bg-red-950/60 dark:text-red-200 dark:hover:bg-red-600 dark:hover:text-white"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     {t.deleteItem}
-                  </Button>
+                  </button>
                 )}
               </>
             }
