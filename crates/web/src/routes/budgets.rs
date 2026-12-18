@@ -4,8 +4,8 @@ use axum::http::StatusCode;
 use finance_db::{
     BudgetError, BudgetIndexFilter, BudgetMatchedTransactionRecord, BudgetWithAllocations,
     BulkBudgetAction, CreateBudgetInput, UpdateBudgetInput, bulk_mutate_budgets, create_budgets,
-    delete_budget, fetch_budget_matched_transactions, find_budget, list_budgets_index,
-    update_budget,
+    delete_budget, fetch_allocations_for_tx_ids, fetch_budget_matched_transactions, find_budget,
+    list_budgets_index, update_budget,
 };
 use finance_domain::{Cents, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -84,6 +84,7 @@ pub struct BudgetMatchedTransactionDto {
     pub transactable_id: i64,
     pub description: String,
     pub line_item_description: Option<String>,
+    pub comment: Option<String>,
     pub date: String,
     pub installment_number: i32,
     pub installments_count: i32,
@@ -91,6 +92,8 @@ pub struct BudgetMatchedTransactionDto {
     pub paid: bool,
     #[ts(type = "number")]
     pub amount_cents: i64,
+    pub categories: Vec<TxCategoryChipDto>,
+    pub entities: Vec<TxEntityChipDto>,
 }
 
 impl From<&BudgetMatchedTransactionRecord> for BudgetMatchedTransactionDto {
@@ -100,6 +103,7 @@ impl From<&BudgetMatchedTransactionRecord> for BudgetMatchedTransactionDto {
             transactable_id: r.transactable_id,
             description: r.description.clone(),
             line_item_description: r.line_item_description.clone(),
+            comment: r.comment.clone(),
             date: finance_domain::to_brasilia(finance_domain::utc_from_naive(r.date))
                 .date_naive()
                 .to_string(),
@@ -108,6 +112,8 @@ impl From<&BudgetMatchedTransactionRecord> for BudgetMatchedTransactionDto {
             source_name: r.source_name.clone(),
             paid: r.paid,
             amount_cents: r.amount_cents,
+            categories: Vec::new(),
+            entities: Vec::new(),
         }
     }
 }
@@ -312,11 +318,62 @@ pub async fn show(
     let matched =
         fetch_budget_matched_transactions(&state.db, active.user_id, active.id(), &found).await?;
     let mut dto = BudgetDto::from(&found);
-    dto.matched_transactions = matched
-        .iter()
-        .map(BudgetMatchedTransactionDto::from)
-        .collect();
+    dto.matched_transactions = build_matched_dtos(&state.db, &matched).await?;
     Ok(Json(dto))
+}
+
+async fn build_matched_dtos(
+    pool: &sqlx::PgPool,
+    matched: &[BudgetMatchedTransactionRecord],
+) -> Result<Vec<BudgetMatchedTransactionDto>, ApiError> {
+    let mut li_ids = Vec::new();
+    let mut cash_ids = Vec::new();
+    let mut card_ids = Vec::new();
+    for m in matched {
+        if let Some(li_id) = m.line_item_id {
+            li_ids.push(li_id);
+        } else if m.transactable_type == "CashTransaction" {
+            cash_ids.push(m.transactable_id);
+        } else {
+            card_ids.push(m.transactable_id);
+        }
+    }
+    let (li_cats, li_ents) = if li_ids.is_empty() {
+        Default::default()
+    } else {
+        fetch_allocations_for_tx_ids(pool, "LineItem", &li_ids).await?
+    };
+    let (cash_cats, cash_ents) = if cash_ids.is_empty() {
+        Default::default()
+    } else {
+        fetch_allocations_for_tx_ids(pool, "CashTransaction", &cash_ids).await?
+    };
+    let (card_cats, card_ents) = if card_ids.is_empty() {
+        Default::default()
+    } else {
+        fetch_allocations_for_tx_ids(pool, "CardTransaction", &card_ids).await?
+    };
+
+    Ok(matched
+        .iter()
+        .map(|m| {
+            let mut item = BudgetMatchedTransactionDto::from(m);
+            let (cats_map, ents_map, key) = if let Some(li_id) = m.line_item_id {
+                (&li_cats, &li_ents, li_id)
+            } else if m.transactable_type == "CashTransaction" {
+                (&cash_cats, &cash_ents, m.transactable_id)
+            } else {
+                (&card_cats, &card_ents, m.transactable_id)
+            };
+            if let Some(c) = cats_map.get(&key) {
+                item.categories = c.iter().map(TxCategoryChipDto::from).collect();
+            }
+            if let Some(e) = ents_map.get(&key) {
+                item.entities = e.iter().map(TxEntityChipDto::from).collect();
+            }
+            item
+        })
+        .collect())
 }
 
 pub async fn create(

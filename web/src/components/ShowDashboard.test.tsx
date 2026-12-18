@@ -840,12 +840,35 @@ describe("Group A (#show) Dashboard Parity", () => {
               transactable_id: 21077,
               description: "Hardware Store",
               line_item_description: "Drill Bit Set",
+              comment: "Bought for workshop",
               date: "2026-12-15",
               installment_number: 1,
               installments_count: 2,
               source_name: "Nubank Violeta",
               paid: true,
               amount_cents: -45000,
+              categories: [
+                {
+                  id: 10,
+                  category_name: "Home",
+                  built_in: false,
+                  colour: "#0ea5e9",
+                  resolved_text_colour: "#ffffff",
+                  parent_category_id: null,
+                  parent_category_name: null,
+                  parent_built_in: false,
+                },
+              ],
+              entities: [
+                {
+                  id: 7,
+                  entity_name: "Bob",
+                  avatar_name: "people/1.png",
+                  exchanges_count: 0,
+                  price_to_be_returned: 0,
+                  exchange_bound_type: null,
+                },
+              ],
             },
           ],
         });
@@ -949,6 +972,12 @@ describe("Group A (#show) Dashboard Parity", () => {
       "href",
       "/card-transactions/21077",
     );
+    expect(screen.getByRole("link", { name: "Hardware Store" })).toHaveAttribute(
+      "title",
+      "Bought for workshop",
+    );
+    expect(screen.getByText("Home")).toBeInTheDocument();
+    expect(screen.getByText("Bob")).toBeInTheDocument();
     cleanup();
 
     renderWithProviders(<PiggyBanksPage view="show" investmentId={77} />);

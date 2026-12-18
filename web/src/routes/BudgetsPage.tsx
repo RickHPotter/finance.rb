@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CalendarDays, Copy, History, ListFilter, Pencil, Plus, Tags, Trash2, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, Copy, History, ListFilter, Pencil, Plus, Tags, Trash2, User, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AllocationMutationModal } from "@/components/AllocationMutationModal";
 import { BudgetTableRowPair, computeBudgetMetrics } from "@/components/BudgetPerformanceCard";
@@ -777,11 +777,17 @@ export function BudgetsPage({
                     <thead>
                       <tr className="bg-zinc-950 text-[11px] font-bold uppercase tracking-[0.16em] text-white dark:bg-zinc-900">
                         <th className="w-24 px-3 py-2.5 text-left">{isPt ? "Tipo" : "Type"}</th>
-                        <th className="px-3 py-2.5 text-left">{t.descriptionLabel}</th>
                         <th className="px-3 py-2.5 text-left">{isPt ? "Origem" : "Source"}</th>
                         <th className="w-20 px-3 py-2.5 text-center">#</th>
+                        <th className="px-3 py-2.5 text-left">{t.descriptionLabel}</th>
                         <th className="px-3 py-2.5 text-left">{t.dateLabel}</th>
                         <th className="px-3 py-2.5 text-center">Status</th>
+                        <th className="px-3 py-2.5 text-center">
+                          {isPt ? "Categoria" : "Category"}
+                        </th>
+                        <th className="px-3 py-2.5 text-center">
+                          {isPt ? "Entidade" : "Entity"}
+                        </th>
                         <th className="px-3 py-2.5 text-right">{t.amountLabel}</th>
                       </tr>
                     </thead>
@@ -805,9 +811,17 @@ export function BudgetsPage({
                                   ? "Cartão"
                                   : "Card"}
                             </td>
-                            <td className="px-3 py-2">
+                            <td className="px-3 py-2 text-xs text-muted-foreground">
+                              {item.source_name ?? "-"}
+                            </td>
+                            <td className="px-3 py-2 text-center font-mono text-xs font-semibold">
+                              {String(item.installment_number).padStart(2, "0")}/
+                              {String(item.installments_count).padStart(2, "0")}
+                            </td>
+                            <td className="px-3 py-2" title={item.comment ?? undefined}>
                               <SafeLink
                                 to={href}
+                                title={item.comment ?? undefined}
                                 className="font-semibold text-sky-700 hover:underline dark:text-sky-400"
                               >
                                 {item.description}
@@ -818,14 +832,7 @@ export function BudgetsPage({
                                 </div>
                               )}
                             </td>
-                            <td className="px-3 py-2 text-xs text-muted-foreground">
-                              {item.source_name ?? "-"}
-                            </td>
-                            <td className="px-3 py-2 text-center font-mono text-xs font-semibold">
-                              {String(item.installment_number).padStart(2, "0")}/
-                              {String(item.installments_count).padStart(2, "0")}
-                            </td>
-                            <td className="px-3 py-2 text-xs">
+                            <td className="px-3 py-2 text-xs whitespace-nowrap">
                               {formatShorterDate(item.date, locale)}
                             </td>
                             <td className="px-3 py-2 text-center">
@@ -839,7 +846,58 @@ export function BudgetsPage({
                                 {item.paid ? t.paidBadge : t.unpaidBadge}
                               </span>
                             </td>
-                            <td className="px-3 py-2 text-right font-mono font-bold">
+                            <td className="px-3 py-2 text-center text-xs">
+                              {item.categories.length === 0 ? (
+                                <span className="text-muted-foreground">-</span>
+                              ) : (
+                                <div className="flex flex-wrap items-center justify-center gap-1">
+                                  {item.categories.map((cat) => (
+                                    <span
+                                      key={cat.id}
+                                      className="inline-flex items-center rounded-full border border-current/20 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide whitespace-nowrap"
+                                      style={{
+                                        backgroundColor: cat.colour,
+                                        color: cat.resolved_text_colour,
+                                      }}
+                                    >
+                                      {translateCategoryName(
+                                        cat.category_name,
+                                        cat.built_in,
+                                        locale,
+                                      )}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-center text-xs">
+                              {item.entities.length === 0 ? (
+                                <span className="text-muted-foreground">-</span>
+                              ) : (
+                                <div className="flex flex-wrap items-center justify-center gap-1">
+                                  {item.entities.map((ent) => (
+                                    <span
+                                      key={ent.id}
+                                      className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/50 px-2.5 py-0.5 text-[11px] font-medium text-foreground whitespace-nowrap"
+                                    >
+                                      {ent.avatar_name ? (
+                                        <img
+                                          src={`/avatars/${ent.avatar_name}`}
+                                          alt=""
+                                          className="h-4 w-4 shrink-0 rounded-full border border-border bg-white object-cover"
+                                        />
+                                      ) : (
+                                        <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
+                                          <User className="h-2.5 w-2.5" aria-hidden="true" />
+                                        </span>
+                                      )}
+                                      <span>{ent.entity_name}</span>
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono font-bold whitespace-nowrap">
                               {formatCents(item.amount_cents, intlLocale)}
                             </td>
                           </tr>
@@ -849,7 +907,7 @@ export function BudgetsPage({
                     <tfoot>
                       <tr className="border-t border-border bg-muted/40 font-semibold">
                         <td
-                          colSpan={6}
+                          colSpan={8}
                           className="px-3 py-2 text-right text-xs uppercase tracking-wider"
                         >
                           Total

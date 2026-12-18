@@ -1356,8 +1356,10 @@ pub async fn bulk_mutate_budgets(
 pub struct BudgetMatchedTransactionRecord {
     pub transactable_type: String,
     pub transactable_id: i64,
+    pub line_item_id: Option<i64>,
     pub description: String,
     pub line_item_description: Option<String>,
+    pub comment: Option<String>,
     pub date: chrono::NaiveDateTime,
     pub installment_number: i32,
     pub installments_count: i32,
@@ -1408,7 +1410,8 @@ async fn fetch_ordinary_budget_matches_tx(
     let has_ents = !q.entity_ids.is_empty();
     let mut rows = sqlx::query_as::<_, BudgetMatchedTransactionRecord>(
         "SELECT 'CashTransaction' AS transactable_type, ct.id AS transactable_id, \
-                ct.description, NULL::text AS line_item_description, i.date, \
+                NULL::bigint AS line_item_id, ct.description, NULL::text AS line_item_description, \
+                ct.comment, i.date, \
                 i.number AS installment_number, ct.cash_installments_count AS installments_count, \
                 uba.user_bank_account_name AS source_name, COALESCE(i.paid, false) AS paid, \
                 i.price::bigint AS amount_cents \
@@ -1444,7 +1447,8 @@ async fn fetch_ordinary_budget_matches_tx(
 
     let card_rows = sqlx::query_as::<_, BudgetMatchedTransactionRecord>(
         "SELECT 'CardTransaction' AS transactable_type, ct.id AS transactable_id, \
-                ct.description, NULL::text AS line_item_description, i.date, \
+                NULL::bigint AS line_item_id, ct.description, NULL::text AS line_item_description, \
+                ct.comment, i.date, \
                 i.number AS installment_number, ct.card_installments_count AS installments_count, \
                 uc.user_card_name AS source_name, COALESCE(i.paid, false) AS paid, \
                 i.price::bigint AS amount_cents \
@@ -1490,7 +1494,8 @@ async fn fetch_composite_budget_matches_tx(
     let has_ents = !q.entity_ids.is_empty();
     let mut rows = sqlx::query_as::<_, BudgetMatchedTransactionRecord>(
         "SELECT 'CashTransaction' AS transactable_type, ct.id AS transactable_id, \
-                ct.description, li.description AS line_item_description, i.date, \
+                li.id AS line_item_id, ct.description, li.description AS line_item_description, \
+                COALESCE(li.comment, ct.comment) AS comment, i.date, \
                 i.number AS installment_number, ct.cash_installments_count AS installments_count, \
                 uba.user_bank_account_name AS source_name, COALESCE(i.paid, false) AS paid, \
                 ROUND(i.price::numeric * li.price::numeric / NULLIF(ct.price, 0))::bigint AS amount_cents \
@@ -1527,7 +1532,8 @@ async fn fetch_composite_budget_matches_tx(
 
     let card_rows = sqlx::query_as::<_, BudgetMatchedTransactionRecord>(
         "SELECT 'CardTransaction' AS transactable_type, ct.id AS transactable_id, \
-                ct.description, li.description AS line_item_description, i.date, \
+                li.id AS line_item_id, ct.description, li.description AS line_item_description, \
+                COALESCE(li.comment, ct.comment) AS comment, i.date, \
                 i.number AS installment_number, ct.card_installments_count AS installments_count, \
                 uc.user_card_name AS source_name, COALESCE(i.paid, false) AS paid, \
                 ROUND(i.price::numeric * li.price::numeric / NULLIF(ct.price, 0))::bigint AS amount_cents \
