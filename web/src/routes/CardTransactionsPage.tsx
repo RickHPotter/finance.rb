@@ -876,7 +876,7 @@ export function CardTransactionsPage({
 
             {/* Row 3: Card, Category, Entity, Date/Time, Price + =, Installments */}
             <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
-              <div className="w-full sm:w-44 lg:w-32 lg:flex-none xl:w-36">
+              <div className="w-full sm:w-48 lg:w-40 lg:flex-none xl:w-48">
                 <Select
                   id="card-tx-card"
                   ariaLabel={t.cardLabel}
