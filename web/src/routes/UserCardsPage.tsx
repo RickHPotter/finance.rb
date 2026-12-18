@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, History, ListFilter, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import {
@@ -10,6 +10,16 @@ import {
   type ResourceStatusFilter,
 } from "@/components/DataResourceTable";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
+import {
+  AllocationBreakdownGrid,
+  MonthlyTrendSection,
+  ReferencesYearCarousel,
+  ShowDashboardShell,
+  ShowSectionCard,
+  ShowStatCard,
+  aggregateCategoryBreakdowns,
+  aggregateEntityBreakdowns,
+} from "@/components/ShowDashboard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,6 +31,7 @@ import {
   createUserCardApi,
   deleteUserCardApi,
   getUserCard,
+  listCardInstallmentIndex,
   listCardReferences,
   listCards,
   listUserBankAccounts,
@@ -29,7 +40,7 @@ import {
   updateUserCardApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { getTranslations, translateErrorKey } from "@/lib/i18n";
+import { getTranslations, translateCategoryName, translateErrorKey } from "@/lib/i18n";
 import { formatCents, formatShorterDate } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
 import type { ReferenceMergeMode } from "@/types/generated/ReferenceMergeMode";
@@ -88,8 +99,17 @@ export function UserCardsPage({
   const referencesQuery = useQuery({
     queryKey: ["card_references", userCardId],
     queryFn: () => listCardReferences(userCardId!),
-    enabled: view === "edit" && userCardId !== undefined && detail?.card_kind === "credit",
+    enabled:
+      (view === "show" || view === "edit") &&
+      userCardId !== undefined &&
+      detail?.card_kind === "credit",
   });
+  const cardInstallmentsQuery = useQuery({
+    queryKey: ["card_installments", "card-show", userCardId],
+    queryFn: () => listCardInstallmentIndex({ all_month_years: true, user_card_id: userCardId! }),
+    enabled: view === "show" && userCardId !== undefined,
+  });
+  const cardRows = cardInstallmentsQuery.data?.rows ?? [];
 
   const cardsCatalog = Array.isArray(cardsCatalogQuery.data) ? cardsCatalogQuery.data : [];
   const accounts = Array.isArray(accountsQuery.data) ? accountsQuery.data : [];
@@ -391,84 +411,185 @@ export function UserCardsPage({
   }
 
   if (view === "show") {
+    const linkedBankAcc =
+      detail?.user_bank_account_id !== null && detail?.user_bank_account_id !== undefined
+        ? accounts.find((a) => a.id === detail.user_bank_account_id)
+        : undefined;
+    const categoryBreakdowns = detail
+      ? aggregateCategoryBreakdowns(
+          cardRows,
+          (catId) => `/card-transactions?user_card_id=${detail.id}&category_id=${catId}`,
+          (catName, builtIn) => translateCategoryName(catName, builtIn, locale),
+        )
+      : [];
+    const entityBreakdowns = detail
+      ? aggregateEntityBreakdowns(
+          cardRows,
+          (entId) => `/card-transactions?user_card_id=${detail.id}&entity_id=${entId}`,
+        )
+      : [];
+
     return (
-      <FormScreenShell
-        title={detail ? `${detail.card_brand_name} - ${detail.name}` : t.userCardsTitle}
-        backTo="/cards"
-        errorText={errorText}
-      >
+      <div className="w-full space-y-4">
         {detail ? (
-          <div className="space-y-5 text-sm">
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div>
-                <div className="text-xs text-muted-foreground">{t.cardKindLabel}</div>
-                <Badge variant="outline" className="mt-1">
+          <ShowDashboardShell
+            title={detail.name}
+            badges={
+              <>
+                <StatusBadge active={detail.active} />
+                <span className="rounded-full bg-sky-100 px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-sky-900 dark:bg-sky-950/60 dark:text-sky-200">
                   {detail.card_kind}
-                </Badge>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">Status</div>
-                <div className="mt-1">
-                  <StatusBadge active={detail.active} />
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{isPt ? "Transações" : "Transactions"}</div>
-                {detail.card_transactions_count > 0 ? (
+                </span>
+                <span className="rounded-full border border-border bg-background px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                  {detail.card_brand_name}
+                </span>
+              </>
+            }
+            actions={
+              <>
+                <SafeLink
+                  to="/cards"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  {t.backLabel}
+                </SafeLink>
+                <SafeLink
+                  to={`/audits?item_type=UserCard&item_id=${detail.id}`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                >
+                  <History className="h-3.5 w-3.5" />
+                  {isPt ? "Histórico" : "History"}
+                </SafeLink>
+                {detail.card_transactions_count > 0 && (
                   <SafeLink
                     to={`/card-transactions?user_card_id=${detail.id}&all_months=1`}
-                    className="font-semibold text-indigo-600 hover:underline dark:text-sky-400"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
                   >
-                    {detail.card_transactions_count}
+                    <ListFilter className="h-3.5 w-3.5" />
+                    {isPt ? "Ver transações" : "View transactions"}
                   </SafeLink>
+                )}
+                <SafeLink
+                  to={`/cards/${detail.id}/edit`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-sky-500 bg-sky-100 px-3 text-sm font-medium text-sky-900 hover:bg-sky-500 hover:text-white dark:bg-sky-950/60 dark:text-sky-200"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  {t.editLabel}
+                </SafeLink>
+                {detail.card_transactions_count === 0 && (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    onClick={() => setDeleteTarget(detail)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {t.deleteItem}
+                  </Button>
+                )}
+              </>
+            }
+          >
+            <ShowSectionCard title={isPt ? "Resumo" : "Summary"}>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <ShowStatCard
+                  label={isPt ? "Transações" : "Transactions"}
+                  value={detail.card_transactions_count}
+                />
+                <ShowStatCard
+                  label={isPt ? "Gasto" : "Spent"}
+                  value={formatCents(detail.card_transactions_total, intlLocale)}
+                  emphasis
+                />
+                <ShowStatCard
+                  label="Status"
+                  value={detail.active ? (isPt ? "Ativo" : "Active") : isPt ? "Inativo" : "Inactive"}
+                />
+                <ShowStatCard label={isPt ? "Cartão" : "Card"} value={detail.card_brand_name} />
+                {detail.card_kind === "credit" ? (
+                  <>
+                    <ShowStatCard
+                      label={isPt ? "Fechamento" : "Closing date"}
+                      value={formatShorterDate(detail.current_closing_date, locale)}
+                    />
+                    <ShowStatCard
+                      label={isPt ? "Vencimento" : "Due date"}
+                      value={formatShorterDate(detail.current_due_date, locale)}
+                    />
+                    <ShowStatCard
+                      label={isPt ? "Gasto mínimo" : "Min spend"}
+                      value={
+                        detail.min_spend !== null ? formatCents(detail.min_spend, intlLocale) : "-"
+                      }
+                      emphasis
+                    />
+                    <ShowStatCard
+                      label={isPt ? "Limite" : "Credit limit"}
+                      value={
+                        detail.credit_limit !== null
+                          ? formatCents(detail.credit_limit, intlLocale)
+                          : "-"
+                      }
+                      emphasis
+                    />
+                  </>
+                ) : detail.card_kind === "debit" ? (
+                  <ShowStatCard
+                    label={t.bankAccountLabel}
+                    value={linkedBankAcc?.name ?? linkedBankAcc?.bank_name ?? "-"}
+                  />
                 ) : (
-                  <span>0</span>
+                  <ShowStatCard
+                    label={t.cardKindLabel}
+                    value={isPt ? "Pré-pago" : "Prepaid spending only"}
+                  />
                 )}
               </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{isPt ? "Gasto" : "Spent"}</div>
-                <div className="font-mono font-semibold">
-                  {formatCents(detail.card_transactions_total, intlLocale)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{isPt ? "Fechamento" : "Closing date"}</div>
-                <div className="font-mono">{detail.current_closing_date ?? "-"}</div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{isPt ? "Vencimento" : "Due date"}</div>
-                <div className="font-mono">{detail.current_due_date ?? "-"}</div>
-              </div>
-              {detail.card_kind === "credit" && (
-                <div>
-                  <div className="text-xs text-muted-foreground">{isPt ? "Limite" : "Credit limit"}</div>
-                  <div className="font-mono">
-                    {detail.credit_limit !== null ? formatCents(detail.credit_limit, intlLocale) : "-"}
-                  </div>
-                </div>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-              <SafeLink
-                to={`/cards/${detail.id}/edit`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                {t.editLabel}
-              </SafeLink>
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                onClick={() => setDeleteTarget(detail)}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                {t.deleteItem}
-              </Button>
-            </div>
-          </div>
+            </ShowSectionCard>
+
+            {detail.card_kind === "credit" && (
+              <ShowSectionCard title={isPt ? "Referências" : "References"}>
+                <ReferencesYearCarousel
+                  references={references}
+                  locale={locale}
+                  isPt={isPt}
+                  emptyLabel={t.noTransactions}
+                />
+              </ShowSectionCard>
+            )}
+
+            <ShowSectionCard title={isPt ? "Movimentação do Cartão" : "Card Movement"}>
+              <MonthlyTrendSection
+                cardRows={cardRows}
+                intlLocale={intlLocale}
+                isPt={isPt}
+                emptyLabel={t.noTransactions}
+              />
+            </ShowSectionCard>
+
+            <ShowSectionCard title={t.subCategories} defaultOpen={false}>
+              <AllocationBreakdownGrid
+                entries={categoryBreakdowns}
+                intlLocale={intlLocale}
+                isPt={isPt}
+                emptyLabel={t.noTransactions}
+              />
+            </ShowSectionCard>
+
+            <ShowSectionCard title={t.subEntities} defaultOpen={false}>
+              <AllocationBreakdownGrid
+                entries={entityBreakdowns}
+                intlLocale={intlLocale}
+                isPt={isPt}
+                emptyLabel={t.noTransactions}
+              />
+            </ShowSectionCard>
+          </ShowDashboardShell>
         ) : (
-          <p className="text-sm text-muted-foreground">Loading...</p>
+          <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">
+            Loading...
+          </div>
         )}
         <ConfirmDeleteDialog
           open={deleteTarget !== null}
@@ -477,7 +598,7 @@ export function UserCardsPage({
           onClose={() => setDeleteTarget(null)}
           onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
         />
-      </FormScreenShell>
+      </div>
     );
   }
 

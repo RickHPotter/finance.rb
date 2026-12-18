@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FolderPlus, GitMerge, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, FolderPlus, GitMerge, ListFilter, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ColourPickerField } from "@/components/ColourPickerField";
 import {
@@ -11,6 +11,16 @@ import {
 } from "@/components/DataResourceTable";
 import { ModalDialog } from "@/components/ModalDialog";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
+import {
+  MonthlyTrendSection,
+  PieBreakdownSection,
+  ShowDashboardShell,
+  ShowSectionCard,
+  ShowStatCard,
+  aggregateAccountBreakdowns,
+  aggregateCardBreakdowns,
+  aggregateEntityBreakdowns,
+} from "@/components/ShowDashboard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,6 +31,8 @@ import {
   applyCategoryMergeApi,
   createCategoryApi,
   deleteCategoryApi,
+  listCardInstallmentIndex,
+  listCashInstallmentIndex,
   listCategories,
   previewCategoryMergeApi,
   updateCategoryApi,
@@ -87,6 +99,21 @@ export function CategoriesPage({
     (c) => c.parent_category_id === null && c.id !== categoryId,
   );
   const detail = categoryId !== undefined ? categories.find((c) => c.id === categoryId) : undefined;
+
+  const catCashQuery = useQuery({
+    queryKey: ["cash_installments", "category-show", categoryId],
+    queryFn: () =>
+      listCashInstallmentIndex({ all_month_years: true, category_ids: [categoryId!] }),
+    enabled: view === "show" && categoryId !== undefined,
+  });
+  const catCardQuery = useQuery({
+    queryKey: ["card_installments", "category-show", categoryId],
+    queryFn: () =>
+      listCardInstallmentIndex({ all_month_years: true, category_ids: [categoryId!] }),
+    enabled: view === "show" && categoryId !== undefined,
+  });
+  const catCashRows = catCashQuery.data?.rows ?? [];
+  const catCardRows = catCardQuery.data?.rows ?? [];
 
   useEffect(() => {
     if (view === "edit" && detail) {
@@ -316,108 +343,205 @@ export function CategoriesPage({
     const detailDisplayName = detail
       ? translateCategoryName(detail.category_name, detail.built_in, locale)
       : undefined;
+    const parentCat =
+      detail?.parent_category_id !== null && detail?.parent_category_id !== undefined
+        ? categories.find((c) => c.id === detail.parent_category_id)
+        : undefined;
+    const entityBreakdowns = detail
+      ? aggregateEntityBreakdowns(
+          [...catCashRows, ...catCardRows],
+          (entId) => `/entities/${entId}`,
+        )
+      : [];
+    const accountBreakdowns = detail
+      ? aggregateAccountBreakdowns(
+          catCashRows,
+          (accId) => `/cash?user_bank_account_id=${accId}&category_id=${detail.id}`,
+        )
+      : [];
+    const cardBreakdowns = detail
+      ? aggregateCardBreakdowns(
+          catCardRows,
+          (cardId) => `/card-transactions?user_card_id=${cardId}&category_id=${detail.id}`,
+        )
+      : [];
+
+    const canDestroyCategory =
+      Boolean(detail) &&
+      !detail!.built_in &&
+      Number(detail!.rollup_cash_transactions_count) === 0 &&
+      Number(detail!.rollup_card_transactions_count) === 0;
+
     return (
-      <FormScreenShell
-        title={detailDisplayName ?? t.categoriesHierarchyTitle}
-        backTo="/categories"
-        errorText={notice}
-      >
+      <div className="w-full space-y-4">
         {detail ? (
-          <div className="space-y-5 text-sm">
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div>
-                <div className="text-xs text-muted-foreground">Category</div>
+          <ShowDashboardShell
+            title={detailDisplayName ?? t.categoriesHierarchyTitle}
+            badges={
+              <>
+                <StatusBadge active={detail.active} />
                 <span
-                  className="mt-1 inline-block rounded px-2.5 py-0.5 text-xs font-medium"
+                  className="inline-flex items-center rounded-full px-3 py-1 text-xs font-bold uppercase tracking-[0.14em]"
                   style={{ backgroundColor: detail.colour, color: detail.resolved_text_colour }}
                 >
                   {detailDisplayName}
                 </span>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">Status</div>
-                <div className="mt-1">
-                  <StatusBadge active={detail.active} />
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">WCAG Contrast</div>
-                <div className="font-mono">{detail.colour_contrast_ratio.toFixed(1)}:1</div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">Card Count / Spent</div>
-                <div className="flex items-center gap-2 font-mono">
-                  {detail.rollup_card_transactions_count > 0 ? (
-                    <SafeLink
-                      to={`/card-transactions?category_id=${detail.id}`}
-                      className="font-semibold text-indigo-600 hover:underline dark:text-sky-400"
-                    >
-                      {detail.rollup_card_transactions_count}
-                    </SafeLink>
-                  ) : (
-                    <span>0</span>
-                  )}
-                  <span className="text-muted-foreground">
-                    ({formatCents(Number(detail.rollup_card_transactions_total), intlLocale)})
-                  </span>
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">Cash Count / Spent</div>
-                <div className="flex items-center gap-2 font-mono">
-                  {detail.rollup_cash_transactions_count > 0 ? (
-                    <SafeLink
-                      to={`/cash?category_id=${detail.id}`}
-                      className="font-semibold text-indigo-600 hover:underline dark:text-sky-400"
-                    >
-                      {detail.rollup_cash_transactions_count}
-                    </SafeLink>
-                  ) : (
-                    <span>0</span>
-                  )}
-                  <span className="text-muted-foreground">
-                    ({formatCents(Number(detail.rollup_cash_transactions_total), intlLocale)})
-                  </span>
-                </div>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-              {!detail.built_in && (
+                {parentCat && (
+                  <SafeLink
+                    to={`/categories/${parentCat.id}`}
+                    className="rounded-full border border-border bg-background px-3 py-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
+                  >
+                    {translateCategoryName(parentCat.category_name, parentCat.built_in, locale)}
+                  </SafeLink>
+                )}
+              </>
+            }
+            actions={
+              <>
                 <SafeLink
-                  to={`/categories/${detail.id}/edit`}
+                  to="/categories"
                   className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
                 >
-                  <Pencil className="h-3.5 w-3.5" />
-                  {t.editLabel}
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  {t.backLabel}
                 </SafeLink>
-              )}
-              {detail.parent_category_id === null && (
-                <SafeLink
-                  to={`/categories/new?parent_category_id=${detail.id}`}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
-                >
-                  <FolderPlus className="h-3.5 w-3.5" />
-                  {isPt ? "Subcategoria" : "Add subcategory"}
-                </SafeLink>
-              )}
-              {!detail.built_in && (
-                <>
-                  <Button type="button" variant="outline" size="sm" onClick={() => openMergeModal(detail.id)}>
-                    <GitMerge className="h-3.5 w-3.5" />
-                    {t.categoryMergeTitle}
-                  </Button>
-                  <Button type="button" variant="destructive" size="sm" onClick={() => setDeleteTarget(detail)}>
+                {Number(detail.rollup_cash_transactions_count) > 0 && (
+                  <SafeLink
+                    to={`/cash?category_id=${detail.id}`}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                  >
+                    <ListFilter className="h-3.5 w-3.5" />
+                    {isPt ? "Ver em Caixa" : "View cash transactions"}
+                  </SafeLink>
+                )}
+                {Number(detail.rollup_card_transactions_count) > 0 && (
+                  <SafeLink
+                    to={`/card-transactions?category_id=${detail.id}`}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                  >
+                    <ListFilter className="h-3.5 w-3.5" />
+                    {isPt ? "Ver em Cartão" : "View card transactions"}
+                  </SafeLink>
+                )}
+                {!detail.built_in && (
+                  <SafeLink
+                    to={`/categories/${detail.id}/edit`}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-sky-500 bg-sky-100 px-3 text-sm font-medium text-sky-900 hover:bg-sky-500 hover:text-white dark:bg-sky-950/60 dark:text-sky-200"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    {t.editLabel}
+                  </SafeLink>
+                )}
+                {detail.parent_category_id === null && (
+                  <SafeLink
+                    to={`/categories/new?parent_category_id=${detail.id}`}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                  >
+                    <FolderPlus className="h-3.5 w-3.5" />
+                    {isPt ? "Subcategoria" : "Add subcategory"}
+                  </SafeLink>
+                )}
+                {canDestroyCategory && (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    onClick={() => setDeleteTarget(detail)}
+                  >
                     <Trash2 className="h-3.5 w-3.5" />
                     {t.deleteItem}
                   </Button>
-                </>
-              )}
-            </div>
-          </div>
+                )}
+              </>
+            }
+          >
+            <ShowSectionCard title={isPt ? "Detalhes" : "Details"}>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <ShowStatCard label={isPt ? "Categoria" : "Category"} value={detailDisplayName} />
+                <ShowStatCard
+                  label="Status"
+                  value={detail.active ? (isPt ? "Ativo" : "Active") : isPt ? "Inativo" : "Inactive"}
+                />
+                <ShowStatCard
+                  label={isPt ? "Tipo" : "Type"}
+                  value={detail.built_in ? (isPt ? "Interna" : "Built In") : isPt ? "Personalizada" : "Custom"}
+                />
+                <ShowStatCard
+                  label={isPt ? "Subcategorias" : "Subcategories"}
+                  value={detail.subcategories_count}
+                />
+                <ShowStatCard
+                  label={isPt ? "Transações Caixa" : "Cash Transactions"}
+                  value={Number(detail.rollup_cash_transactions_count)}
+                />
+                <ShowStatCard
+                  label={isPt ? "Total Caixa" : "Cash Total"}
+                  value={formatCents(Number(detail.rollup_cash_transactions_total), intlLocale)}
+                  emphasis
+                />
+                <ShowStatCard
+                  label={isPt ? "Transações Cartão" : "Card Transactions"}
+                  value={Number(detail.rollup_card_transactions_count)}
+                />
+                <ShowStatCard
+                  label={isPt ? "Total Cartão" : "Card Total"}
+                  value={formatCents(Number(detail.rollup_card_transactions_total), intlLocale)}
+                  emphasis
+                />
+              </div>
+            </ShowSectionCard>
+
+            <ShowSectionCard title={isPt ? "Tendência de Alocação" : "Allocation Trend"}>
+              <MonthlyTrendSection
+                cashRows={catCashRows}
+                cardRows={catCardRows}
+                intlLocale={intlLocale}
+                isPt={isPt}
+                emptyLabel={t.noTransactions}
+              />
+            </ShowSectionCard>
+
+            <ShowSectionCard title={t.subEntities}>
+              <PieBreakdownSection
+                entries={entityBreakdowns}
+                intlLocale={intlLocale}
+                emptyLabel={t.noTransactions}
+              />
+            </ShowSectionCard>
+
+            <ShowSectionCard title={t.bankAccountsTitle}>
+              <PieBreakdownSection
+                entries={accountBreakdowns}
+                intlLocale={intlLocale}
+                emptyLabel={t.noTransactions}
+              />
+            </ShowSectionCard>
+
+            <ShowSectionCard title={t.userCardsTitle}>
+              <PieBreakdownSection
+                entries={cardBreakdowns}
+                intlLocale={intlLocale}
+                emptyLabel={t.noTransactions}
+              />
+            </ShowSectionCard>
+          </ShowDashboardShell>
         ) : (
-          <p className="text-sm text-muted-foreground">Loading...</p>
+          <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">
+            Loading...
+          </div>
         )}
-      </FormScreenShell>
+        <ConfirmDeleteDialog
+          open={deleteTarget !== null}
+          targetName={
+            deleteTarget
+              ? translateCategoryName(deleteTarget.category_name, deleteTarget.built_in, locale)
+              : null
+          }
+          pending={deleteMutation.isPending}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+        />
+      </div>
     );
   }
 

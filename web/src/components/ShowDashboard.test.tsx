@@ -1,0 +1,385 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { type ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  ReferencesYearCarousel,
+  ShowSectionCard,
+} from "@/components/ShowDashboard";
+import { setAccessToken } from "@/lib/api";
+import { AuthProvider } from "@/lib/auth-context";
+import { NotificationProvider } from "@/lib/notifications";
+import { BankAccountsPage } from "@/routes/BankAccountsPage";
+import { CategoriesPage } from "@/routes/CategoriesPage";
+import { EntitiesPage } from "@/routes/EntitiesPage";
+import { UserCardsPage } from "@/routes/UserCardsPage";
+
+function jsonResp(payload: unknown) {
+  return Promise.resolve(
+    new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }),
+  );
+}
+
+function renderWithProviders(ui: ReactNode) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <NotificationProvider>{ui}</NotificationProvider>
+      </AuthProvider>
+    </QueryClientProvider>,
+  );
+}
+
+function mockShowFetch() {
+  return vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+    const url = typeof input === "string" ? input : input.toString();
+    if (url.endsWith("/api/v1/auth/me")) {
+      return jsonResp({
+        user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
+        profile: {
+          id: 1,
+          display_name: "Alice",
+          first_name: "Alice",
+          last_name: null,
+          locale: "en",
+          timezone: "UTC",
+          sex: "not_specified",
+        },
+        preference: null,
+        active_context: null,
+      });
+    }
+    if (url.endsWith("/api/v1/banks")) {
+      return jsonResp([{ id: 1, bank_name: "Nubank" }]);
+    }
+    if (url.endsWith("/api/v1/cards")) {
+      return jsonResp([{ id: 1, card_name: "Mastercard" }]);
+    }
+    if (url.endsWith("/api/v1/user_bank_accounts/1")) {
+      return jsonResp({
+        id: 1,
+        bank_id: 1,
+        bank_name: "Nubank",
+        name: "Main Checking",
+        agency_number: 1,
+        account_number: 12345,
+        active: true,
+        balance: 250000,
+        cash_transactions_count: 1,
+        cash_transactions_total: -5000,
+        income_total: 0,
+        outcome_total: -5000,
+      });
+    }
+    if (url.endsWith("/api/v1/user_bank_accounts")) {
+      return jsonResp([]);
+    }
+    if (url.endsWith("/api/v1/user_cards/5")) {
+      return jsonResp({
+        id: 5,
+        card_id: 1,
+        card_brand_name: "Mastercard",
+        name: "Nubank Violeta",
+        card_kind: "credit",
+        due_date_day: 10,
+        days_until_due_date: 7,
+        min_spend: 100000,
+        credit_limit: 500000,
+        user_bank_account_id: null,
+        active: true,
+        card_transactions_count: 1,
+        card_transactions_total: -12000,
+        current_closing_date: "2026-12-03",
+        current_due_date: "2026-12-10",
+      });
+    }
+    if (url.endsWith("/api/v1/user_cards/5/references")) {
+      return jsonResp([
+        {
+          id: 11,
+          user_card_id: 5,
+          context_id: 1,
+          month: 12,
+          year: 2026,
+          reference_closing_date: "2026-12-03",
+          reference_date: "2026-12-10",
+        },
+        {
+          id: 12,
+          user_card_id: 5,
+          context_id: 1,
+          month: 1,
+          year: 2027,
+          reference_closing_date: "2027-01-03",
+          reference_date: "2027-01-10",
+        },
+      ]);
+    }
+    if (url.endsWith("/api/v1/categories")) {
+      return jsonResp({
+        categories: [
+          {
+            id: 10,
+            category_name: "Groceries",
+            built_in: false,
+            active: true,
+            colour: "#16a34a",
+            text_colour_mode: "automatic",
+            text_colour: null,
+            resolved_text_colour: "#ffffff",
+            colour_contrast_ratio: 4.8,
+            parent_category_id: null,
+            subtree_ids: [10],
+            subcategories_count: 0,
+            rollup_card_transactions_count: 1,
+            rollup_card_transactions_total: -12000,
+            rollup_cash_transactions_count: 1,
+            rollup_cash_transactions_total: -5000,
+          },
+        ],
+      });
+    }
+    if (url.endsWith("/api/v1/entities/7")) {
+      return jsonResp({
+        id: 7,
+        entity_name: "Market",
+        built_in: false,
+        active: true,
+        friendship_id: null,
+        avatar_name: "people/1.png",
+        card_transactions_count: 1,
+        card_transactions_total: -12000,
+        cash_transactions_count: 1,
+        cash_transactions_total: -5000,
+      });
+    }
+    if (url.endsWith("/api/v1/entities")) {
+      return jsonResp({ entities: [] });
+    }
+    if (url.includes("/api/v1/cash_installments")) {
+      return jsonResp({
+        rows: [
+          {
+            installment_id: 101,
+            cash_transaction_id: 201,
+            user_bank_account_id: 1,
+            user_bank_account_name: "Main Checking",
+            user_card_id: null,
+            cash_transaction_type: "ordinary",
+            description: "Supermarket",
+            comment: null,
+            installment_date: "2026-12-10",
+            installment_time: "09:00",
+            transaction_date: "2026-12-10",
+            month: 12,
+            year: 2026,
+            number: 1,
+            cash_installments_count: 1,
+            price: -5000,
+            transaction_price: -5000,
+            balance: 250000,
+            paid: true,
+            transaction_paid: true,
+            order_id: 1,
+            investment_type_id: null,
+            can_be_destroyed: true,
+            categories: [
+              {
+                id: 10,
+                category_name: "Groceries",
+                built_in: false,
+                colour: "#16a34a",
+                resolved_text_colour: "#ffffff",
+                parent_category_id: null,
+                parent_category_name: null,
+                parent_built_in: false,
+              },
+            ],
+            entities: [
+              {
+                id: 7,
+                entity_name: "Market",
+                avatar_name: "people/1.png",
+                exchanges_count: 0,
+                price_to_be_returned: 0,
+                exchange_bound_type: null,
+              },
+            ],
+            line_items: [],
+            attachments_count: 0,
+          },
+        ],
+        month_year_counts: [],
+        available_years: [2026],
+        default_month_year: 202612,
+        active_month_years: [202612],
+        total_filtered_cents: -5000,
+      });
+    }
+    if (url.includes("/api/v1/card_installments")) {
+      return jsonResp({
+        rows: [
+          {
+            installment_id: 301,
+            card_transaction_id: 401,
+            user_card_id: 5,
+            user_card_name: "Nubank Violeta",
+            description: "Pharmacy",
+            comment: null,
+            installment_date: "2026-12-12",
+            installment_time: "14:00",
+            transaction_date: "2026-12-12",
+            month: 12,
+            year: 2026,
+            number: 1,
+            card_installments_count: 1,
+            price: -12000,
+            transaction_price: -12000,
+            paid: false,
+            transaction_paid: false,
+            categories: [
+              {
+                id: 10,
+                category_name: "Groceries",
+                built_in: false,
+                colour: "#16a34a",
+                resolved_text_colour: "#ffffff",
+                parent_category_id: null,
+                parent_category_name: null,
+                parent_built_in: false,
+              },
+            ],
+            entities: [
+              {
+                id: 7,
+                entity_name: "Market",
+                avatar_name: "people/1.png",
+                exchanges_count: 0,
+                price_to_be_returned: 0,
+                exchange_bound_type: null,
+              },
+            ],
+            line_items: [],
+            attachments_count: 0,
+          },
+        ],
+        month_year_counts: [],
+        available_years: [2026],
+        default_month_year: 202612,
+        active_month_years: [202612],
+        pay_in_advance_windows: [],
+        total_filtered_cents: -12000,
+      });
+    }
+    return jsonResp({});
+  });
+}
+
+describe("Group A (#show) Dashboard Parity", () => {
+  afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it("toggles ShowSectionCard content and switches ReferencesYearCarousel years", () => {
+    renderWithProviders(
+      <>
+        <ShowSectionCard title="Breakdown" defaultOpen={false}>
+          <p>Inner breakdown content</p>
+        </ShowSectionCard>
+        <ReferencesYearCarousel
+          references={[
+            {
+              id: 1,
+              user_card_id: 5,
+              context_id: 1,
+              month: 12,
+              year: 2026,
+              reference_closing_date: "2026-12-03",
+              reference_date: "2026-12-10",
+            },
+            {
+              id: 2,
+              user_card_id: 5,
+              context_id: 1,
+              month: 1,
+              year: 2027,
+              reference_closing_date: "2027-01-03",
+              reference_date: "2027-01-10",
+            },
+          ]}
+          locale="en"
+          isPt={false}
+          emptyLabel="Empty"
+        />
+      </>,
+    );
+
+    expect(screen.queryByText("Inner breakdown content")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Breakdown" }));
+    expect(screen.getByText("Inner breakdown content")).toBeInTheDocument();
+
+    expect(screen.getByText("12/2026")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("01/2027")).toBeInTheDocument();
+  });
+
+  it("renders A1 BankAccountsPage #show with Summary, Account Movement, and collapsible Categories/Entities", async () => {
+    setAccessToken("test-token");
+    mockShowFetch();
+    renderWithProviders(<BankAccountsPage view="show" accountId={1} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Main Checking" })).toBeInTheDocument();
+    });
+    expect(screen.getByRole("link", { name: "View transactions" })).toHaveAttribute(
+      "href",
+      "/cash?user_bank_account_id=1",
+    );
+    expect(screen.getByRole("link", { name: "History" })).toHaveAttribute(
+      "href",
+      "/audits?item_type=UserBankAccount&item_id=1",
+    );
+    expect(screen.getByText("Account Movement")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Categories" }));
+    expect(await screen.findByText("Groceries")).toBeInTheDocument();
+  });
+
+  it("renders A2 UserCardsPage #show with Summary, References carousel, Card Movement, and Categories/Entities", async () => {
+    setAccessToken("test-token");
+    mockShowFetch();
+    renderWithProviders(<UserCardsPage view="show" userCardId={5} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Nubank Violeta" })).toBeInTheDocument();
+      expect(screen.getByText("12/2026")).toBeInTheDocument();
+    });
+    expect(screen.getByText("References")).toBeInTheDocument();
+    expect(screen.getByText("Card Movement")).toBeInTheDocument();
+  });
+
+  it("renders A3 CategoriesPage #show and A4 EntitiesPage #show with Allocation Trend and Pie Breakdowns", async () => {
+    setAccessToken("test-token");
+    mockShowFetch();
+    renderWithProviders(<CategoriesPage view="show" categoryId={10} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Groceries" })).toBeInTheDocument();
+    });
+    expect(screen.getByText("Allocation Trend")).toBeInTheDocument();
+    expect(await screen.findByText("Market")).toBeInTheDocument();
+
+    cleanup();
+    renderWithProviders(<EntitiesPage view="show" entityId={7} />);
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Market" })).toBeInTheDocument();
+    });
+    expect(screen.getByText("Allocation Trend")).toBeInTheDocument();
+    expect(await screen.findByText("Groceries")).toBeInTheDocument();
+  });
+});

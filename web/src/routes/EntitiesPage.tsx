@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { GitMerge, Pencil, Trash2, User } from "lucide-react";
+import { ArrowLeft, GitMerge, ListFilter, Pencil, Trash2, User } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   ConfirmDeleteDialog,
@@ -10,6 +10,16 @@ import {
 } from "@/components/DataResourceTable";
 import { ModalDialog } from "@/components/ModalDialog";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
+import {
+  MonthlyTrendSection,
+  PieBreakdownSection,
+  ShowDashboardShell,
+  ShowSectionCard,
+  ShowStatCard,
+  aggregateAccountBreakdowns,
+  aggregateCardBreakdowns,
+  aggregateCategoryBreakdowns,
+} from "@/components/ShowDashboard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,12 +31,14 @@ import {
   createEntityApi,
   deleteEntityApi,
   getEntity,
+  listCardInstallmentIndex,
+  listCashInstallmentIndex,
   listEntities,
   previewEntityMergeApi,
   updateEntityApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { getTranslations, translateErrorKey } from "@/lib/i18n";
+import { getTranslations, translateCategoryName, translateErrorKey } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
 import type { EntityDto } from "@/types/generated/EntityDto";
@@ -99,6 +111,19 @@ export function EntitiesPage({
     ? entitiesQuery.data.entities
     : [];
   const detail = detailQuery.data ?? entities.find((e) => e.id === entityId);
+
+  const entCashQuery = useQuery({
+    queryKey: ["cash_installments", "entity-show", entityId],
+    queryFn: () => listCashInstallmentIndex({ all_month_years: true, entity_ids: [entityId!] }),
+    enabled: view === "show" && entityId !== undefined,
+  });
+  const entCardQuery = useQuery({
+    queryKey: ["card_installments", "entity-show", entityId],
+    queryFn: () => listCardInstallmentIndex({ all_month_years: true, entity_ids: [entityId!] }),
+    enabled: view === "show" && entityId !== undefined,
+  });
+  const entCashRows = entCashQuery.data?.rows ?? [];
+  const entCardRows = entCardQuery.data?.rows ?? [];
 
   useEffect(() => {
     if (view === "edit" && detail) {
@@ -253,93 +278,198 @@ export function EntitiesPage({
   }
 
   if (view === "show") {
+    const categoryBreakdowns = detail
+      ? aggregateCategoryBreakdowns(
+          [...entCashRows, ...entCardRows],
+          (catId) => `/categories/${catId}`,
+          (catName, builtIn) => translateCategoryName(catName, builtIn, locale),
+        )
+      : [];
+    const accountBreakdowns = detail
+      ? aggregateAccountBreakdowns(
+          entCashRows,
+          (accId) => `/cash?user_bank_account_id=${accId}&entity_id=${detail.id}`,
+        )
+      : [];
+    const cardBreakdowns = detail
+      ? aggregateCardBreakdowns(
+          entCardRows,
+          (cardId) => `/card-transactions?user_card_id=${cardId}&entity_id=${detail.id}`,
+        )
+      : [];
+
+    const canDestroyEntity =
+      Boolean(detail) &&
+      !detail!.built_in &&
+      !detail!.friendship_id &&
+      detail!.cash_transactions_count === 0 &&
+      detail!.card_transactions_count === 0;
+
     return (
-      <FormScreenShell
-        title={detail?.entity_name ?? t.entitiesTitle}
-        backTo="/entities"
-        errorText={errorText}
-      >
+      <div className="w-full space-y-4">
         {detail ? (
-          <div className="space-y-5 text-sm">
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div className="flex items-center gap-2.5">
-                <EntityIconBadge entity={detail} />
-                <div>
-                  <div className="text-xs text-muted-foreground">{t.entitiesTitle}</div>
-                  <div className="font-medium">{detail.entity_name}</div>
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">Status</div>
-                <div className="mt-1">
-                  <StatusBadge active={detail.active} />
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">Card Count / Spent</div>
-                <div className="flex items-center gap-2 font-mono">
-                  {detail.card_transactions_count > 0 ? (
-                    <SafeLink
-                      to={`/card-transactions?entity_id=${detail.id}`}
-                      className="font-semibold text-indigo-600 hover:underline dark:text-sky-400"
-                    >
-                      {detail.card_transactions_count}
-                    </SafeLink>
-                  ) : (
-                    <span>0</span>
-                  )}
-                  <span className="text-muted-foreground">
-                    ({formatCents(detail.card_transactions_total, intlLocale)})
-                  </span>
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">Cash Count / Spent</div>
-                <div className="flex items-center gap-2 font-mono">
-                  {detail.cash_transactions_count > 0 ? (
-                    <SafeLink
-                      to={`/cash?entity_id=${detail.id}`}
-                      className="font-semibold text-indigo-600 hover:underline dark:text-sky-400"
-                    >
-                      {detail.cash_transactions_count}
-                    </SafeLink>
-                  ) : (
-                    <span>0</span>
-                  )}
-                  <span className="text-muted-foreground">
-                    ({formatCents(detail.cash_transactions_total, intlLocale)})
-                  </span>
-                </div>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-              {!detail.built_in && (
+          <ShowDashboardShell
+            title={detail.entity_name}
+            leading={
+              detail.avatar_name ? (
+                <img
+                  src={`/avatars/${detail.avatar_name}`}
+                  alt={detail.entity_name}
+                  className="size-12 shrink-0 rounded-full border border-border bg-white object-cover"
+                />
+              ) : (
+                <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-full border border-border bg-muted">
+                  <User className="h-5 w-5 text-muted-foreground" />
+                </span>
+              )
+            }
+            badges={
+              <>
+                <StatusBadge active={detail.active} />
+                <span className="rounded-full border border-border bg-background px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                  {detail.built_in
+                    ? isPt
+                      ? "Interna"
+                      : "Built In"
+                    : isPt
+                      ? "Personalizada"
+                      : "Custom"}
+                </span>
+              </>
+            }
+            actions={
+              <>
                 <SafeLink
-                  to={`/entities/${detail.id}/edit`}
+                  to="/entities"
                   className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
                 >
-                  <Pencil className="h-3.5 w-3.5" />
-                  {t.editLabel}
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  {t.backLabel}
                 </SafeLink>
-              )}
-              {!detail.built_in && !detail.friendship_id && (
-                <>
-                  <Button type="button" variant="outline" size="sm" onClick={() => openMergeModal(detail.id)}>
-                    <GitMerge className="h-3.5 w-3.5" />
-                    Merge
-                  </Button>
-                  <Button type="button" variant="destructive" size="sm" onClick={() => setDeleteTarget(detail)}>
+                {detail.cash_transactions_count > 0 && (
+                  <SafeLink
+                    to={`/cash?entity_id=${detail.id}`}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                  >
+                    <ListFilter className="h-3.5 w-3.5" />
+                    {isPt ? "Ver em Caixa" : "View cash transactions"}
+                  </SafeLink>
+                )}
+                {detail.card_transactions_count > 0 && (
+                  <SafeLink
+                    to={`/card-transactions?entity_id=${detail.id}`}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                  >
+                    <ListFilter className="h-3.5 w-3.5" />
+                    {isPt ? "Ver em Cartão" : "View card transactions"}
+                  </SafeLink>
+                )}
+                {!detail.built_in && (
+                  <SafeLink
+                    to={`/entities/${detail.id}/edit`}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-sky-500 bg-sky-100 px-3 text-sm font-medium text-sky-900 hover:bg-sky-500 hover:text-white dark:bg-sky-950/60 dark:text-sky-200"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    {t.editLabel}
+                  </SafeLink>
+                )}
+                {canDestroyEntity && (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    onClick={() => setDeleteTarget(detail)}
+                  >
                     <Trash2 className="h-3.5 w-3.5" />
                     {t.deleteItem}
                   </Button>
-                </>
-              )}
-            </div>
-          </div>
+                )}
+              </>
+            }
+          >
+            <ShowSectionCard title={isPt ? "Detalhes" : "Details"}>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <ShowStatCard label={isPt ? "Entidade" : "Entity"} value={detail.entity_name} />
+                <ShowStatCard
+                  label="Status"
+                  value={detail.active ? (isPt ? "Ativo" : "Active") : isPt ? "Inativo" : "Inactive"}
+                />
+                <ShowStatCard
+                  label={isPt ? "Tipo" : "Type"}
+                  value={detail.built_in ? (isPt ? "Interna" : "Built In") : isPt ? "Personalizada" : "Custom"}
+                />
+                <ShowStatCard
+                  label={isPt ? "Vínculo" : "Friendship"}
+                  value={detail.friendship_id ? `#${detail.friendship_id}` : "-"}
+                />
+                <ShowStatCard
+                  label={isPt ? "Transações Caixa" : "Cash Transactions"}
+                  value={detail.cash_transactions_count}
+                />
+                <ShowStatCard
+                  label={isPt ? "Total Caixa" : "Cash Total"}
+                  value={formatCents(detail.cash_transactions_total, intlLocale)}
+                  emphasis
+                />
+                <ShowStatCard
+                  label={isPt ? "Transações Cartão" : "Card Transactions"}
+                  value={detail.card_transactions_count}
+                />
+                <ShowStatCard
+                  label={isPt ? "Total Cartão" : "Card Total"}
+                  value={formatCents(detail.card_transactions_total, intlLocale)}
+                  emphasis
+                />
+              </div>
+            </ShowSectionCard>
+
+            <ShowSectionCard title={isPt ? "Tendência de Alocação" : "Allocation Trend"}>
+              <MonthlyTrendSection
+                cashRows={entCashRows}
+                cardRows={entCardRows}
+                intlLocale={intlLocale}
+                isPt={isPt}
+                emptyLabel={t.noTransactions}
+              />
+            </ShowSectionCard>
+
+            <ShowSectionCard title={t.subCategories}>
+              <PieBreakdownSection
+                entries={categoryBreakdowns}
+                intlLocale={intlLocale}
+                emptyLabel={t.noTransactions}
+              />
+            </ShowSectionCard>
+
+            <ShowSectionCard title={t.bankAccountsTitle}>
+              <PieBreakdownSection
+                entries={accountBreakdowns}
+                intlLocale={intlLocale}
+                emptyLabel={t.noTransactions}
+              />
+            </ShowSectionCard>
+
+            <ShowSectionCard title={t.userCardsTitle}>
+              <PieBreakdownSection
+                entries={cardBreakdowns}
+                intlLocale={intlLocale}
+                emptyLabel={t.noTransactions}
+              />
+            </ShowSectionCard>
+          </ShowDashboardShell>
         ) : (
-          <p className="text-sm text-muted-foreground">Loading...</p>
+          <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">
+            Loading...
+          </div>
         )}
-      </FormScreenShell>
+        <ConfirmDeleteDialog
+          open={deleteTarget !== null}
+          targetName={deleteTarget?.entity_name ?? null}
+          pending={deleteMutation.isPending}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+        />
+      </div>
     );
   }
 

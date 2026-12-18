@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, History, ListFilter, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import {
@@ -10,6 +10,15 @@ import {
   type ResourceStatusFilter,
 } from "@/components/DataResourceTable";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
+import {
+  AllocationBreakdownGrid,
+  MonthlyTrendSection,
+  ShowDashboardShell,
+  ShowSectionCard,
+  ShowStatCard,
+  aggregateCategoryBreakdowns,
+  aggregateEntityBreakdowns,
+} from "@/components/ShowDashboard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,11 +29,12 @@ import {
   deleteUserBankAccountApi,
   getUserBankAccount,
   listBanks,
+  listCashInstallmentIndex,
   listUserBankAccounts,
   updateUserBankAccountApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { getTranslations, translateErrorKey } from "@/lib/i18n";
+import { getTranslations, translateCategoryName, translateErrorKey } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
 import type { UserBankAccountDto } from "@/types/generated/UserBankAccountDto";
@@ -72,6 +82,14 @@ export function BankAccountsPage({
   const banks = Array.isArray(banksQuery.data) ? banksQuery.data : [];
   const accounts = Array.isArray(accountsQuery.data) ? accountsQuery.data : [];
   const detail = detailQuery.data;
+
+  const accountInstallmentsQuery = useQuery({
+    queryKey: ["cash_installments", "account-show", accountId],
+    queryFn: () =>
+      listCashInstallmentIndex({ all_month_years: true, user_bank_account_id: accountId! }),
+    enabled: view === "show" && accountId !== undefined,
+  });
+  const accountRows = accountInstallmentsQuery.data?.rows ?? [];
 
   useEffect(() => {
     if (view === "edit" && detail) {
@@ -245,82 +263,156 @@ export function BankAccountsPage({
   }
 
   if (view === "show") {
+    const categoryBreakdowns = detail
+      ? aggregateCategoryBreakdowns(
+          accountRows,
+          (catId) => `/cash?user_bank_account_id=${detail.id}&category_id=${catId}`,
+          (catName, builtIn) => translateCategoryName(catName, builtIn, locale),
+        )
+      : [];
+    const entityBreakdowns = detail
+      ? aggregateEntityBreakdowns(
+          accountRows,
+          (entId) => `/cash?user_bank_account_id=${detail.id}&entity_id=${entId}`,
+        )
+      : [];
+
     return (
-      <FormScreenShell
-        title={detail ? `${detail.bank_name} - ${detail.name ?? `#${detail.id}`}` : t.bankAccountsTitle}
-        backTo="/accounts"
-        errorText={errorText}
-      >
+      <div className="w-full space-y-4">
         {detail ? (
-          <div className="space-y-5 text-sm">
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div>
-                <div className="text-xs text-muted-foreground">{isPt ? "Banco" : "Bank"}</div>
-                <div className="font-medium">{detail.bank_name}</div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{isPt ? "Status" : "Status"}</div>
-                <div className="mt-1">
-                  <StatusBadge active={detail.active} />
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{isPt ? "Agência / Conta" : "Agency / Account"}</div>
-                <div className="font-mono">
-                  {detail.agency_number ?? "-"} / {detail.account_number ?? "-"}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{isPt ? "Transações" : "Transactions"}</div>
-                {detail.cash_transactions_count > 0 ? (
+          <ShowDashboardShell
+            title={detail.name || detail.bank_name}
+            badges={
+              <>
+                <StatusBadge active={detail.active} />
+                <span className="rounded-full border border-border bg-background px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                  {detail.bank_name}
+                </span>
+              </>
+            }
+            actions={
+              <>
+                <SafeLink
+                  to="/accounts"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  {t.backLabel}
+                </SafeLink>
+                <SafeLink
+                  to={`/audits?item_type=UserBankAccount&item_id=${detail.id}`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                >
+                  <History className="h-3.5 w-3.5" />
+                  {isPt ? "Histórico" : "History"}
+                </SafeLink>
+                {detail.cash_transactions_count > 0 && (
                   <SafeLink
                     to={`/cash?user_bank_account_id=${detail.id}`}
-                    className="font-semibold text-indigo-600 hover:underline dark:text-sky-400"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
                   >
-                    {detail.cash_transactions_count}
+                    <ListFilter className="h-3.5 w-3.5" />
+                    {isPt ? "Ver transações" : "View transactions"}
                   </SafeLink>
-                ) : (
-                  <span>0</span>
                 )}
+                <SafeLink
+                  to={`/accounts/${detail.id}/edit`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-sky-500 bg-sky-100 px-3 text-sm font-medium text-sky-900 hover:bg-sky-500 hover:text-white dark:bg-sky-950/60 dark:text-sky-200"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  {t.editLabel}
+                </SafeLink>
+                {detail.cash_transactions_count === 0 && (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    onClick={() => setDeleteTarget(detail)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {t.deleteItem}
+                  </Button>
+                )}
+              </>
+            }
+          >
+            <ShowSectionCard title={isPt ? "Resumo" : "Summary"}>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <ShowStatCard
+                  label={isPt ? "Saldo" : "Balance"}
+                  value={formatCents(detail.balance, intlLocale)}
+                  emphasis
+                />
+                <ShowStatCard
+                  label={isPt ? "Transações" : "Transactions"}
+                  value={detail.cash_transactions_count}
+                />
+                <ShowStatCard
+                  label={isPt ? "Total movimentado" : "Total spent"}
+                  value={formatCents(detail.cash_transactions_total, intlLocale)}
+                  emphasis
+                />
+                <ShowStatCard
+                  label="Status"
+                  value={detail.active ? (isPt ? "Ativo" : "Active") : isPt ? "Inativo" : "Inactive"}
+                />
+                <ShowStatCard label={isPt ? "Banco" : "Bank"} value={detail.bank_name} />
+                <ShowStatCard
+                  label={isPt ? "Agência" : "Agency"}
+                  value={detail.agency_number ?? "-"}
+                />
+                <ShowStatCard
+                  label={isPt ? "Conta" : "Account"}
+                  value={detail.account_number ?? "-"}
+                />
+                <ShowStatCard
+                  label={`${t.incomeLabel} / ${t.outcomeLabel}`}
+                  value={
+                    <span className="font-mono text-sm">
+                      <span className="text-emerald-600 dark:text-emerald-400">
+                        {formatCents(detail.income_total, intlLocale)}
+                      </span>
+                      {" / "}
+                      <span className="text-rose-600 dark:text-rose-400">
+                        {formatCents(detail.outcome_total, intlLocale)}
+                      </span>
+                    </span>
+                  }
+                />
               </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{t.incomeLabel}</div>
-                <div className="font-mono text-emerald-600 dark:text-emerald-400">
-                  {formatCents(detail.income_total, intlLocale)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{t.outcomeLabel}</div>
-                <div className="font-mono text-rose-600 dark:text-rose-400">
-                  {formatCents(detail.outcome_total, intlLocale)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{isPt ? "Saldo" : "Balance"}</div>
-                <div className="font-mono font-semibold">{formatCents(detail.balance, intlLocale)}</div>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-              <SafeLink
-                to={`/accounts/${detail.id}/edit`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                {t.editLabel}
-              </SafeLink>
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                onClick={() => setDeleteTarget(detail)}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                {t.deleteItem}
-              </Button>
-            </div>
-          </div>
+            </ShowSectionCard>
+
+            <ShowSectionCard title={isPt ? "Movimentação da Conta" : "Account Movement"}>
+              <MonthlyTrendSection
+                cashRows={accountRows}
+                intlLocale={intlLocale}
+                isPt={isPt}
+                emptyLabel={t.noTransactions}
+              />
+            </ShowSectionCard>
+
+            <ShowSectionCard title={t.subCategories} defaultOpen={false}>
+              <AllocationBreakdownGrid
+                entries={categoryBreakdowns}
+                intlLocale={intlLocale}
+                isPt={isPt}
+                emptyLabel={t.noTransactions}
+              />
+            </ShowSectionCard>
+
+            <ShowSectionCard title={t.subEntities} defaultOpen={false}>
+              <AllocationBreakdownGrid
+                entries={entityBreakdowns}
+                intlLocale={intlLocale}
+                isPt={isPt}
+                emptyLabel={t.noTransactions}
+              />
+            </ShowSectionCard>
+          </ShowDashboardShell>
         ) : (
-          <p className="text-sm text-muted-foreground">Loading...</p>
+          <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">
+            Loading...
+          </div>
         )}
         <ConfirmDeleteDialog
           open={deleteTarget !== null}
@@ -329,7 +421,7 @@ export function BankAccountsPage({
           onClose={() => setDeleteTarget(null)}
           onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
         />
-      </FormScreenShell>
+      </div>
     );
   }
 
