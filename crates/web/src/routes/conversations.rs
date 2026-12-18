@@ -1,20 +1,26 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use axum::response::sse::{Event, KeepAlive, Sse};
 use finance_db::{
     ActionableMessageOutcome, ConversationFilter, ConversationKind, ConversationMutationError,
     ConversationSummaryRow, MessageActionError, MessageRow, get_conversation_with_messages,
-    list_conversations_for_user, mark_conversation_read, perform_message_action,
-    resolve_conversation, send_human_message, update_participant_flags,
+    list_conversation_participant_user_ids, list_conversations_for_user, mark_conversation_read,
+    perform_message_action, resolve_conversation, send_human_message, update_participant_flags,
 };
 use finance_domain::{ErrorCode, MessageActionKind};
 use serde::{Deserialize, Serialize};
+use std::convert::Infallible;
+use std::time::Duration;
+use tokio_stream::StreamExt;
+use tokio_stream::wrappers::BroadcastStream;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::auth::BearerAuth;
 use crate::context::ActiveContext;
 use crate::error::ApiError;
-use crate::state::AppState;
+use crate::state::{AppState, ConversationEvent};
 
 #[derive(Debug, Deserialize)]
 pub struct ConversationListQuery {
@@ -250,6 +256,8 @@ pub async fn send_message(
     .ok_or_else(|| ApiError::not_found("conversation"))?
     .map_err(map_conversation_error)?;
 
+    broadcast_conversation_update(&state, conv_uuid, "message_created").await;
+
     Ok((StatusCode::CREATED, Json(MessageDto::from(&message))))
 }
 
@@ -299,6 +307,8 @@ pub async fn mark_read(
     )
     .await?
     .ok_or_else(|| ApiError::not_found("conversation"))?;
+
+    broadcast_conversation_update(&state, conv_uuid, "conversation_read").await;
 
     Ok(Json(ConversationSummaryDto::from(&updated)))
 }
@@ -385,6 +395,8 @@ pub async fn execute_action(
     .await?
     .map_err(map_message_action_error)?;
 
+    broadcast_conversation_update(&state, conv_uuid, "action_executed").await;
+
     Ok(Json(MessageActionOutcomeDto::from(&outcome)))
 }
 
@@ -407,7 +419,45 @@ async fn update_flag(
     .await?
     .ok_or_else(|| ApiError::not_found("conversation"))?;
 
+    broadcast_conversation_update(&state, conv_uuid, "conversation_updated").await;
+
     Ok(Json(ConversationSummaryDto::from(&updated)))
+}
+
+async fn broadcast_conversation_update(state: &AppState, conv_uuid: Uuid, kind: &str) {
+    if let Ok(recipient_user_ids) =
+        list_conversation_participant_user_ids(&state.db, conv_uuid).await
+    {
+        state.publish_conversation_event(ConversationEvent {
+            conversation_public_id: conv_uuid.to_string(),
+            kind: kind.to_owned(),
+            recipient_user_ids,
+        });
+    }
+}
+
+pub async fn stream(
+    auth: BearerAuth,
+    State(state): State<AppState>,
+) -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
+    let rx = state.conversation_tx.subscribe();
+    let user_id = auth.user_id;
+    let stream = BroadcastStream::new(rx).filter_map(move |item| {
+        let Ok(event) = item else {
+            return None;
+        };
+        if !event.recipient_user_ids.contains(&user_id) {
+            return None;
+        }
+        let payload = serde_json::to_string(&event).unwrap_or_default();
+        Some(Ok(Event::default().event("conversation").data(payload)))
+    });
+
+    Sse::new(stream).keep_alive(
+        KeepAlive::new()
+            .interval(Duration::from_secs(15))
+            .text("keep-alive"),
+    )
 }
 
 #[cfg(test)]
@@ -491,5 +541,18 @@ mod tests {
             Some("CashTransaction")
         );
         assert_eq!(msg_dto.reference_transactable_id, Some(42));
+    }
+
+    #[test]
+    fn conversation_event_serializes_without_recipient_ids() {
+        let event = ConversationEvent {
+            conversation_public_id: "00000000-0000-0000-0000-000000000001".to_owned(),
+            kind: "message_created".to_owned(),
+            recipient_user_ids: vec![1, 4],
+        };
+        let json = serde_json::to_string(&event).expect("serialize event");
+        assert!(json.contains("message_created"));
+        assert!(json.contains("00000000-0000-0000-0000-000000000001"));
+        assert!(!json.contains("recipient_user_ids"));
     }
 }

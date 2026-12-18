@@ -63,6 +63,7 @@ fn auth_and_social_routes() -> Router<AppState> {
             "/conversations",
             get(conversations::index).post(conversations::create),
         )
+        .route("/conversations/stream", get(conversations::stream))
         .route("/conversations/{public_id}", get(conversations::show))
         .route(
             "/conversations/{public_id}/messages",

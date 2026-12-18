@@ -63,6 +63,9 @@ describe("ConversationsPage", () => {
           }),
         );
       }
+      if (url.endsWith("/api/v1/conversations/stream")) {
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
       if (url.endsWith("/api/v1/conversations/c-assist")) {
         return Promise.resolve(
           new Response(
@@ -285,5 +288,182 @@ describe("ConversationsPage", () => {
     await waitFor(() => {
       expect(screen.getByPlaceholderText("Write a message...")).toBeInTheDocument();
     });
+  });
+
+  it("refreshes the open conversation automatically when an SSE broadcast event arrives", async () => {
+    setAccessToken("test-token");
+    let hasIncoming = false;
+    let pushSseEvent: ((chunk: string) => void) | null = null;
+    let closeSse: (() => void) | null = null;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/auth/me")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
+              profile: {
+                id: 1,
+                display_name: "Alice",
+                first_name: "Alice",
+                last_name: null,
+                locale: "en",
+                timezone: "UTC",
+                sex: "not_specified",
+              },
+              preference: null,
+              active_context: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.endsWith("/api/v1/conversations/stream")) {
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            pushSseEvent = (chunk: string) => controller.enqueue(encoder.encode(chunk));
+            closeSse = () => controller.close();
+          },
+        });
+        return Promise.resolve(
+          new Response(stream, {
+            status: 200,
+            headers: { "Content-Type": "text/event-stream" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/friendships")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ friendships: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/conversations/c-human")) {
+        const messages = [
+          {
+            id: 12,
+            user_id: 2,
+            author_email: "bob@example.com",
+            author_display_name: "Bob Sannin",
+            body: "Hey!",
+            headers: null,
+            kind: "human",
+            action_state: null,
+            auto_applied: false,
+            applied_at: null,
+            reverted_at: null,
+            superseded_by_id: null,
+            reference_transactable_type: null,
+            reference_transactable_id: null,
+            created_at: "2026-12-15T10:00:00Z",
+          },
+        ];
+        if (hasIncoming) {
+          messages.push({
+            id: 13,
+            user_id: 2,
+            author_email: "bob@example.com",
+            author_display_name: "Bob Sannin",
+            body: "Live broadcast ping!",
+            headers: null,
+            kind: "human",
+            action_state: null,
+            auto_applied: false,
+            applied_at: null,
+            reverted_at: null,
+            superseded_by_id: null,
+            reference_transactable_type: null,
+            reference_transactable_id: null,
+            created_at: "2026-12-15T10:01:00Z",
+          });
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              conversation: {
+                public_id: "c-human",
+                kind: "human",
+                friendship_public_id: "f-1",
+                scenario_key: null,
+                counterpart_email: "bob@example.com",
+                counterpart_display_name: "Bob Sannin",
+                counterpart_avatar_name: "people/1.png",
+                unread_count: 0,
+                last_message_body: hasIncoming ? "Live broadcast ping!" : "Hey!",
+                last_message_kind: "human",
+                last_message_headers: null,
+                last_message_at: "2026-12-15T10:00:00Z",
+                archived_at: null,
+                muted_at: null,
+              },
+              messages,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            conversations: [
+              {
+                public_id: "c-human",
+                kind: "human",
+                friendship_public_id: "f-1",
+                scenario_key: null,
+                counterpart_email: "bob@example.com",
+                counterpart_display_name: "Bob Sannin",
+                counterpart_avatar_name: "people/1.png",
+                unread_count: 0,
+                last_message_body: hasIncoming ? "Live broadcast ping!" : "Hey!",
+                last_message_kind: "human",
+                last_message_headers: null,
+                last_message_at: "2026-12-15T10:00:00Z",
+                archived_at: null,
+                muted_at: null,
+              },
+            ],
+            total_unread: 0,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <ConversationsPage />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Bob Sannin")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText("Bob Sannin"));
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText("Write a message...")).toBeInTheDocument();
+      expect(pushSseEvent).not.toBeNull();
+    });
+
+    hasIncoming = true;
+    pushSseEvent?.(
+      'event: conversation\ndata: {"conversation_public_id":"c-human","kind":"message_created"}\n\n',
+    );
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Live broadcast ping!").length).toBeGreaterThanOrEqual(1);
+    });
+    closeSse?.();
   });
 });

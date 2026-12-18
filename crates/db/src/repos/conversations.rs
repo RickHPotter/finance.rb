@@ -473,6 +473,22 @@ async fn advance_read_cursor(
     Ok(())
 }
 
+pub async fn list_conversation_participant_user_ids(
+    pool: &PgPool,
+    public_id: Uuid,
+) -> Result<Vec<i64>, DbError> {
+    let ids = sqlx::query_scalar(
+        "SELECT cp.user_id \
+         FROM conversation_participants cp \
+         INNER JOIN conversations c ON c.id = cp.conversation_id \
+         WHERE c.public_id = $1",
+    )
+    .bind(public_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(ids)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

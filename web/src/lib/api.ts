@@ -429,6 +429,113 @@ export function listConversations(filter = "active"): Promise<ConversationListRe
   );
 }
 
+export interface ConversationStreamEvent {
+  conversation_public_id: string;
+  kind: string;
+}
+
+export function subscribeConversationStream(
+  onEvent: (event: ConversationStreamEvent) => void,
+  signal: AbortSignal,
+): void {
+  const path = "/api/v1/conversations/stream";
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => {
+      if (signal.aborted) {
+        resolve();
+        return;
+      }
+      const timer = setTimeout(resolve, ms);
+      signal.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true },
+      );
+    });
+
+  void (async () => {
+    let backoffMs = 1000;
+    while (!signal.aborted) {
+      try {
+        const init: RequestInit = {
+          method: "GET",
+          headers: { Accept: "text/event-stream" },
+          signal,
+        };
+        let response = await fetch(`${apiBaseUrl()}${path}`, {
+          ...init,
+          headers: buildRequestHeaders(init),
+        });
+
+        if (response.status === 401 && getRefreshToken() && !signal.aborted) {
+          const refreshedToken = await refreshAccessTokenSingleFlight();
+          if (refreshedToken) {
+            response = await fetch(`${apiBaseUrl()}${path}`, {
+              ...init,
+              headers: buildRequestHeaders(init, refreshedToken),
+            });
+          }
+        }
+
+        const contentType = response.headers.get("content-type") ?? "";
+        if (!response.ok) {
+          if (response.status === 401 || response.status === 403 || response.status === 404) {
+            return;
+          }
+          await sleep(backoffMs);
+          backoffMs = Math.min(backoffMs * 2, 5000);
+          continue;
+        }
+        if (!contentType.includes("text/event-stream") || !response.body) {
+          return;
+        }
+
+        backoffMs = 1000;
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (!signal.aborted) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+
+          let boundary = buffer.indexOf("\n\n");
+          while (boundary !== -1) {
+            const rawBlock = buffer.slice(0, boundary);
+            buffer = buffer.slice(boundary + 2);
+            const dataLines = rawBlock
+              .split("\n")
+              .filter((line) => line.startsWith("data:"))
+              .map((line) => line.slice(5).trimStart());
+            if (dataLines.length > 0) {
+              try {
+                const parsed = JSON.parse(dataLines.join("\n")) as ConversationStreamEvent;
+                if (parsed && typeof parsed.conversation_public_id === "string") {
+                  onEvent(parsed);
+                }
+              } catch {
+                // Ignore malformed keep-alive/event payloads
+              }
+            }
+            boundary = buffer.indexOf("\n\n");
+          }
+        }
+      } catch {
+        if (signal.aborted) return;
+      }
+
+      if (!signal.aborted) {
+        await sleep(backoffMs);
+        backoffMs = Math.min(backoffMs * 2, 5000);
+      }
+    }
+  })();
+}
+
 export function resolveConversationApi(
   payload: ResolveConversationRequest,
 ): Promise<ConversationSummaryDto> {

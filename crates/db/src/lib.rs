@@ -87,8 +87,8 @@ pub use repos::contexts::{
 pub use repos::conversations::{
     ConversationFilter, ConversationKind, ConversationMutationError, ConversationSummaryRow,
     MessageRow, find_accessible_conversation, get_conversation_with_messages,
-    list_conversations_for_user, mark_conversation_read, resolve_conversation, send_human_message,
-    update_participant_flags, validate_message_body,
+    list_conversation_participant_user_ids, list_conversations_for_user, mark_conversation_read,
+    resolve_conversation, send_human_message, update_participant_flags, validate_message_body,
 };
 pub use repos::exchanges::{
     EntityTransactionRecord, EntityTransactionWithExchanges, ExchangeError, ExchangeItemInput,
