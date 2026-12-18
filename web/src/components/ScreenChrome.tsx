@@ -1,7 +1,7 @@
 import { ArrowLeft, Plus } from "lucide-react";
 import { createContext, useContext, type AnchorHTMLAttributes, type ReactNode } from "react";
 import { FormModeBadge, type FormMode } from "@/components/FormPrimitives";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -103,7 +103,7 @@ export function FormScreenShell({
   return (
     <div className="w-full space-y-4">
       <Card className="w-full">
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/60 px-6 py-2.5">
+        <div className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/60 px-6 py-2">
           <div className="flex items-center gap-2.5">
             {mode ? (
               <FormModeBadge mode={mode} />
@@ -125,7 +125,7 @@ export function FormScreenShell({
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>{t.backLabel}</span>
           </SafeLink>
-        </CardHeader>
+        </div>
         <CardContent className="pt-4">{children}</CardContent>
       </Card>
     </div>
