@@ -46,6 +46,7 @@ if [[ "${SOURCE_KIND}" == "prod" ]]; then
   REMOTE_DB_NAME="${PROD_DB_NAME:-finance}"
   REMOTE_DB_USER="${PROD_DB_USER:-postgres}"
   REMOTE_DB_PASSWORD="${LOCAL_DB_PASSWORD}"
+  REMOTE_STORAGE_VOLUME="${PROD_STORAGE_VOLUME:-financerb_storage}"
 else
   if [[ ! -f ".env.homolog" ]]; then
     echo ".env.homolog not found"
@@ -60,7 +61,10 @@ else
   REMOTE_DB_NAME="${HOMOLOG_DB_NAME:-finance_homolog}"
   REMOTE_DB_USER="${HOMOLOG_DB_USER:-postgres}"
   REMOTE_DB_PASSWORD="${POSTGRES_PASSWORD:-}"
+  REMOTE_STORAGE_VOLUME="${HOMOLOG_STORAGE_VOLUME:-financerb_homolog_storage}"
 fi
+
+LOCAL_STORAGE_DIR="${STORAGE_ROOT:-storage}"
 
 : "${REMOTE_DB_PASSWORD:?POSTGRES_PASSWORD must be set for the remote ${SOURCE_KIND} database}"
 
@@ -111,5 +115,14 @@ POSTGRES_USERNAME="${LOCAL_DB_USER}" \
 POSTGRES_PASSWORD="${LOCAL_DB_PASSWORD}" \
 POSTGRES_DATABASE="${LOCAL_DB_BASE}" \
 bin/rails db:migrate
+
+if [[ "${SKIP_STORAGE_SYNC:-0}" != "1" ]]; then
+  mkdir -p "${LOCAL_STORAGE_DIR}"
+  find "${LOCAL_STORAGE_DIR}" -mindepth 1 ! -name '.keep' -delete
+  ssh "${REMOTE_SSH_TARGET}" \
+    REMOTE_STORAGE_VOLUME="${REMOTE_STORAGE_VOLUME}" \
+    "bash -lc $(printf '%q' "set -euo pipefail; MOUNTPOINT=\$(docker volume inspect --format '{{ .Mountpoint }}' \"\$REMOTE_STORAGE_VOLUME\"); tar -C \"\$MOUNTPOINT\" -cf - .")" | \
+  tar -C "${LOCAL_STORAGE_DIR}" -xf -
+fi
 
 echo "Development refresh from ${SOURCE_KIND} completed"
