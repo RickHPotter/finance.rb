@@ -301,7 +301,9 @@ impl From<&CardInstallmentRecord> for CardInstallmentDto {
             id: i.id,
             cash_transaction_id: i.cash_transaction_id,
             number: i.number,
-            date: i.date.date().to_string(),
+            date: finance_domain::to_brasilia(finance_domain::utc_from_naive(i.date))
+                .date_naive()
+                .to_string(),
             month: i.month,
             year: i.year,
             starting_price: Cents::from(i.starting_price),
@@ -507,6 +509,10 @@ fn build_installment_index_response(
                 .get(&r.card_transaction_id)
                 .copied()
                 .unwrap_or(0);
+            let inst_brt =
+                finance_domain::to_brasilia(finance_domain::utc_from_naive(r.installment_date));
+            let tx_brt =
+                finance_domain::to_brasilia(finance_domain::utc_from_naive(r.transaction_date));
             CardInstallmentIndexItemDto {
                 row: CardInstallmentIndexRowDto {
                     installment_id: r.installment_id,
@@ -515,9 +521,9 @@ fn build_installment_index_response(
                     user_card_name: r.user_card_name.clone(),
                     description: r.description.clone(),
                     comment: r.comment.clone(),
-                    installment_date: r.installment_date.date().to_string(),
-                    installment_time: r.installment_date.format("%H:%M").to_string(),
-                    transaction_date: r.transaction_date.date().to_string(),
+                    installment_date: inst_brt.date_naive().to_string(),
+                    installment_time: inst_brt.format("%H:%M").to_string(),
+                    transaction_date: tx_brt.date_naive().to_string(),
                     month: r.month,
                     year: r.year,
                     number: r.number,

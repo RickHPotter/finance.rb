@@ -390,9 +390,21 @@ fn build_cash_installment_index_response(
                 cash_transaction_type: r.cash_transaction_type.clone(),
                 description: r.description.clone(),
                 comment: r.comment.clone(),
-                installment_date: r.installment_date.date().to_string(),
-                installment_time: r.installment_date.format("%H:%M").to_string(),
-                transaction_date: r.transaction_date.date().to_string(),
+                installment_date: finance_domain::to_brasilia(finance_domain::utc_from_naive(
+                    r.installment_date,
+                ))
+                .date_naive()
+                .to_string(),
+                installment_time: finance_domain::to_brasilia(finance_domain::utc_from_naive(
+                    r.installment_date,
+                ))
+                .format("%H:%M")
+                .to_string(),
+                transaction_date: finance_domain::to_brasilia(finance_domain::utc_from_naive(
+                    r.transaction_date,
+                ))
+                .date_naive()
+                .to_string(),
                 month: r.month,
                 year: r.year,
                 number: r.number,
