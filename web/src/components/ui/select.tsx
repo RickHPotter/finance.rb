@@ -38,13 +38,16 @@ function OptionVisualAdornment({ opt }: { opt: SelectOption }) {
 }
 
 const TRIGGER_BASE_CLASS =
-  "flex h-9 w-full items-center justify-between gap-2 rounded-md border border-border bg-background px-3 py-1 text-left text-sm shadow-sm transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 disabled:cursor-not-allowed disabled:opacity-50";
+  "flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-300/90 bg-white px-3 py-2 text-left text-sm text-foreground shadow-xs transition-[border-color,box-shadow,background-color] hover:border-slate-400/90 focus-visible:border-sky-500/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/25 disabled:cursor-not-allowed disabled:bg-muted/60 disabled:opacity-60 dark:border-slate-700/90 dark:bg-slate-950/60 dark:text-slate-100 dark:hover:border-slate-600 dark:focus-visible:border-sky-400/80 dark:focus-visible:ring-sky-400/25";
+
+const TRIGGER_OPEN_CLASS =
+  "border-sky-500/80 ring-2 ring-sky-500/20 dark:border-sky-400/80 dark:ring-sky-400/20";
 
 const MENU_PANEL_CLASS =
-  "absolute left-0 z-[70] min-w-full w-max max-w-xs overflow-hidden rounded-md border border-border bg-card p-1 text-card-foreground shadow-lg";
+  "absolute left-0 z-[70] min-w-full w-max max-w-xs overflow-hidden rounded-lg border border-border bg-card p-1.5 text-card-foreground shadow-xl ring-1 ring-black/5 dark:border-slate-700/80 dark:ring-white/5";
 
 const OPTION_ROW_CLASS =
-  "flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50";
+  "flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50";
 
 function useDismissableMenu(
   open: boolean,
@@ -229,7 +232,7 @@ export function Select({
         aria-haspopup="listbox"
         disabled={disabled}
         onClick={toggleOpen}
-        className={cn(TRIGGER_BASE_CLASS, triggerClassName)}
+        className={cn(TRIGGER_BASE_CLASS, open && TRIGGER_OPEN_CLASS, triggerClassName)}
       >
         <span className={cn("truncate", !selectedOption && "text-muted-foreground")}>
           {selectedOption ? selectedOption.label : placeholder}
@@ -277,7 +280,7 @@ export function Select({
                       className={cn(
                         OPTION_ROW_CLASS,
                         opt.indent && "pl-5",
-                        selected && "bg-accent/80 font-medium text-accent-foreground",
+                        selected && "bg-sky-500/12 font-medium text-sky-700 dark:bg-sky-500/15 dark:text-sky-300",
                       )}
                     >
                       <Check
@@ -302,7 +305,7 @@ export function Select({
           portal,
           menuRef,
           portal
-            ? "fixed z-[110] w-max max-w-xs overflow-hidden rounded-md border border-border bg-card p-1 text-card-foreground shadow-lg"
+            ? "fixed z-[110] w-max max-w-xs overflow-hidden rounded-lg border border-border bg-card p-1.5 text-card-foreground shadow-xl ring-1 ring-black/5 dark:border-slate-700/80 dark:ring-white/5"
             : cn(MENU_PANEL_CLASS, placement === "top" ? "bottom-full mb-1" : "top-full mt-1"),
           portalStyle,
         )}
@@ -413,7 +416,7 @@ export function MultiSelect({
             return !prev;
           });
         }}
-        className={cn(TRIGGER_BASE_CLASS, triggerClassName)}
+        className={cn(TRIGGER_BASE_CLASS, open && TRIGGER_OPEN_CLASS, triggerClassName)}
       >
         <span className={cn("truncate", selectedLabels.length === 0 && "text-muted-foreground")}>
           {displayText}
@@ -486,7 +489,7 @@ export function MultiSelect({
                     className={cn(
                       OPTION_ROW_CLASS,
                       opt.indent && "pl-5",
-                      selected && "bg-accent/50 font-medium text-accent-foreground",
+                      selected && "bg-sky-500/12 font-medium text-sky-700 dark:bg-sky-500/15 dark:text-sky-300",
                     )}
                   >
                     <span

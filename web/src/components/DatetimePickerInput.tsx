@@ -74,7 +74,7 @@ export function DatetimePickerInput({
       </div>
       <div className={showTime ? "flex items-center gap-2" : "relative flex items-center"}>
         <div className="relative flex flex-1 items-center">
-          <Calendar className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground" />
+          <Calendar className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-muted-foreground" />
           <Input
             id={id}
             type="date"
@@ -84,12 +84,12 @@ export function DatetimePickerInput({
               onChange(showTime ? `${nextDate}T${timePart}` : nextDate);
             }}
             required={required}
-            className="pl-8"
+            className="pl-9"
           />
         </div>
         {showTime && (
           <div className="relative flex w-28 shrink-0 items-center">
-            <Clock className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground" />
+            <Clock className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-muted-foreground" />
             <Input
               id={`${id}-time`}
               type="text"
@@ -112,7 +112,7 @@ export function DatetimePickerInput({
                 }
               }}
               required={required}
-              className="pl-8 font-mono"
+              className="pl-9 font-mono"
             />
           </div>
         )}

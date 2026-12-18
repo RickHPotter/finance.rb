@@ -21,6 +21,8 @@
   --secondary-foreground: hsl(240 5.9% 10%);
   --muted: hsl(240 4.8% 95.9%);
   --muted-foreground: hsl(240 3.8% 46.1%);
+  --accent: hsl(240 4.8% 95.9%);
+  --accent-foreground: hsl(240 5.9% 10%);
   --destructive: hsl(0 84.2% 60.2%);
   --destructive-foreground: hsl(0 0% 98%);
   --border: hsl(240 5.9% 90%);
@@ -37,6 +39,8 @@
   --secondary-foreground: hsl(210 40% 96%);
   --muted: hsl(217 33% 17%);
   --muted-foreground: hsl(215 20% 65%);
+  --accent: hsl(217 33% 19%);
+  --accent-foreground: hsl(210 40% 96%);
   --destructive: hsl(0 63% 45%);
   --destructive-foreground: hsl(0 0% 98%);
   --border: hsl(217 33% 22%);
@@ -53,6 +57,8 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);

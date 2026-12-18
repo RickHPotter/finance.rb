@@ -4,19 +4,22 @@ import type { ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950 disabled:pointer-events-none disabled:opacity-50",
+  "inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-[color,background-color,border-color,box-shadow,transform] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50 focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90",
-        destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
-        secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
-        outline: "border border-border bg-background hover:bg-secondary",
+        default:
+          "border border-transparent bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 dark:border-sky-500/60 dark:bg-sky-500/20 dark:text-sky-200 dark:shadow-none dark:hover:border-sky-400/80 dark:hover:bg-sky-500/30 dark:hover:text-white",
+        destructive:
+          "border border-red-700/20 bg-destructive text-destructive-foreground shadow-xs hover:bg-destructive/90 dark:border-red-500/50 dark:bg-red-500/20 dark:text-red-200 dark:shadow-none dark:hover:border-red-400/80 dark:hover:bg-red-500/30 dark:hover:text-white",
+        secondary: "border border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80",
+        outline:
+          "border border-slate-300/90 bg-white text-foreground shadow-xs hover:bg-accent hover:text-accent-foreground dark:border-slate-700/90 dark:bg-slate-900/60 dark:shadow-none dark:hover:border-slate-600 dark:hover:bg-slate-800",
       },
       size: {
-        default: "h-9 px-4 py-2",
+        default: "h-10 px-4 py-2 text-sm",
         sm: "h-8 rounded-md px-3 text-xs",
-        lg: "h-10 rounded-md px-8",
+        lg: "h-11 rounded-lg px-6 text-sm",
       },
     },
     defaultVariants: {

@@ -88,7 +88,7 @@ export function CurrencyInput({
               setIsExpense(nextMode);
               applyAtmCents(currentAbsCents(), nextMode);
             }}
-            className={`shrink-0 rounded-md border px-2.5 py-2 text-xs font-semibold transition-colors ${
+            className={`h-10 shrink-0 cursor-pointer rounded-lg border px-3 text-xs font-semibold transition-colors ${
               isExpense
                 ? "border-red-500/60 bg-red-500/10 text-red-700 dark:text-red-300"
                 : "border-emerald-500/60 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
@@ -98,7 +98,7 @@ export function CurrencyInput({
           </button>
         )}
         <div className="relative flex-1">
-          <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs font-semibold text-muted-foreground">
+          <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs font-semibold text-muted-foreground">
             R$
           </span>
           <Input
@@ -172,7 +172,7 @@ export function CurrencyInput({
               const nextAbs = digits ? Number.parseInt(digits, 10) : 0;
               applyAtmCents(nextAbs, nextMode);
             }}
-            className="pl-8 font-mono"
+            className="pl-9 font-mono"
           />
         </div>
       </div>
