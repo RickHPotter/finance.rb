@@ -165,8 +165,8 @@ describe("CategoriesPage", () => {
 
     fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
 
-    // Dedicated /categories/new form renders WCAG ColourPickerField
-    render(
+    // Dedicated /categories/new form renders mode badge, OutdoorInput, Parent Select, Accessible Category Colours, Active switch, and Save
+    const { unmount: unmountNew } = render(
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <CategoriesPage view="new" />
@@ -175,11 +175,37 @@ describe("CategoriesPage", () => {
     );
 
     await waitFor(() => {
+      expect(screen.getByText("Creating")).toBeInTheDocument();
+      expect(document.getElementById("cat-name")).toBeInTheDocument();
+      expect(document.getElementById("cat-parent")).toBeInTheDocument();
+      expect(screen.getByText("Accessible Category Colours")).toBeInTheDocument();
+      expect(screen.getByText("Light theme preview")).toBeInTheDocument();
+      expect(screen.getByText("Dark theme preview")).toBeInTheDocument();
+      expect(screen.getByText("Interaction states")).toBeInTheDocument();
+      expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Colour palette" })).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Colour palette" }));
     fireEvent.click(screen.getByRole("button", { name: "Emerald" }));
     expect((screen.getByLabelText("Hex Colour") as HTMLInputElement).value).toBe("#10b981");
+
+    unmountNew();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <CategoriesPage view="edit" categoryId={12} />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Updating")).toBeInTheDocument();
+      expect(document.getElementById("cat-name")).toHaveValue("Utilities");
+      expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    });
   });
 });

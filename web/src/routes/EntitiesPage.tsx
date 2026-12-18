@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ListFilter, Pencil, Trash2, User } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { AvatarPicker } from "@/components/AvatarPicker";
 import {
   ConfirmDeleteDialog,
   DataIndexShell,
@@ -8,6 +9,11 @@ import {
   TableRowActions,
   type ResourceStatusFilter,
 } from "@/components/DataResourceTable";
+import {
+  ActiveStatusCard,
+  FormActionRow,
+  OutdoorInput,
+} from "@/components/FormPrimitives";
 import { ModalDialog } from "@/components/ModalDialog";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
 import {
@@ -22,7 +28,6 @@ import {
 } from "@/components/ShowDashboard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import {
@@ -38,6 +43,7 @@ import {
   updateEntityApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { DEFAULT_AVATAR } from "@/lib/avatars";
 import { getTranslations, translateCategoryName, translateErrorKey } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
@@ -89,6 +95,7 @@ export function EntitiesPage({
   const [deleteTarget, setDeleteTarget] = useState<EntityDto | null>(null);
 
   const [entityName, setEntityName] = useState("");
+  const [avatarName, setAvatarName] = useState(DEFAULT_AVATAR);
   const [active, setActive] = useState(true);
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -126,8 +133,13 @@ export function EntitiesPage({
   const entCardRows = entCardQuery.data?.rows ?? [];
 
   useEffect(() => {
-    if (view === "edit" && detail) {
+    if (view === "new") {
+      setEntityName("");
+      setAvatarName(DEFAULT_AVATAR);
+      setActive(true);
+    } else if (view === "edit" && detail) {
       setEntityName(detail.entity_name);
+      setAvatarName(detail.avatar_name || DEFAULT_AVATAR);
       setActive(detail.active);
     }
   }, [view, detail]);
@@ -142,7 +154,16 @@ export function EntitiesPage({
   };
 
   const createMutation = useMutation({
-    mutationFn: () => createEntityApi({ entity_name: entityName.trim() }),
+    mutationFn: async () => {
+      const created = await createEntityApi({ entity_name: entityName.trim() });
+      if (avatarName !== DEFAULT_AVATAR || !active) {
+        return updateEntityApi(created.id, {
+          avatar_name: avatarName,
+          active,
+        });
+      }
+      return created;
+    },
     onSuccess: async () => {
       setErrorText(null);
       setEntityName("");
@@ -157,6 +178,7 @@ export function EntitiesPage({
     mutationFn: () =>
       updateEntityApi(entityId!, {
         entity_name: entityName.trim(),
+        avatar_name: avatarName,
         active,
       }),
     onSuccess: async () => {
@@ -176,7 +198,7 @@ export function EntitiesPage({
       setDeleteTarget(null);
       notifySuccess(isPt ? "Entidade excluída." : "Entity deleted.");
       await queryClient.invalidateQueries({ queryKey: ["entities"] });
-      if (view === "show") navigate("/entities");
+      if (view === "show" || view === "edit") navigate("/entities");
     },
     onError: (err) => {
       setDeleteTarget(null);
@@ -235,6 +257,7 @@ export function EntitiesPage({
 
   if (view === "new" || view === "edit") {
     const isEdit = view === "edit";
+    const isBuiltIn = isEdit && Boolean(detail?.built_in);
     const handleSubmit = (event: FormEvent) => {
       event.preventDefault();
       if (!entityName.trim()) return;
@@ -242,38 +265,112 @@ export function EntitiesPage({
       else createMutation.mutate();
     };
 
+    const avatarCredits = [
+      {
+        label: isPt ? "Ícones de pessoas (1) por" : "People icons (1) by",
+        author: "Vitaly Gorbachev",
+        href: "https://www.flaticon.com/authors/vitaly-gorbachev",
+        title: "people icons",
+      },
+      {
+        label: isPt ? "Ícones de pessoas (2) por" : "People icons (2) by",
+        author: "Magnific",
+        href: "https://www.flaticon.com/authors/magnific",
+        title: "people icons",
+      },
+      {
+        label: isPt ? "Ícones de cães e gatos por" : "Dogs and cats icons by",
+        author: "Maxim Kulikov",
+        href: "https://www.flaticon.com/authors/maxim-kulikov",
+        title: "dogs and cats icons",
+      },
+      {
+        label: isPt ? "Ícones de pessoas, entidades e animais por" : "People, entities and animals icons by",
+        author: "Bzzrincantation",
+        href: "https://www.flaticon.com/authors/bzzrincantation",
+        title: "people, entities and animals icons",
+      },
+      {
+        label: isPt ? "Ícones de países por" : "Country icons by",
+        author: "Freepik",
+        href: "https://www.flaticon.com/authors/freepik",
+        title: "countries icons",
+      },
+    ];
+
     return (
-      <FormScreenShell
-        title={isEdit ? `${t.editLabel}: ${detail?.entity_name ?? `#${entityId}`}` : t.addEntity}
-        backTo="/entities"
-        errorText={errorText}
-      >
-        <form className="flex flex-wrap items-end gap-4" onSubmit={handleSubmit}>
-          <div className="min-w-[240px] flex-1 space-y-1">
-            <Label htmlFor="entity-name-input">{t.entityNamePlaceholder}</Label>
-            <Input
+      <>
+        <FormScreenShell
+          mode={isEdit ? "edit" : "new"}
+          backTo="/entities"
+          errorText={errorText}
+        >
+          <form className="space-y-6" onSubmit={handleSubmit}>
+            <OutdoorInput
               id="entity-name-input"
+              aria-label={t.entityNamePlaceholder}
               placeholder={t.entityNamePlaceholder}
               value={entityName}
               onChange={(e) => setEntityName(e.target.value)}
+              autoFocus
+              autoComplete="off"
               required
             />
-          </div>
-          {isEdit && (
-            <label className="flex h-9 items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={active}
-                onChange={(e) => setActive(e.target.checked)}
-              />
-              <span>{isPt ? "Ativo" : "Active"}</span>
-            </label>
-          )}
-          <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
-            {isEdit ? t.saveChanges : t.addEntity}
-          </Button>
-        </form>
-      </FormScreenShell>
+
+            <div className="flex justify-center py-1">
+              <AvatarPicker value={avatarName} onChange={setAvatarName} />
+            </div>
+
+            <ActiveStatusCard
+              id="entity-active"
+              checked={active}
+              onChange={setActive}
+              disabled={isBuiltIn}
+              label={isPt ? "Ativo" : "Active"}
+              description={
+                isPt
+                  ? "Exibir esta entidade nos seletores e lançamentos ativos."
+                  : "Show this entity in active selectors and ledgers."
+              }
+            />
+
+            <FormActionRow
+              submitting={createMutation.isPending || updateMutation.isPending}
+              deleting={deleteMutation.isPending}
+              onDelete={
+                isEdit && detail && !detail.built_in ? () => setDeleteTarget(detail) : undefined
+              }
+            />
+
+            <div className="space-y-0.5 border-t border-border/50 pt-3 text-xs text-muted-foreground/80">
+              {avatarCredits.map((credit) => (
+                <div key={credit.href}>
+                  <span>{credit.label} </span>
+                  <a
+                    href={credit.href}
+                    title={credit.title}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline hover:text-foreground"
+                  >
+                    {credit.author} - Flaticon
+                  </a>
+                </div>
+              ))}
+            </div>
+          </form>
+        </FormScreenShell>
+
+        {isEdit && (
+          <ConfirmDeleteDialog
+            open={deleteTarget !== null}
+            targetName={deleteTarget?.entity_name ?? null}
+            pending={deleteMutation.isPending}
+            onClose={() => setDeleteTarget(null)}
+            onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+          />
+        )}
+      </>
     );
   }
 

@@ -133,5 +133,51 @@ describe("EntitiesPage (A4 DataTable, filters, count links & Entity Merge)", () 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Confirm Merge" })).toBeInTheDocument();
     });
+
+    // Dedicated A4 #new form renders Creating badge, OutdoorInput, AvatarPicker, Active switch, Save, and Flaticon credits
+    const { unmount: unmountNew } = render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <EntitiesPage view="new" />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Creating")).toBeInTheDocument();
+      expect(document.getElementById("entity-name-input")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Choose avatar" })).toBeInTheDocument();
+      expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+      expect(screen.getByText("Vitaly Gorbachev - Flaticon")).toBeInTheDocument();
+      expect(screen.getByText("Freepik - Flaticon")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose avatar" }));
+    await waitFor(() => {
+      expect(screen.getByRole("dialog", { name: "Avatar picker" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Animals" })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Animals" }));
+    fireEvent.click(screen.getByRole("button", { name: "animals/fox.png" }));
+    expect(screen.getByAltText("Selected avatar")).toHaveAttribute("src", "/avatars/animals/fox.png");
+
+    unmountNew();
+
+    // Dedicated A4 #edit renders Updating badge, Delete button, and prefilled name
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <EntitiesPage view="edit" entityId={20} />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Updating")).toBeInTheDocument();
+      expect(document.getElementById("entity-name-input")).toHaveValue("Supermarket");
+      expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    });
   });
 });

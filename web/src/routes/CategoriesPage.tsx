@@ -10,6 +10,11 @@ import {
   type ResourceStatusFilter,
 } from "@/components/DataResourceTable";
 import { ModalDialog } from "@/components/ModalDialog";
+import {
+  ActiveStatusCard,
+  FormActionRow,
+  OutdoorInput,
+} from "@/components/FormPrimitives";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
 import {
   MonthlyTrendSection,
@@ -23,7 +28,6 @@ import {
 } from "@/components/ShowDashboard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import {
@@ -82,13 +86,6 @@ export function CategoriesPage({
   const [mergeModalOpen, setMergeModalOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (view === "new") {
-      const next = readParentQuery();
-      if (next) setParentId(next);
-    }
-  }, [view, typeof window !== "undefined" ? window.location.search : ""]);
-
   const catQuery = useQuery({
     queryKey: ["categories"],
     queryFn: () => listCategories(),
@@ -99,6 +96,24 @@ export function CategoriesPage({
     (c) => c.parent_category_id === null && c.id !== categoryId,
   );
   const detail = categoryId !== undefined ? categories.find((c) => c.id === categoryId) : undefined;
+
+  useEffect(() => {
+    if (view === "new") {
+      setName("");
+      setColour("#0f172a");
+      setTextColourMode("automatic");
+      setManualTextColour("#ffffff");
+      setParentId(readParentQuery());
+      setActive(true);
+    } else if (view === "edit" && detail) {
+      setName(detail.category_name);
+      setColour(detail.colour);
+      setTextColourMode(detail.text_colour_mode === "manual" ? "manual" : "automatic");
+      setManualTextColour(detail.text_colour ?? detail.resolved_text_colour);
+      setParentId(detail.parent_category_id !== null ? String(detail.parent_category_id) : "");
+      setActive(detail.active);
+    }
+  }, [view, detail, typeof window !== "undefined" ? window.location.search : ""]);
 
   const catCashQuery = useQuery({
     queryKey: ["cash_installments", "category-show", categoryId],
@@ -134,14 +149,19 @@ export function CategoriesPage({
   };
 
   const createMutation = useMutation({
-    mutationFn: () =>
-      createCategoryApi({
+    mutationFn: async () => {
+      const created = await createCategoryApi({
         category_name: name.trim(),
         colour,
         text_colour_mode: textColourMode,
         text_colour: textColourMode === "manual" ? manualTextColour : undefined,
         parent_category_id: parentId ? Number(parentId) : undefined,
-      }),
+      });
+      if (!active) {
+        return updateCategoryApi(created.id, { active: false });
+      }
+      return created;
+    },
     onSuccess: () => {
       setName("");
       setNotice(null);
@@ -178,7 +198,7 @@ export function CategoriesPage({
       setDeleteTarget(null);
       notifySuccess(isPt ? "Categoria excluída." : "Category deleted.");
       void queryClient.invalidateQueries({ queryKey: ["categories"] });
-      if (view === "show") navigate("/categories");
+      if (view === "show" || view === "edit") navigate("/categories");
     },
     onError: (err) => {
       setDeleteTarget(null);
@@ -269,6 +289,8 @@ export function CategoriesPage({
 
   if (view === "new" || view === "edit") {
     const isEdit = view === "edit";
+    const hasSubcategories = isEdit && (detail?.subcategories_count ?? 0) > 0;
+    const isBuiltIn = isEdit && Boolean(detail?.built_in);
     const handleSubmit = (e: FormEvent) => {
       e.preventDefault();
       if (!name.trim()) return;
@@ -277,65 +299,96 @@ export function CategoriesPage({
     };
 
     return (
-      <FormScreenShell
-        title={isEdit ? `${t.editLabel}: ${detail?.category_name ?? `#${categoryId}`}` : t.addCategory}
-        backTo="/categories"
-        errorText={notice}
-      >
-        <form className="space-y-4" onSubmit={handleSubmit}>
-          <div className="grid gap-3 md:grid-cols-3">
-            <div className="space-y-1">
-              <Label htmlFor="cat-name">Category Name</Label>
-              <Input id="cat-name" value={name} onChange={(e) => setName(e.target.value)} required />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="cat-parent">Parent (optional)</Label>
+      <>
+        <FormScreenShell
+          mode={isEdit ? "edit" : "new"}
+          backTo="/categories"
+          errorText={notice}
+        >
+          <form className="space-y-6" onSubmit={handleSubmit}>
+            <OutdoorInput
+              id="cat-name"
+              aria-label={isPt ? "Nome da categoria" : "Category Name"}
+              placeholder={isPt ? "Nome da categoria" : "Category Name"}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              disabled={isBuiltIn}
+              autoFocus
+              autoComplete="off"
+              required
+            />
+
+            <div className="space-y-1.5">
+              <Label htmlFor="cat-parent">
+                {isPt ? "Categoria pai (opcional)" : "Parent category (optional)"}
+              </Label>
               <Select
                 id="cat-parent"
                 value={parentId}
                 onValueChange={setParentId}
+                disabled={hasSubcategories}
+                searchable
                 options={[
-                  { value: "", label: "Top-level" },
+                  { value: "", label: isPt ? "Sem categoria pai" : "None (top-level)" },
                   ...topLevelParents.map((p) => ({
                     value: String(p.id),
                     label: translateCategoryName(p.category_name, p.built_in, locale),
                   })),
                 ]}
               />
+              {hasSubcategories && (
+                <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                  {isPt
+                    ? "Categorias que já possuem subcategorias não podem ser movidas para outro pai."
+                    : "Categories with subcategories cannot be assigned a parent category."}
+                </p>
+              )}
             </div>
-            {isEdit && (
-              <div className="flex items-end pb-2">
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={active}
-                    onChange={(e) => setActive(e.target.checked)}
-                  />
-                  <span>{isPt ? "Ativo" : "Active"}</span>
-                </label>
-              </div>
-            )}
-          </div>
 
-          <ColourPickerField
-            id="cat-colour"
-            previewName={name}
-            colour={colour}
-            onChangeColour={setColour}
-            textColourMode={textColourMode}
-            onChangeTextColourMode={setTextColourMode}
-            manualTextColour={manualTextColour}
-            onChangeManualTextColour={setManualTextColour}
+            <ColourPickerField
+              id="cat-colour"
+              previewName={name}
+              colour={colour}
+              onChangeColour={setColour}
+              textColourMode={textColourMode}
+              onChangeTextColourMode={setTextColourMode}
+              manualTextColour={manualTextColour}
+              onChangeManualTextColour={setManualTextColour}
+            />
+
+            <ActiveStatusCard
+              id="cat-active"
+              checked={active}
+              onChange={setActive}
+              disabled={isBuiltIn}
+              label={isPt ? "Ativo" : "Active"}
+              description={
+                isPt
+                  ? "Exibir esta categoria nos seletores e lançamentos ativos."
+                  : "Show this category in active selectors and ledgers."
+              }
+            />
+
+            <FormActionRow
+              submitting={createMutation.isPending || updateMutation.isPending}
+              deleting={deleteMutation.isPending}
+              onDelete={
+                isEdit && detail && !detail.built_in ? () => setDeleteTarget(detail) : undefined
+              }
+            />
+          </form>
+        </FormScreenShell>
+
+        {isEdit && (
+          <ConfirmDeleteDialog
+            open={deleteTarget !== null}
+            targetName={deleteTarget?.category_name ?? null}
+            pending={deleteMutation.isPending}
+            onClose={() => setDeleteTarget(null)}
+            onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
           />
-
-          <Button
-            type="submit"
-            disabled={!name.trim() || createMutation.isPending || updateMutation.isPending}
-          >
-            {isEdit ? t.saveChanges : t.addCategory}
-          </Button>
-        </form>
-      </FormScreenShell>
+        )}
+      </>
     );
   }
 
