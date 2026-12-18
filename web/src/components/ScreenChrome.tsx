@@ -1,5 +1,6 @@
 import { ArrowLeft, Plus } from "lucide-react";
 import { createContext, useContext, type AnchorHTMLAttributes, type ReactNode } from "react";
+import { FormModeBadge, type FormMode } from "@/components/FormPrimitives";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
@@ -85,11 +86,13 @@ export function IndexActionLink({
 export function FormScreenShell({
   title,
   backTo,
+  mode,
   badgeText,
   children,
 }: {
-  title: string;
+  title?: string;
   backTo: string;
+  mode?: FormMode;
   badgeText?: string;
   errorText?: string | null;
   children: ReactNode;
@@ -102,12 +105,18 @@ export function FormScreenShell({
       <Card className="w-full">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-4">
           <div className="flex items-center gap-2.5">
-            {badgeText && (
-              <span className="rounded bg-sky-500/15 px-2 py-0.5 text-xs font-semibold text-sky-700 dark:text-sky-300">
-                {badgeText}
-              </span>
+            {mode ? (
+              <FormModeBadge mode={mode} />
+            ) : (
+              <>
+                {badgeText && (
+                  <span className="rounded bg-sky-500/15 px-2 py-0.5 text-xs font-semibold text-sky-700 dark:text-sky-300">
+                    {badgeText}
+                  </span>
+                )}
+                {title && <CardTitle>{title}</CardTitle>}
+              </>
             )}
-            <CardTitle>{title}</CardTitle>
           </div>
           <SafeLink
             to={backTo}

@@ -173,4 +173,87 @@ describe("CardsAccountsPage (A1 Accounts & A2 Cards DataTable parity)", () => {
       expect(screen.getByText("02/2027")).toBeInTheDocument();
     });
   });
+
+  it("renders A1 #new and #edit with mode badge, outdoor input, active switch, and Save/Delete actions", async () => {
+    setAccessToken("test-token");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/auth/me")) {
+        return jsonResp({
+          user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
+          profile: {
+            display_name: "Alice",
+            first_name: "Alice",
+            last_name: null,
+            locale: "en",
+            timezone: "UTC",
+            sex: "not_specified",
+          },
+          preference: null,
+          active_context: null,
+        });
+      }
+      if (url.endsWith("/api/v1/banks")) {
+        return jsonResp([{ id: 1, bank_name: "Nubank", bank_code: 260 }]);
+      }
+      if (url.endsWith("/api/v1/user_bank_accounts/2")) {
+        return jsonResp({
+          id: 2,
+          bank_id: 1,
+          bank_name: "Nubank",
+          name: "Main Checking",
+          agency_number: 1,
+          account_number: 9876,
+          active: true,
+          balance: 100000,
+          cash_transactions_count: 3,
+          cash_transactions_total: 4000,
+          income_total: 10000,
+          outcome_total: -6000,
+        });
+      }
+      return jsonResp([]);
+    });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <CardsAccountsPage section="accounts" view="new" />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Creating")).toBeInTheDocument();
+      expect(document.getElementById("acc-name")).toBeInTheDocument();
+      expect(document.getElementById("acc-bank")).toBeInTheDocument();
+      expect(document.getElementById("acc-agency")).toBeInTheDocument();
+      expect(document.getElementById("acc-number")).toBeInTheDocument();
+      expect(document.getElementById("acc-initial-balance")).not.toBeInTheDocument();
+      expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    });
+
+    unmount();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <CardsAccountsPage section="accounts" view="edit" resourceId={2} />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Updating")).toBeInTheDocument();
+      expect(document.getElementById("acc-name")).toHaveValue("Main Checking");
+      expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    });
+  });
 });

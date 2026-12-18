@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, History, ListFilter, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { CurrencyInput } from "@/components/CurrencyInput";
 import {
   ConfirmDeleteDialog,
   DataIndexShell,
@@ -9,6 +8,11 @@ import {
   TableRowActions,
   type ResourceStatusFilter,
 } from "@/components/DataResourceTable";
+import {
+  ActiveStatusCard,
+  FormActionRow,
+  OutdoorInput,
+} from "@/components/FormPrimitives";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
 import {
   AllocationBreakdownGrid,
@@ -64,7 +68,6 @@ export function BankAccountsPage({
   const [name, setName] = useState("");
   const [agencyNumber, setAgencyNumber] = useState("");
   const [accountNumber, setAccountNumber] = useState("");
-  const [initialBalanceCents, setInitialBalanceCents] = useState(0);
   const [active, setActive] = useState(true);
 
   const banksQuery = useQuery({ queryKey: ["banks"], queryFn: listBanks });
@@ -92,7 +95,13 @@ export function BankAccountsPage({
   const accountRows = accountInstallmentsQuery.data?.rows ?? [];
 
   useEffect(() => {
-    if (view === "edit" && detail) {
+    if (view === "new") {
+      setBankId("");
+      setName("");
+      setAgencyNumber("");
+      setAccountNumber("");
+      setActive(true);
+    } else if (view === "edit" && detail) {
       setBankId(String(detail.bank_id));
       setName(detail.name ?? "");
       setAgencyNumber(detail.agency_number !== null ? String(detail.agency_number) : "");
@@ -111,14 +120,18 @@ export function BankAccountsPage({
   };
 
   const createMutation = useMutation({
-    mutationFn: () =>
-      createUserBankAccountApi({
+    mutationFn: async () => {
+      const created = await createUserBankAccountApi({
         bank_id: Number(bankId || banks[0]?.id),
         name: name.trim(),
         agency_number: agencyNumber.trim() ? Number(agencyNumber) : undefined,
         account_number: accountNumber.trim() ? Number(accountNumber) : undefined,
-        initial_balance: initialBalanceCents,
-      }),
+      });
+      if (!active) {
+        return updateUserBankAccountApi(created.id, { active: false });
+      }
+      return created;
+    },
     onSuccess: async () => {
       setErrorText(null);
       notifySuccess(isPt ? "Conta bancária criada." : "Bank account created.");
@@ -154,7 +167,7 @@ export function BankAccountsPage({
       setDeleteTarget(null);
       notifySuccess(isPt ? "Conta bancária excluída." : "Bank account deleted.");
       await queryClient.invalidateQueries({ queryKey: ["user_bank_accounts"] });
-      if (view === "show") navigate("/accounts");
+      if (view === "show" || view === "edit") navigate("/accounts");
     },
     onError: (err) => {
       setDeleteTarget(null);
@@ -185,80 +198,92 @@ export function BankAccountsPage({
     };
 
     return (
-      <FormScreenShell
-        title={isEdit ? `${t.editLabel}: ${detail?.name ?? `#${accountId}`}` : t.createAccount}
-        backTo="/accounts"
-        errorText={errorText}
-      >
-        <form className="grid gap-4 sm:grid-cols-2" onSubmit={handleSubmit}>
-          <div className="space-y-1">
-            <Label htmlFor="acc-bank">{t.bankAccountsTitle}</Label>
-            <Select
-              id="acc-bank"
-              value={String(bankId || banks[0]?.id || "")}
-              onValueChange={setBankId}
-              options={banks.map((b) => ({
-                value: String(b.id),
-                label: b.bank_name,
-              }))}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="acc-name">{t.bankAccountLabel}</Label>
-            <Input
+      <>
+        <FormScreenShell
+          mode={isEdit ? "edit" : "new"}
+          backTo="/accounts"
+          errorText={errorText}
+        >
+          <form className="space-y-6" onSubmit={handleSubmit}>
+            <OutdoorInput
               id="acc-name"
+              aria-label={t.bankAccountLabel}
               placeholder={t.bankAccountLabel}
               value={name}
               onChange={(e) => setName(e.target.value)}
+              autoFocus
+              autoComplete="off"
               required
             />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="acc-agency">{isPt ? "Agência" : "Agency"}</Label>
-            <Input
-              id="acc-agency"
-              type="number"
-              value={agencyNumber}
-              onChange={(e) => setAgencyNumber(e.target.value)}
+
+            <div className="grid gap-4 md:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="acc-bank">{t.bankAccountsTitle}</Label>
+                <Select
+                  id="acc-bank"
+                  value={String(bankId || banks[0]?.id || "")}
+                  onValueChange={setBankId}
+                  searchable
+                  options={banks.map((b) => ({
+                    value: String(b.id),
+                    label: b.bank_name,
+                  }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="acc-agency">{isPt ? "Agência" : "Agency"}</Label>
+                <Input
+                  id="acc-agency"
+                  type="number"
+                  min={1}
+                  max={9999}
+                  value={agencyNumber}
+                  onChange={(e) => setAgencyNumber(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="acc-number">{isPt ? "Conta" : "Account number"}</Label>
+                <Input
+                  id="acc-number"
+                  type="number"
+                  min={1}
+                  max={999_999_999}
+                  value={accountNumber}
+                  onChange={(e) => setAccountNumber(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <ActiveStatusCard
+              id="acc-active"
+              checked={active}
+              onChange={setActive}
+              label={isPt ? "Ativo" : "Active"}
+              description={
+                isPt
+                  ? "Exibir esta conta nos seletores e lançamentos ativos."
+                  : "Show this bank account in active selectors and ledgers."
+              }
             />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="acc-number">{isPt ? "Conta" : "Account number"}</Label>
-            <Input
-              id="acc-number"
-              type="number"
-              value={accountNumber}
-              onChange={(e) => setAccountNumber(e.target.value)}
+
+            <FormActionRow
+              submitting={createMutation.isPending || updateMutation.isPending}
+              deleting={deleteMutation.isPending}
+              onDelete={isEdit && detail ? () => setDeleteTarget(detail) : undefined}
             />
-          </div>
-          {!isEdit && (
-            <CurrencyInput
-              id="acc-initial-balance"
-              label={isPt ? "Saldo inicial" : "Initial balance"}
-              valueCents={initialBalanceCents}
-              onChangeCents={setInitialBalanceCents}
-            />
-          )}
-          {isEdit && (
-            <label className="flex items-center gap-2 text-sm sm:col-span-2">
-              <input
-                type="checkbox"
-                checked={active}
-                onChange={(e) => setActive(e.target.checked)}
-              />
-              <span>{isPt ? "Ativo" : "Active"}</span>
-            </label>
-          )}
-          <div className="sm:col-span-2">
-            <Button
-              type="submit"
-              disabled={createMutation.isPending || updateMutation.isPending}
-            >
-              {isEdit ? t.saveChanges : t.createAccount}
-            </Button>
-          </div>
-        </form>
-      </FormScreenShell>
+          </form>
+        </FormScreenShell>
+
+        {isEdit && (
+          <ConfirmDeleteDialog
+            open={deleteTarget !== null}
+            targetName={deleteTarget?.name ?? deleteTarget?.bank_name ?? null}
+            pending={deleteMutation.isPending}
+            onClose={() => setDeleteTarget(null)}
+            onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+          />
+        )}
+      </>
     );
   }
 

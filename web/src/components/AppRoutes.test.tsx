@@ -140,7 +140,8 @@ describe("Landing redirect & split Data/Hub/Profile routes", () => {
 
     fireEvent.click(screen.getByRole("link", { name: "New bank account" }));
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Add bank account" })).toBeInTheDocument();
+      expect(screen.getByText("Creating")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Back" })).toBeInTheDocument();
     });
 
