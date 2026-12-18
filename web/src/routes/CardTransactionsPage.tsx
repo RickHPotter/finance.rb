@@ -478,6 +478,7 @@ export function CardTransactionsPage({
     onSuccess: async () => {
       setErrorText(null);
       setDeleteTarget(null);
+      notifySuccess(isPt ? "Transação de cartão excluída." : "Card transaction deleted.");
       await invalidateCardQueries();
       if (view === "show" || view === "edit") {
         navigate(returnToIndexUrl);

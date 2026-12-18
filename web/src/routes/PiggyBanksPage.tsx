@@ -396,6 +396,7 @@ export function PiggyBanksPage({
     onSuccess: async () => {
       setErrorText(null);
       setDeleteTarget(null);
+      notifySuccess(isPt ? "Investimento excluído." : "Investment deleted.");
       await invalidateInvestmentQueries();
       if (view === "show" || view === "edit") {
         navigate("/piggy-banks");
@@ -423,6 +424,7 @@ export function PiggyBanksPage({
     mutationFn: (id: number) => deletePiggyBankApi(id),
     onSuccess: () => {
       setNotice(null);
+      notifySuccess(isPt ? "Caixinha excluída." : "Piggy bank deleted.");
       void invalidateInvestmentQueries();
     },
     onError: handleApiError,

@@ -563,6 +563,7 @@ export function CashTransactionsPage({
     onSuccess: async () => {
       setErrorText(null);
       setDeleteBudgetTarget(null);
+      notifySuccess(isPt ? "Orçamento excluído." : "Budget deleted.");
       await invalidateCashQueries();
     },
     onError: handleApiError,
@@ -735,6 +736,7 @@ export function CashTransactionsPage({
     onSuccess: async () => {
       setErrorText(null);
       setDeleteTarget(null);
+      notifySuccess(isPt ? "Transação excluída." : "Transaction deleted.");
       await invalidateCashQueries();
       if (view === "show" || view === "edit") {
         navigate(returnToIndexUrl);

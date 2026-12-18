@@ -317,6 +317,7 @@ export function SubscriptionsPage({
     onSuccess: async () => {
       setNotice(null);
       setDeleteTarget(null);
+      notifySuccess(isPt ? "Assinatura excluída." : "Subscription deleted.");
       await invalidateSubQueries();
       if (view === "show" || view === "edit") {
         navigate("/subscriptions");

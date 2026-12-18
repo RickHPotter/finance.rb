@@ -291,6 +291,7 @@ export function BudgetsPage({
     onSuccess: async () => {
       setErrorText(null);
       setDeleteTarget(null);
+      notifySuccess(isPt ? "Orçamento excluído." : "Budget deleted.");
       await invalidateBudgetQueries();
       if (view === "show" || view === "edit") {
         navigate("/budgets");
@@ -301,10 +302,18 @@ export function BudgetsPage({
 
   const bulkMutation = useMutation({
     mutationFn: (action: string) => bulkBudgetsApi({ ids: checkedIds, action }),
-    onSuccess: async () => {
+    onSuccess: async (_data, action) => {
       setErrorText(null);
       setCheckedIds([]);
-      notifySuccess(isPt ? "Orçamentos atualizados." : "Budgets updated.");
+      notifySuccess(
+        action === "destroy"
+          ? isPt
+            ? "Orçamentos excluídos."
+            : "Budgets deleted."
+          : isPt
+            ? "Orçamentos atualizados."
+            : "Budgets updated.",
+      );
       await invalidateBudgetQueries();
     },
     onError: handleApiError,
@@ -619,9 +628,14 @@ export function BudgetsPage({
     year: "numeric",
   });
 
-  const selectedSumCents = budgets
-    .filter((b) => checkedIds.includes(b.id))
-    .reduce((acc, b) => acc + b.value, 0);
+  const selectedBudgets = budgets.filter((b) => checkedIds.includes(b.id));
+  const selectedSumCents = selectedBudgets.reduce((acc, b) => acc + b.value, 0);
+  const allInclusive = selectedBudgets.length > 0 && selectedBudgets.every((b) => b.inclusive);
+  const allExclusive = selectedBudgets.length > 0 && selectedBudgets.every((b) => !b.inclusive);
+  const allFirstInstallmentOnly =
+    selectedBudgets.length > 0 && selectedBudgets.every((b) => b.first_installment_only);
+  const allAllInstallments =
+    selectedBudgets.length > 0 && selectedBudgets.every((b) => !b.first_installment_only);
 
   return (
     <div className="w-full space-y-6">
@@ -769,7 +783,7 @@ export function BudgetsPage({
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={bulkMutation.isPending}
+                disabled={bulkMutation.isPending || allInclusive}
                 onClick={() => bulkMutation.mutate("make_inclusive")}
               >
                 {isPt ? "Tornar inclusivo" : "Make inclusive"}
@@ -778,7 +792,7 @@ export function BudgetsPage({
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={bulkMutation.isPending}
+                disabled={bulkMutation.isPending || allExclusive}
                 onClick={() => bulkMutation.mutate("make_exclusive")}
               >
                 {isPt ? "Tornar exclusivo" : "Make exclusive"}
@@ -787,7 +801,7 @@ export function BudgetsPage({
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={bulkMutation.isPending}
+                disabled={bulkMutation.isPending || allFirstInstallmentOnly}
                 onClick={() => bulkMutation.mutate("first_installment_only")}
               >
                 {t.firstInstallmentOnlyLabel}
@@ -796,7 +810,7 @@ export function BudgetsPage({
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={bulkMutation.isPending}
+                disabled={bulkMutation.isPending || allAllInstallments}
                 onClick={() => bulkMutation.mutate("all_installments")}
               >
                 {isPt ? "Todas as parcelas" : "All installments"}

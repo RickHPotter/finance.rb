@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setAccessToken } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth-context";
+import { NotificationProvider } from "@/lib/notifications";
 import { BudgetsPage } from "@/routes/BudgetsPage";
 
 function jsonResp(payload: unknown) {
@@ -166,6 +167,10 @@ describe("BudgetsPage", () => {
     fireEvent.click(screen.getByLabelText("Select [ Groceries ] && ( Market )"));
     expect(screen.getByRole("region", { name: "Selected" })).toHaveTextContent("1 Selected");
     expect(screen.getByRole("button", { name: "Allocations" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Make inclusive" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Make exclusive" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "All installments" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "First installment only" })).toBeEnabled();
 
     fireEvent.click(screen.getByRole("button", { name: "Make exclusive" }));
     await waitFor(() => {
@@ -174,6 +179,129 @@ describe("BudgetsPage", () => {
       );
       expect(bulkCall).toBeTruthy();
       expect(String(bulkCall?.[1]?.body)).toContain('"action":"make_exclusive"');
+    });
+  });
+
+  it("smart-disables exclusivity/installment bulk buttons by selection and shows toast on delete", async () => {
+    setAccessToken("test-token");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/auth/me")) {
+        return jsonResp({
+          user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
+          profile: {
+            display_name: "Alice",
+            first_name: "Alice",
+            last_name: null,
+            locale: "en",
+            timezone: "UTC",
+            sex: "not_specified",
+          },
+          preference: {
+            theme: "light",
+            landing_page: "budgets",
+            row_color_mode: "row_coloured",
+            default_card_transaction_date_order: "card_installment_date",
+            default_cash_transaction_date_order: "cash_installment_date",
+          },
+          active_context: null,
+        });
+      }
+      if (url.endsWith("/api/v1/budgets/4") && init?.method === "DELETE") {
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes("/api/v1/budgets")) {
+        return jsonResp({
+          budgets: [
+            {
+              id: 3,
+              context_id: 1,
+              description: "Inclusive Budget",
+              month: 2,
+              year: 2027,
+              value: -50000,
+              starting_value: -50000,
+              remaining_value: -30000,
+              balance: null,
+              inclusive: true,
+              first_installment_only: false,
+              active: true,
+              category_ids: [],
+              entity_ids: [],
+              categories: [],
+              entities: [],
+            },
+            {
+              id: 4,
+              context_id: 1,
+              description: "Exclusive Budget",
+              month: 2,
+              year: 2027,
+              value: -20000,
+              starting_value: -20000,
+              remaining_value: -10000,
+              balance: null,
+              inclusive: false,
+              first_installment_only: true,
+              active: true,
+              category_ids: [],
+              entity_ids: [],
+              categories: [],
+              entities: [],
+            },
+          ],
+          month_year_counts: [
+            { year: 2027, month: 2, month_year: 202702, count: 2, total_cents: -70000 },
+          ],
+          available_years: [2027],
+          default_month_years: [202702],
+          active_month_years: [202702],
+          total_filtered_cents: -70000,
+        });
+      }
+      if (url.includes("/api/v1/categories")) {
+        return jsonResp({ categories: [] });
+      }
+      return jsonResp({ entities: [] });
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <NotificationProvider>
+            <BudgetsPage />
+          </NotificationProvider>
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Select Exclusive Budget")).toBeInTheDocument();
+    });
+
+    // Only exclusive + 1/N budget selected -> Make exclusive & First installment only disabled
+    fireEvent.click(screen.getByLabelText("Select Exclusive Budget"));
+    expect(screen.getByRole("button", { name: "Make inclusive" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Make exclusive" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "First installment only" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "All installments" })).toBeEnabled();
+
+    // Mixed selection -> all four buttons enabled
+    fireEvent.click(screen.getByLabelText("Select Inclusive Budget"));
+    expect(screen.getByRole("button", { name: "Make inclusive" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Make exclusive" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "First installment only" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "All installments" })).toBeEnabled();
+
+    // Delete single budget -> shows floating success toast
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Exclusive Budget" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(dialog.querySelector('button[class*="destructive"]') ?? screen.getAllByRole("button", { name: "Delete" }).at(-1)!);
+
+    await waitFor(() => {
+      expect(screen.getByText("Budget deleted.")).toBeInTheDocument();
     });
   });
 });
