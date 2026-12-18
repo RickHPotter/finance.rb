@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use finance_domain::{
     AuditEventKind, AuditSource, Cents, FriendNotificationIntent, LineItemKind, LineItemPlanRule,
-    LineItemRuleError, MutationSource, validate_line_item_set,
+    LineItemRuleError, MutationSource, TextColourMode, assess_contrast, validate_line_item_set,
 };
 use serde_json::json;
 use sqlx::{FromRow, PgConnection, PgPool};
@@ -33,8 +33,29 @@ pub struct LineItemRow {
     pub friend_notification_intent: Option<String>,
     pub category_id: Option<i64>,
     pub category_name: Option<String>,
+    pub category_colour: Option<String>,
+    pub category_text_colour_mode: Option<String>,
+    pub category_text_colour: Option<String>,
+    pub category_built_in: Option<bool>,
     pub entity_id: Option<i64>,
     pub entity_name: Option<String>,
+    pub entity_avatar_name: Option<String>,
+}
+
+impl LineItemRow {
+    #[must_use]
+    pub fn resolved_category_text_colour(&self) -> Option<String> {
+        let colour = self.category_colour.as_deref()?;
+        let mode = self
+            .category_text_colour_mode
+            .as_deref()
+            .and_then(TextColourMode::parse)
+            .unwrap_or(TextColourMode::Automatic);
+        Some(
+            assess_contrast(colour, mode, self.category_text_colour.as_deref())
+                .map_or_else(|_| "#ffffff".to_owned(), |a| a.foreground),
+        )
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -599,16 +620,20 @@ async fn fetch_line_items_conn(
         "SELECT li.id, li.transactable_type, li.transactable_id, li.description, li.price, \
                 li.comment, li.item_kind, li.friend_notification_intent, \
                 cat.id AS category_id, cat.category_name AS category_name, \
-                ent.id AS entity_id, ent.entity_name AS entity_name \
+                cat.colour AS category_colour, cat.text_colour_mode AS category_text_colour_mode, \
+                cat.text_colour AS category_text_colour, cat.built_in AS category_built_in, \
+                ent.id AS entity_id, ent.entity_name AS entity_name, \
+                ent.avatar_name AS entity_avatar_name \
          FROM line_items li \
          LEFT JOIN LATERAL ( \
-             SELECT c.id, c.category_name FROM category_transactions ct \
+             SELECT c.id, c.category_name, c.colour, c.text_colour_mode, c.text_colour, c.built_in \
+             FROM category_transactions ct \
              JOIN categories c ON c.id = ct.category_id \
              WHERE ct.transactable_type = 'LineItem' AND ct.transactable_id = li.id \
              ORDER BY ct.id ASC LIMIT 1 \
          ) cat ON true \
          LEFT JOIN LATERAL ( \
-             SELECT e.id, e.entity_name FROM entity_transactions et \
+             SELECT e.id, e.entity_name, e.avatar_name FROM entity_transactions et \
              JOIN entities e ON e.id = et.entity_id \
              WHERE et.transactable_type = 'LineItem' AND et.transactable_id = li.id \
              ORDER BY et.id ASC LIMIT 1 \

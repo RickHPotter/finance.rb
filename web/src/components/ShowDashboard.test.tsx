@@ -544,8 +544,12 @@ describe("Group A (#show) Dashboard Parity", () => {
               friend_notification_intent: null,
               category_id: 10,
               category_name: "Home",
-              entity_id: null,
-              entity_name: null,
+              category_colour: "#0ea5e9",
+              category_resolved_text_colour: "#ffffff",
+              category_built_in: false,
+              entity_id: 7,
+              entity_name: "Bob",
+              entity_avatar_name: "people/1.png",
             },
           ],
         });
@@ -614,6 +618,10 @@ describe("Group A (#show) Dashboard Parity", () => {
     expect(screen.getByText("Composite")).toBeInTheDocument();
     expect(screen.getByText("Line Items Breakdown (1)")).toBeInTheDocument();
     expect(screen.getByText("Drill Bit Set")).toBeInTheDocument();
+    expect(screen.getAllByText("Home")).toHaveLength(2);
+    expect(screen.getAllByRole("link", { name: "Home" })).toHaveLength(1);
+    expect(screen.getAllByText("Bob")).toHaveLength(3);
+    expect(screen.getAllByRole("link", { name: "Bob" })).toHaveLength(2);
     expect(screen.getByText("Installments & Invoices")).toBeInTheDocument();
     expect(screen.getByText("Card Installments")).toBeInTheDocument();
     expect(screen.getByText("Invoices")).toBeInTheDocument();

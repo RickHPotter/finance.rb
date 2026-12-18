@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { SafeLink } from "@/components/ScreenChrome";
 import { Button } from "@/components/ui/button";
 import { fetchAttachmentBlob } from "@/lib/api";
+import { translateCategoryName, type Locale } from "@/lib/i18n";
 import { formatCents, formatShorterDate } from "@/lib/money";
 import type { AttachmentDto } from "@/types/generated/AttachmentDto";
 import type { CardInstallmentIndexItemDto } from "@/types/generated/CardInstallmentIndexItemDto";
@@ -830,13 +831,16 @@ export function TransactionLineItemsSection({
   lineItems,
   intlLocale,
   isPt,
+  locale,
 }: {
   lineItems: LineItemDto[];
   intlLocale: string;
   isPt: boolean;
+  locale?: Locale;
 }) {
   if (lineItems.length === 0) return null;
 
+  const effectiveLocale: Locale = locale ?? (isPt ? "pt-BR" : "en");
   const totalCents = lineItems.reduce((acc, item) => acc + item.price, 0);
 
   return (
@@ -887,25 +891,40 @@ export function TransactionLineItemsSection({
                     </span>
                   </td>
                   <td className="px-3 py-2 text-center text-xs">
-                    {item.category_id && item.category_name ? (
-                      <SafeLink
-                        to={`/categories/${item.category_id}`}
-                        className="font-medium text-sky-700 hover:underline dark:text-sky-400"
+                    {item.category_name ? (
+                      <span
+                        className="inline-flex items-center rounded-md border border-black/15 px-2 py-0.5 text-xs font-semibold"
+                        style={
+                          item.category_colour
+                            ? {
+                                backgroundColor: item.category_colour,
+                                color: item.category_resolved_text_colour ?? undefined,
+                              }
+                            : undefined
+                        }
                       >
-                        {item.category_name}
-                      </SafeLink>
+                        {translateCategoryName(
+                          item.category_name,
+                          item.category_built_in,
+                          effectiveLocale,
+                        )}
+                      </span>
                     ) : (
                       <span className="text-muted-foreground">-</span>
                     )}
                   </td>
                   <td className="px-3 py-2 text-center text-xs">
-                    {item.entity_id && item.entity_name ? (
-                      <SafeLink
-                        to={`/entities/${item.entity_id}`}
-                        className="font-medium text-sky-700 hover:underline dark:text-sky-400"
-                      >
-                        {item.entity_name}
-                      </SafeLink>
+                    {item.entity_name ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2 py-0.5 text-xs font-semibold text-foreground">
+                        {item.entity_avatar_name && (
+                          <img
+                            src={`/avatars/${item.entity_avatar_name}`}
+                            alt=""
+                            className="h-4 w-4 rounded-full border border-border bg-white object-cover"
+                          />
+                        )}
+                        <span>{item.entity_name}</span>
+                      </span>
                     ) : (
                       <span className="text-muted-foreground">-</span>
                     )}

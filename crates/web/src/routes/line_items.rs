@@ -67,9 +67,13 @@ pub struct LineItemDto {
     #[ts(type = "number | null")]
     pub category_id: Option<i64>,
     pub category_name: Option<String>,
+    pub category_colour: Option<String>,
+    pub category_resolved_text_colour: Option<String>,
+    pub category_built_in: bool,
     #[ts(type = "number | null")]
     pub entity_id: Option<i64>,
     pub entity_name: Option<String>,
+    pub entity_avatar_name: Option<String>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -91,8 +95,12 @@ impl From<&LineItemRow> for LineItemDto {
             friend_notification_intent: r.friend_notification_intent.clone(),
             category_id: r.category_id,
             category_name: r.category_name.clone(),
+            category_colour: r.category_colour.clone(),
+            category_resolved_text_colour: r.resolved_category_text_colour(),
+            category_built_in: r.category_built_in.unwrap_or(false),
             entity_id: r.entity_id,
             entity_name: r.entity_name.clone(),
+            entity_avatar_name: r.entity_avatar_name.clone(),
         }
     }
 }
