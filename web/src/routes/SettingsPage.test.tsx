@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setAccessToken } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth-context";
+import { NotificationProvider } from "@/lib/notifications";
 import { SettingsPage } from "@/routes/SettingsPage";
 
 describe("SettingsPage", () => {
@@ -10,6 +11,7 @@ describe("SettingsPage", () => {
     cleanup();
     window.localStorage.clear();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("renders loaded profile, preferences, and contexts", async () => {
@@ -61,6 +63,7 @@ describe("SettingsPage", () => {
             JSON.stringify({
               user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
               profile: {
+                id: 11,
                 display_name: "Orochimaru Sannin",
                 first_name: "Orochimaru",
                 last_name: "Sannin",
@@ -125,6 +128,7 @@ describe("SettingsPage", () => {
           new Response(
             JSON.stringify({
               profile: {
+                id: 11,
                 display_name: "Orochimaru Sannin",
                 first_name: "Orochimaru",
                 last_name: "Sannin",
@@ -183,6 +187,14 @@ describe("SettingsPage", () => {
             }),
             { status: 200, headers: { "Content-Type": "application/json" } },
           ),
+        );
+      }
+      if (url.includes("/api/v1/attachments")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ attachments: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
         );
       }
       return Promise.resolve(
@@ -393,6 +405,14 @@ describe("SettingsPage", () => {
           ),
         );
       }
+      if (url.includes("/api/v1/attachments")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ attachments: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
       return Promise.resolve(
         new Response(
           JSON.stringify({
@@ -442,6 +462,160 @@ describe("SettingsPage", () => {
       );
       expect(postCall).toBeTruthy();
       expect(String(postCall?.[1]?.body)).toContain('"source_context_id":1');
+    });
+  });
+
+  it("uploads, previews, and removes profile picture on Profile - Me", async () => {
+    setAccessToken("test-token");
+    let attached = false;
+    const createObjectUrlMock = vi.fn(() => "blob:http://localhost/pfp-1");
+    const revokeObjectUrlMock = vi.fn();
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: createObjectUrlMock,
+      revokeObjectURL: revokeObjectUrlMock,
+    });
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/auth/me")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
+              profile: {
+                id: 11,
+                display_name: "Orochimaru Sannin",
+                first_name: "Orochimaru",
+                last_name: "Sannin",
+                locale: "en",
+                timezone: "America/Sao_Paulo",
+                sex: "not_specified",
+              },
+              preference: null,
+              active_context: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.endsWith("/api/v1/profile")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              profile: {
+                id: 11,
+                display_name: "Orochimaru Sannin",
+                first_name: "Orochimaru",
+                last_name: "Sannin",
+                locale: "en",
+                timezone: "America/Sao_Paulo",
+                sex: "not_specified",
+              },
+              preference: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.endsWith("/api/v1/attachments/55/download")) {
+        return Promise.resolve(
+          new Response(new Blob(["png-bytes"], { type: "image/png" }), {
+            status: 200,
+            headers: { "Content-Type": "image/png" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/attachments") && init?.method === "POST") {
+        attached = true;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: 55,
+              blob_id: 77,
+              name: "avatar",
+              record_type: "UserProfile",
+              record_id: 11,
+              filename: "pfp.png",
+              content_type: "image/png",
+              byte_size: 9,
+              checksum: null,
+              created_at: "2026-12-18T12:00:00Z",
+            }),
+            { status: 201, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/v1/attachments")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              attachments: attached
+                ? [
+                    {
+                      id: 55,
+                      blob_id: 77,
+                      name: "avatar",
+                      record_type: "UserProfile",
+                      record_id: 11,
+                      filename: "pfp.png",
+                      content_type: "image/png",
+                      byte_size: 9,
+                      checksum: null,
+                      created_at: "2026-12-18T12:00:00Z",
+                    },
+                  ]
+                : [],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.endsWith("/api/v1/reminders/due_payments")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ overdue_count: 0, due_today_count: 0, due_tomorrow_count: 0, items: [] }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <NotificationProvider>
+            <SettingsPage section="profile" />
+          </NotificationProvider>
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Upload photo" })).toBeEnabled();
+    });
+
+    const fileInput = screen.getByLabelText("Upload profile picture") as HTMLInputElement;
+    const file = new File(["png-bytes"], "pfp.png", { type: "image/png" });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    await waitFor(() => {
+      const uploadCall = fetchSpy.mock.calls.find(
+        ([u, i]) => String(u).endsWith("/api/v1/attachments") && i?.method === "POST",
+      );
+      expect(uploadCall).toBeTruthy();
+      const body = uploadCall?.[1]?.body as FormData;
+      expect(body.get("record_type")).toBe("UserProfile");
+      expect(body.get("record_id")).toBe("11");
+      expect(body.get("name")).toBe("avatar");
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Profile picture updated.")).toBeInTheDocument();
+      const img = screen.getByAltText("Orochimaru Sannin");
+      expect(img).toHaveAttribute("src", "blob:http://localhost/pfp-1");
     });
   });
 });

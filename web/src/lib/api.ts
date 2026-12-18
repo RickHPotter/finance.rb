@@ -1234,6 +1234,36 @@ export function deleteAttachmentApi(id: number): Promise<void> {
   return apiFetch<void>(`/api/v1/attachments/${id}`, { method: "DELETE" });
 }
 
+export async function fetchAttachmentBlob(id: number): Promise<Blob> {
+  const path = `/api/v1/attachments/${id}/download`;
+  const init: RequestInit = { method: "GET", headers: { Accept: "*/*" } };
+  let response = await fetch(`${apiBaseUrl()}${path}`, {
+    ...init,
+    headers: buildRequestHeaders(init),
+  });
+
+  if (response.status === 401 && getRefreshToken()) {
+    const refreshedToken = await refreshAccessTokenSingleFlight();
+    if (refreshedToken) {
+      response = await fetch(`${apiBaseUrl()}${path}`, {
+        ...init,
+        headers: buildRequestHeaders(init, refreshedToken),
+      });
+    }
+  }
+
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({
+      code: "http_error",
+      error_key: "generic",
+      message: response.statusText || "Request failed",
+    }))) as ApiErrorBody;
+    throw new ApiClientError(response.status, body);
+  }
+
+  return response.blob();
+}
+
 export function parseFiscalFileApi(file: File): Promise<FiscalParseResponse> {
   const form = new FormData();
   form.set("file", file);

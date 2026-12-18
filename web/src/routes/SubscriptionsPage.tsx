@@ -154,7 +154,6 @@ export function SubscriptionsPage({
   const lastAnchorIdRef = useRef<number | null>(null);
   const shiftPressedRef = useShiftKeyHeld();
   const [deleteTarget, setDeleteTarget] = useState<SubscriptionDto | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   // #new / #edit form state
   const [description, setDescription] = useState("");
@@ -231,7 +230,6 @@ export function SubscriptionsPage({
       err instanceof ApiClientError
         ? translateErrorKey(locale, err.body.error_key)
         : t.errors.generic;
-    setNotice(msg);
     notifyError(msg);
   };
 
@@ -266,7 +264,6 @@ export function SubscriptionsPage({
       });
     },
     onSuccess: async () => {
-      setNotice(null);
       notifySuccess(
         view === "edit"
           ? isPt
@@ -285,8 +282,20 @@ export function SubscriptionsPage({
   const transitionMutation = useMutation({
     mutationFn: (p: { id: number; event: SubscriptionLifecycleEvent }) =>
       transitionSubscriptionApi(p.id, { event: p.event }),
-    onSuccess: async () => {
-      setNotice(null);
+    onSuccess: async (_data, vars) => {
+      const msg =
+        vars.event === "pause"
+          ? isPt
+            ? "Assinatura pausada."
+            : "Subscription paused."
+          : vars.event === "resume"
+            ? isPt
+              ? "Assinatura retomada."
+              : "Subscription resumed."
+            : isPt
+              ? "Assinatura finalizada."
+              : "Subscription finished.";
+      notifySuccess(msg);
       await invalidateSubQueries();
     },
     onError: onErr,
@@ -301,7 +310,6 @@ export function SubscriptionsPage({
       }),
     onSuccess: async (res) => {
       setSelectedIds([]);
-      setNotice(`Updated ${res.updated_count} subscription(s).`);
       notifySuccess(
         isPt
           ? `${res.updated_count} assinatura(s) atualizada(s).`
@@ -315,7 +323,6 @@ export function SubscriptionsPage({
   const deleteMutation = useMutation({
     mutationFn: (id: number) => deleteSubscriptionApi(id),
     onSuccess: async () => {
-      setNotice(null);
       setDeleteTarget(null);
       notifySuccess(isPt ? "Assinatura excluída." : "Subscription deleted.");
       await invalidateSubQueries();
@@ -364,7 +371,7 @@ export function SubscriptionsPage({
             : t.newSubscription
         }
         backTo="/subscriptions"
-        errorText={notice}
+        errorText={null}
       >
         <form
           className="grid gap-4 sm:grid-cols-2"
@@ -476,7 +483,7 @@ export function SubscriptionsPage({
       <FormScreenShell
         title={sub ? sub.description : `#${subscriptionId}`}
         backTo="/subscriptions"
-        errorText={notice}
+        errorText={null}
       >
         {detail && sub ? (
           <div className="space-y-5 text-sm">
@@ -601,15 +608,6 @@ export function SubscriptionsPage({
           <span>{t.newSubscription}</span>
         </SafeLink>
       </div>
-
-      {notice && (
-        <p
-          className="rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground"
-          role="status"
-        >
-          {notice}
-        </p>
-      )}
 
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 p-2.5">
         <Input

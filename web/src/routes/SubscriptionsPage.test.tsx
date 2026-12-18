@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setAccessToken } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth-context";
+import { NotificationProvider } from "@/lib/notifications";
 import { SubscriptionsPage } from "@/routes/SubscriptionsPage";
 
 function jsonResp(payload: unknown) {
@@ -112,7 +113,9 @@ describe("SubscriptionsPage", () => {
     render(
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <SubscriptionsPage />
+          <NotificationProvider>
+            <SubscriptionsPage />
+          </NotificationProvider>
         </AuthProvider>
       </QueryClientProvider>,
     );
@@ -168,6 +171,11 @@ describe("SubscriptionsPage", () => {
       );
       expect(bulkCall).toBeTruthy();
       expect(String(bulkCall?.[1]?.body)).toContain('"value":"pause"');
+    });
+
+    // Only the floating notification toast renders "Updated 1 subscription(s)." (no duplicate inline banner)
+    await waitFor(() => {
+      expect(screen.getAllByText("Updated 1 subscription(s).")).toHaveLength(1);
     });
   });
 });

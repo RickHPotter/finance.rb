@@ -18,6 +18,8 @@ pub const ALLOWED_ATTACHMENT_CONTENT_TYPES: &[&str] = &[
     "application/pdf",
     "image/jpeg",
     "image/png",
+    "image/webp",
+    "image/gif",
     "image/heic",
     "image/heif",
     "image/tiff",

@@ -59,6 +59,8 @@ pub struct ContextDto {
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
 pub struct UserProfileDto {
+    #[ts(type = "number")]
+    pub id: i64,
     pub display_name: Option<String>,
     pub first_name: Option<String>,
     pub last_name: Option<String>,
@@ -130,6 +132,7 @@ impl From<&ContextRecord> for ContextDto {
 impl From<&UserProfileRecord> for UserProfileDto {
     fn from(p: &UserProfileRecord) -> Self {
         Self {
+            id: p.id,
             display_name: p.display_name.clone(),
             first_name: p.first_name.clone(),
             last_name: p.last_name.clone(),

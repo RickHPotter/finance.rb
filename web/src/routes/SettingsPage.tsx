@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, Globe2, Layers, Mail, User as UserIcon } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { CalendarClock, Camera, Globe2, Layers, Mail, Trash2, User as UserIcon } from "lucide-react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { FormScreenShell, IndexActionLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,14 +12,18 @@ import {
   ApiClientError,
   archiveContextApi,
   createContext,
+  deleteAttachmentApi,
   deleteContextApi,
+  fetchAttachmentBlob,
   fetchDuePayments,
   fetchProfile,
+  listAttachments,
   listContexts,
   listUserBankAccounts,
   listUserCards,
   unarchiveContextApi,
   updateProfileApi,
+  uploadAttachmentApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
@@ -95,6 +99,45 @@ export function SettingsPage({
   const [sourceContextId, setSourceContextId] = useState<string>("");
   const [sourceContextInit, setSourceContextInit] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const [avatarObjectUrl, setAvatarObjectUrl] = useState<string | null>(null);
+
+  const profileId = profileQuery.data?.profile?.id ?? me?.profile?.id ?? null;
+
+  const avatarQuery = useQuery({
+    queryKey: ["profile-avatar", profileId],
+    queryFn: () => listAttachments("UserProfile", profileId!),
+    enabled: showProfile && profileId !== null,
+  });
+
+  const avatarAttachment =
+    avatarQuery.data?.attachments.find((att) => att.name === "avatar") ??
+    avatarQuery.data?.attachments[0] ??
+    null;
+
+  useEffect(() => {
+    if (!avatarAttachment?.id) {
+      setAvatarObjectUrl(null);
+      return;
+    }
+    let active = true;
+    let createdUrl: string | null = null;
+    void fetchAttachmentBlob(avatarAttachment.id)
+      .then((blob) => {
+        if (!active) return;
+        createdUrl = URL.createObjectURL(blob);
+        setAvatarObjectUrl(createdUrl);
+      })
+      .catch(() => {
+        if (active) setAvatarObjectUrl(null);
+      });
+    return () => {
+      active = false;
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+      }
+    };
+  }, [avatarAttachment?.id]);
 
   useEffect(() => {
     if (profileQuery.data?.profile) {
@@ -185,6 +228,44 @@ export function SettingsPage({
     },
     onError: handleApiError,
   });
+
+  const uploadAvatarMutation = useMutation({
+    mutationFn: async (file: File) => {
+      if (profileId === null) {
+        throw new Error("Profile not loaded");
+      }
+      if (avatarAttachment) {
+        await deleteAttachmentApi(avatarAttachment.id);
+      }
+      return uploadAttachmentApi("UserProfile", profileId, file, "avatar");
+    },
+    onSuccess: async () => {
+      setErrorText(null);
+      await queryClient.invalidateQueries({ queryKey: ["profile-avatar", profileId] });
+      notifySuccess(isPt ? "Foto de perfil atualizada." : "Profile picture updated.");
+    },
+    onError: handleApiError,
+  });
+
+  const removeAvatarMutation = useMutation({
+    mutationFn: async () => {
+      if (!avatarAttachment) return;
+      await deleteAttachmentApi(avatarAttachment.id);
+    },
+    onSuccess: async () => {
+      setErrorText(null);
+      await queryClient.invalidateQueries({ queryKey: ["profile-avatar", profileId] });
+      notifySuccess(isPt ? "Foto de perfil removida." : "Profile picture removed.");
+    },
+    onError: handleApiError,
+  });
+
+  const handleAvatarFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    uploadAvatarMutation.mutate(file);
+  };
 
   const createContextMutation = useMutation({
     mutationFn: (payload: { name: string; source_context_id: number | null }) =>
@@ -318,10 +399,18 @@ export function SettingsPage({
             <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-6">
               <div className="flex items-center gap-4">
                 <div
-                  aria-hidden="true"
-                  className="flex size-14 shrink-0 items-center justify-center rounded-full border border-border bg-secondary text-lg font-bold tracking-wide text-foreground"
+                  aria-hidden={!avatarObjectUrl}
+                  className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-secondary text-lg font-bold tracking-wide text-foreground"
                 >
-                  {initials || <UserIcon className="size-6" />}
+                  {avatarObjectUrl ? (
+                    <img
+                      src={avatarObjectUrl}
+                      alt={liveDisplayName}
+                      className="size-14 rounded-full object-cover"
+                    />
+                  ) : (
+                    initials || <UserIcon className="size-6" />
+                  )}
                 </div>
                 <div className="min-w-0 space-y-1">
                   <h2 className="truncate text-xl font-bold tracking-tight text-foreground">
@@ -333,6 +422,54 @@ export function SettingsPage({
                       <span className="truncate">{me.user.email}</span>
                     </p>
                   )}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <input
+                      ref={avatarInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      className="hidden"
+                      aria-label={isPt ? "Enviar foto de perfil" : "Upload profile picture"}
+                      onChange={handleAvatarFileChange}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 gap-1.5 px-2.5 text-xs"
+                      disabled={
+                        profileId === null ||
+                        uploadAvatarMutation.isPending ||
+                        removeAvatarMutation.isPending
+                      }
+                      onClick={() => avatarInputRef.current?.click()}
+                    >
+                      <Camera className="size-3.5" />
+                      <span>
+                        {isPt
+                          ? avatarAttachment
+                            ? "Alterar foto"
+                            : "Enviar foto"
+                          : avatarAttachment
+                            ? "Change photo"
+                            : "Upload photo"}
+                      </span>
+                    </Button>
+                    {avatarAttachment && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-destructive"
+                        disabled={
+                          uploadAvatarMutation.isPending || removeAvatarMutation.isPending
+                        }
+                        onClick={() => removeAvatarMutation.mutate()}
+                      >
+                        <Trash2 className="size-3.5" />
+                        <span>{isPt ? "Remover" : "Remove"}</span>
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
