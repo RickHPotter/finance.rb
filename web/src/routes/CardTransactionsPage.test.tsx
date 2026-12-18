@@ -677,6 +677,11 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
       expect(document.getElementById("card-tx-entity-add")).toBeEnabled();
       expect(screen.getByRole("button", { name: "Bookshop" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Attachments \(0\)/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Expense (-)" })).toHaveTextContent("-");
+      expect(
+        screen.getByRole("button", { name: "Calculate total from installments" }),
+      ).toHaveTextContent("=");
+      expect(screen.getByText("installments")).toBeInTheDocument();
       expect(screen.getByText("Installments (1)")).toBeInTheDocument();
       expect(screen.getByLabelText("Create more")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();

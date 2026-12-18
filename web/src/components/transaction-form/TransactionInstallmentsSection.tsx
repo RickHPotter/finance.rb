@@ -88,9 +88,11 @@ export function buildInstallmentDrafts({
 export function TransactionInstallmentsSection({
   items,
   onTogglePaid,
+  onChangeItemPrice,
 }: {
   items: InstallmentDraftItem[];
   onTogglePaid?: (item: InstallmentDraftItem) => void;
+  onChangeItemPrice?: (key: string, nextCents: number) => void;
 }) {
   const { locale } = useAuth();
   const isPt = locale === "pt-BR";
@@ -221,14 +223,31 @@ export function TransactionInstallmentsSection({
                   {inst.date}
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <div
-                    className={cn(
-                      "flex-1 rounded-md border border-border/70 px-2.5 py-1.5 font-mono text-xs font-semibold",
-                      inst.locked ? "bg-muted/40 text-muted-foreground" : "bg-background text-foreground",
-                    )}
-                  >
-                    {formatCents(inst.priceCents, intlLocale)}
-                  </div>
+                  {onChangeItemPrice && !inst.locked ? (
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      aria-label={`Installment ${inst.number} price`}
+                      value={(inst.priceCents / 100).toFixed(2)}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const neg = raw.includes("-") || inst.priceCents < 0;
+                        const digits = raw.replace(/\D/g, "");
+                        const abs = digits ? Number.parseInt(digits, 10) : 0;
+                        onChangeItemPrice(inst.key, neg ? -abs : abs);
+                      }}
+                      className="h-8 min-w-0 flex-1 rounded-md border border-border/70 bg-background px-2.5 py-1 font-mono text-xs font-semibold text-foreground focus-visible:border-sky-500/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/25"
+                    />
+                  ) : (
+                    <div
+                      className={cn(
+                        "flex-1 rounded-md border border-border/70 px-2.5 py-1.5 font-mono text-xs font-semibold",
+                        inst.locked ? "bg-muted/40 text-muted-foreground" : "bg-background text-foreground",
+                      )}
+                    >
+                      {formatCents(inst.priceCents, intlLocale)}
+                    </div>
+                  )}
                   <button
                     type="button"
                     aria-label={inst.locked ? "Unlock installment" : "Lock installment"}

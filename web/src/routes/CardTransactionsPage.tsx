@@ -68,7 +68,6 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { MultiSelect, Select, type SelectOption } from "@/components/ui/select";
 import {
   ApiClientError,
@@ -201,6 +200,7 @@ export function CardTransactionsPage({
   const [splitMode, setSplitMode] = useState(false);
   const [draftLineItems, setDraftLineItems] = useState<DraftLineItem[]>([]);
   const [draftExchanges, setDraftExchanges] = useState<Record<number, DraftEntityExchange>>({});
+  const [installmentPriceOverrides, setInstallmentPriceOverrides] = useState<Record<string, number>>({});
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [continueChain, setContinueChain] = useState(false);
   const [deletingAttachmentId, setDeletingAttachmentId] = useState<number | null>(null);
@@ -731,7 +731,10 @@ export function CardTransactionsPage({
       installmentsCount: Number(installmentsCount) || 1,
       date,
       isNonCredit: isFormNonCredit,
-    });
+    }).map((inst) => ({
+      ...inst,
+      priceCents: installmentPriceOverrides[inst.key] ?? inst.priceCents,
+    }));
 
     const quickJumpFields: QuickJumpField[] = [
       {
@@ -830,10 +833,9 @@ export function CardTransactionsPage({
               onChange={(e) => setComment(e.target.value)}
             />
 
-            {/* Row 3: Card, Category, Entity, Date/Time, Price, Installments, Attachments */}
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-12 xl:items-end">
-              <div className="space-y-1 xl:col-span-2">
-                <Label htmlFor="card-tx-card">{t.cardLabel}</Label>
+            {/* Row 3: Card, Category, Entity, Date/Time, Price + =, Installments, Attachments */}
+            <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+              <div className="w-full lg:w-[15%] lg:flex-none">
                 <Select
                   id="card-tx-card"
                   ariaLabel={t.cardLabel}
@@ -848,9 +850,10 @@ export function CardTransactionsPage({
               </div>
 
               <div
-                className={`space-y-1 xl:col-span-2 ${splitMode ? "pointer-events-none opacity-50" : ""}`}
+                className={`grid w-full grid-cols-2 gap-2 lg:min-w-0 lg:flex-1 ${
+                  splitMode ? "pointer-events-none opacity-50" : ""
+                }`}
               >
-                <Label htmlFor="card-tx-category-add">{t.subCategories}</Label>
                 <Select
                   id="card-tx-category-add"
                   ariaLabel={t.subCategories}
@@ -865,12 +868,6 @@ export function CardTransactionsPage({
                   }}
                   options={categoryOptions}
                 />
-              </div>
-
-              <div
-                className={`space-y-1 xl:col-span-2 ${splitMode ? "pointer-events-none opacity-50" : ""}`}
-              >
-                <Label htmlFor="card-tx-entity-add">{t.subEntities}</Label>
                 <Select
                   id="card-tx-entity-add"
                   ariaLabel={t.subEntities}
@@ -887,40 +884,79 @@ export function CardTransactionsPage({
                 />
               </div>
 
-              <div className="xl:col-span-2">
+              <div className="w-full lg:w-[22%] lg:flex-none">
                 <DatetimePickerInput
                   id="card-tx-date"
                   label={t.dateLabel}
                   value={date}
                   onChange={setDate}
                   showTime
+                  hideLabel
                   required
                 />
               </div>
 
-              <div className="xl:col-span-2">
+              <div className="w-full lg:w-[20%] lg:flex-none">
                 <CurrencyInput
                   id="card-tx-price"
                   label={t.amountLabel}
                   valueCents={priceCents}
-                  onChangeCents={setPriceCents}
+                  onChangeCents={(next) => {
+                    setPriceCents(next);
+                    setInstallmentPriceOverrides({});
+                  }}
+                  hideLabel
+                  compactSign
+                  endAdornment={
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      aria-label={
+                        isPt
+                          ? "Calcular valor total das parcelas"
+                          : "Calculate total from installments"
+                      }
+                      title={
+                        isPt
+                          ? "Calcular valor total das parcelas"
+                          : "Calculate total from installments"
+                      }
+                      onClick={() => {
+                        const total = installmentDrafts.reduce(
+                          (sum, inst) => sum + inst.priceCents,
+                          0,
+                        );
+                        setPriceCents(total);
+                      }}
+                      className="inline-flex h-10 w-9 shrink-0 cursor-pointer items-center justify-center rounded-r-lg border border-l-0 border-slate-300/90 bg-white font-mono text-sm font-bold text-foreground transition-colors hover:bg-accent dark:border-slate-700/90 dark:bg-slate-950/60 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      =
+                    </button>
+                  }
                 />
               </div>
 
-              <div className="space-y-1 xl:col-span-1">
-                <Label htmlFor="card-tx-inst">{isPt ? "Parc." : "Inst."}</Label>
-                <Input
+              <div className="flex h-10 w-full items-stretch overflow-hidden rounded-lg border border-slate-300/90 bg-white shadow-xs transition-[border-color,box-shadow] focus-within:border-sky-500/80 focus-within:ring-2 focus-within:ring-sky-500/25 lg:w-[15%] lg:flex-none dark:border-slate-700/90 dark:bg-slate-950/60 dark:focus-within:border-sky-400/80 dark:focus-within:ring-sky-400/25">
+                <input
                   id="card-tx-inst"
+                  aria-label={t.installmentsLabel}
                   type="number"
                   min={1}
                   max={120}
                   disabled={isEdit || isFormNonCredit}
                   value={isFormNonCredit ? "1" : installmentsCount}
-                  onChange={(e) => setInstallmentsCount(e.target.value)}
+                  onChange={(e) => {
+                    setInstallmentsCount(e.target.value);
+                    setInstallmentPriceOverrides({});
+                  }}
+                  className="w-14 min-w-0 flex-1 bg-transparent px-2.5 text-center font-mono text-sm font-semibold text-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:text-slate-100"
                 />
+                <span className="flex shrink-0 items-center border-l border-border/70 bg-muted/40 px-2.5 text-xs font-medium text-muted-foreground select-none">
+                  {isPt ? "parcelas" : "installments"}
+                </span>
               </div>
 
-              <div className="xl:col-span-1">
+              <div className="w-full lg:w-auto lg:flex-none">
                 <TransactionAttachmentsModal
                   existingAttachments={isEdit ? (showAttachmentsQuery.data?.attachments ?? []) : []}
                   pendingFiles={pendingFiles}
@@ -978,7 +1014,15 @@ export function CardTransactionsPage({
             />
 
             {/* Row 5: Installments Section */}
-            <TransactionInstallmentsSection items={installmentDrafts} />
+            <TransactionInstallmentsSection
+              items={installmentDrafts}
+              onChangeItemPrice={(key, nextCents) =>
+                setInstallmentPriceOverrides((prev) => ({
+                  ...prev,
+                  [key]: nextCents,
+                }))
+              }
+            />
 
             {/* Row 6: Chain checkbox (#new) or Paid History Confirmation (#edit) */}
             {!isEdit ? (

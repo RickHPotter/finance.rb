@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
@@ -18,6 +18,9 @@ export function CurrencyInput({
   forceIncome = false,
   autoFocus = false,
   focusTrigger = 0,
+  hideLabel = false,
+  compactSign = false,
+  endAdornment,
 }: {
   id: string;
   label: string;
@@ -27,6 +30,9 @@ export function CurrencyInput({
   forceIncome?: boolean;
   autoFocus?: boolean;
   focusTrigger?: number;
+  hideLabel?: boolean;
+  compactSign?: boolean;
+  endAdornment?: ReactNode;
 }) {
   const { locale } = useAuth();
   const t = getTranslations(locale);
@@ -73,38 +79,46 @@ export function CurrencyInput({
 
   return (
     <div className="space-y-1">
-      <div className="flex items-center justify-between gap-2">
-        <Label htmlFor={id}>{label}</Label>
-        <span className="font-mono text-xs text-muted-foreground">
-          {formatCents(valueCents, intlLocale)}
-        </span>
-      </div>
+      {!hideLabel && (
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor={id}>{label}</Label>
+          <span className="font-mono text-xs text-muted-foreground">
+            {formatCents(valueCents, intlLocale)}
+          </span>
+        </div>
+      )}
       <div className="flex items-center gap-1.5">
         {!signLocked && (
           <button
             type="button"
+            aria-label={isExpense ? t.expenseSign : t.incomeSign}
+            title={isExpense ? t.expenseSign : t.incomeSign}
             onClick={() => {
               const nextMode = !isExpense;
               setIsExpense(nextMode);
               applyAtmCents(currentAbsCents(), nextMode);
             }}
-            className={`h-10 shrink-0 cursor-pointer rounded-lg border px-3 text-xs font-semibold transition-colors ${
+            className={`h-10 shrink-0 cursor-pointer rounded-lg border font-semibold transition-colors ${
+              compactSign ? "w-9 px-0 font-mono text-base font-bold" : "px-3 text-xs"
+            } ${
               isExpense
                 ? "border-red-500/60 bg-red-500/10 text-red-700 dark:text-red-300"
                 : "border-emerald-500/60 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
             }`}
           >
-            {isExpense ? t.expenseSign : t.incomeSign}
+            {compactSign ? (isExpense ? "-" : "+") : isExpense ? t.expenseSign : t.incomeSign}
           </button>
         )}
-        <div className="relative flex-1">
-          <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs font-semibold text-muted-foreground">
-            R$
-          </span>
-          <Input
-            id={id}
-            inputMode="numeric"
-            value={text}
+        <div className="flex min-w-0 flex-1 items-stretch">
+          <div className="relative min-w-0 flex-1">
+            <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs font-semibold text-muted-foreground">
+              R$
+            </span>
+            <Input
+              id={id}
+              aria-label={hideLabel ? label : undefined}
+              inputMode="numeric"
+              value={text}
             onFocus={(e) => e.currentTarget.select()}
             onKeyDown={(e) => {
               if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -172,8 +186,10 @@ export function CurrencyInput({
               const nextAbs = digits ? Number.parseInt(digits, 10) : 0;
               applyAtmCents(nextAbs, nextMode);
             }}
-            className="pl-9 font-mono"
+            className={`pl-9 font-mono ${endAdornment ? "rounded-r-none" : ""}`}
           />
+          </div>
+          {endAdornment}
         </div>
       </div>
     </div>

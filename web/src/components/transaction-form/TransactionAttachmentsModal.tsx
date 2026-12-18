@@ -83,12 +83,10 @@ export function TransactionAttachmentsModal({
         variant="outline"
         onClick={() => setOpen(true)}
         aria-label={isPt ? `Anexos (${totalCount})` : `Attachments (${totalCount})`}
-        className="w-full justify-between gap-2 px-3"
+        title={isPt ? `Anexos (${totalCount})` : `Attachments (${totalCount})`}
+        className="w-full justify-center gap-2 px-3"
       >
-        <span className="inline-flex items-center gap-1.5 truncate">
-          <Paperclip className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <span className="truncate">{isPt ? "Anexos" : "Attachments"}</span>
-        </span>
+        <Paperclip className="h-4 w-4 shrink-0 text-muted-foreground" />
         <span
           className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-mono text-[11px] font-semibold ${
             totalCount > 0

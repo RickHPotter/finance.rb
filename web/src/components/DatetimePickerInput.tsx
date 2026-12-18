@@ -29,6 +29,7 @@ export function DatetimePickerInput({
   onChange,
   required = false,
   showTime = false,
+  hideLabel = false,
 }: {
   id: string;
   label: string;
@@ -36,6 +37,7 @@ export function DatetimePickerInput({
   onChange: (next: string) => void;
   required?: boolean;
   showTime?: boolean;
+  hideLabel?: boolean;
 }) {
   const { locale } = useAuth();
   const isPt = locale === "pt-BR";
@@ -60,23 +62,26 @@ export function DatetimePickerInput({
 
   return (
     <div className="space-y-1">
-      <div className="flex items-center justify-between gap-2">
-        <Label htmlFor={id}>{label}</Label>
-        <button
-          type="button"
-          onClick={() =>
-            onChange(showTime ? `${todayIsoDate()}T${currentLocalTimeHHMM()}` : todayIsoDate())
-          }
-          className="text-xs font-medium text-sky-600 hover:underline dark:text-sky-400"
-        >
-          {t.todayLabel}
-        </button>
-      </div>
+      {!hideLabel && (
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor={id}>{label}</Label>
+          <button
+            type="button"
+            onClick={() =>
+              onChange(showTime ? `${todayIsoDate()}T${currentLocalTimeHHMM()}` : todayIsoDate())
+            }
+            className="text-xs font-medium text-sky-600 hover:underline dark:text-sky-400"
+          >
+            {t.todayLabel}
+          </button>
+        </div>
+      )}
       <div className={showTime ? "flex items-center gap-2" : "relative flex items-center"}>
         <div className="relative flex flex-1 items-center">
           <Calendar className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-muted-foreground" />
           <Input
             id={id}
+            aria-label={hideLabel ? label : undefined}
             type="date"
             value={datePart}
             onChange={(e) => {
