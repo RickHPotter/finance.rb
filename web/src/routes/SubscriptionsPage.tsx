@@ -23,32 +23,43 @@ import {
   rowColourStyle,
   useShiftKeyHeld,
 } from "@/components/CardTransactionWidgets";
+import { CurrencyInput } from "@/components/CurrencyInput";
 import { ConfirmDeleteDialog } from "@/components/DataResourceTable";
+import { DatetimePickerInput } from "@/components/DatetimePickerInput";
+import { AutoGrowTextarea, FormActionRow, OutdoorInput } from "@/components/FormPrimitives";
+import { ModalDialog } from "@/components/ModalDialog";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { ShowDashboardShell, ShowSectionCard, ShowStatCard } from "@/components/ShowDashboard";
+import { TransactionQuickJump, type QuickJumpField } from "@/components/transaction-form/TransactionQuickJump";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MultiSelect, Select, type SelectOption } from "@/components/ui/select";
 import {
   ApiClientError,
+  attachSubscriptionTransactionsApi,
   bulkUpdateSubscriptionsApi,
+  createCardTransactionApi,
+  createCashTransactionApi,
   createSubscriptionApi,
   deleteSubscriptionApi,
   getSubscriptionDetail,
   listCategories,
   listEntities,
   listSubscriptions,
+  listUserBankAccounts,
+  listUserCards,
   transitionSubscriptionApi,
   updateSubscriptionApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateCategoryName, translateErrorKey } from "@/lib/i18n";
-import { formatCents, formatShorterDate } from "@/lib/money";
+import { formatCents, formatShorterDate, todayIsoDate } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
 import type { SubscriptionDto } from "@/types/generated/SubscriptionDto";
 import type { SubscriptionKind } from "@/types/generated/SubscriptionKind";
 import type { SubscriptionLifecycleEvent } from "@/types/generated/SubscriptionLifecycleEvent";
+import type { SubscriptionStatus } from "@/types/generated/SubscriptionStatus";
 
 const ACTION_ICON_BTN =
   "inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background/90 text-foreground shadow-2xs transition-colors hover:bg-accent hover:text-accent-foreground";
@@ -162,12 +173,33 @@ export function SubscriptionsPage({
   const [description, setDescription] = useState("");
   const [comment, setComment] = useState("");
   const [kind, setKind] = useState<SubscriptionKind>("expense");
+  const [status, setStatus] = useState<SubscriptionStatus>("active");
   const [mainCategoryId, setMainCategoryId] = useState("");
   const [formCategoryIds, setFormCategoryIds] = useState<string[]>([]);
   const [formEntityIds, setFormEntityIds] = useState<string[]>([]);
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const subFormRef = useRef<HTMLFormElement | null>(null);
+
+  // Attached transaction modal state (#edit)
+  const [addTxModalOpen, setAddTxModalOpen] = useState(false);
+  const [addTxKind, setAddTxKind] = useState<"cash" | "card">("cash");
+  const [addTxBankId, setAddTxBankId] = useState("");
+  const [addTxCardId, setAddTxCardId] = useState("");
+  const [addTxDate, setAddTxDate] = useState(() => todayIsoDate());
+  const [addTxPriceCents, setAddTxPriceCents] = useState(0);
 
   const categoriesQuery = useQuery({ queryKey: ["categories"], queryFn: listCategories });
   const entitiesQuery = useQuery({ queryKey: ["entities"], queryFn: listEntities });
+  const bankAccountsQuery = useQuery({
+    queryKey: ["user_bank_accounts"],
+    queryFn: listUserBankAccounts,
+    enabled: view === "edit",
+  });
+  const userCardsQuery = useQuery({
+    queryKey: ["user_cards"],
+    queryFn: listUserCards,
+    enabled: view === "edit",
+  });
 
   const detailQuery = useQuery({
     queryKey: ["subscription-detail", subscriptionId],
@@ -181,6 +213,7 @@ export function SubscriptionsPage({
     setDescription(sub.description);
     setComment(sub.comment ?? "");
     setKind(sub.subscription_kind as SubscriptionKind);
+    setStatus(sub.status as SubscriptionStatus);
     setMainCategoryId(String(sub.main_category_id));
     setFormCategoryIds(sub.category_ids.map(String));
     setFormEntityIds(sub.entity_ids.map(String));
@@ -224,6 +257,53 @@ export function SubscriptionsPage({
     [entities],
   );
 
+  const { mainCategoryOptions, mainCategoryKindById } = useMemo(() => {
+    const familyNames = new Set(["SUBSCRIPTION", "SALARY", "SALARIO", "OTHER", "OTHER INCOME"]);
+    const incomeFamilies = new Set(["SALARY", "SALARIO", "OTHER INCOME"]);
+    const roots = categories.filter(
+      (c) => c.parent_category_id === null && familyNames.has(c.category_name.toUpperCase()),
+    );
+    const kindMap = new Map<string, SubscriptionKind>();
+    const opts: SelectOption[] = [];
+
+    for (const root of roots) {
+      const k: SubscriptionKind = incomeFamilies.has(root.category_name.toUpperCase())
+        ? "income"
+        : "expense";
+      const kindLabel = k === "income" ? (isPt ? "Receita" : "Income") : isPt ? "Despesa" : "Expense";
+      const rootLabel = `${translateCategoryName(root.category_name, root.built_in, locale)} (${kindLabel})`;
+      opts.push({ value: String(root.id), label: rootLabel });
+      kindMap.set(String(root.id), k);
+
+      const children = categories
+        .filter((c) => c.parent_category_id === root.id)
+        .sort((a, b) => a.category_name.localeCompare(b.category_name));
+      for (const child of children) {
+        opts.push({
+          value: String(child.id),
+          label: `${rootLabel} → ${translateCategoryName(child.category_name, child.built_in, locale)}`,
+        });
+        kindMap.set(String(child.id), k);
+      }
+    }
+
+    if (opts.length === 0) {
+      return { mainCategoryOptions: categoryOptions, mainCategoryKindById: kindMap };
+    }
+    return { mainCategoryOptions: opts, mainCategoryKindById: kindMap };
+  }, [categories, categoryOptions, isPt, locale]);
+
+  useEffect(() => {
+    if (view !== "new" || mainCategoryId) return;
+    const defaultSubRoot = categories.find(
+      (c) => c.parent_category_id === null && c.category_name.toUpperCase() === "SUBSCRIPTION",
+    );
+    if (defaultSubRoot) {
+      setMainCategoryId(String(defaultSubRoot.id));
+      setKind("expense");
+    }
+  }, [categories, mainCategoryId, view]);
+
   const subscriptions = Array.isArray(subsQuery.data?.subscriptions)
     ? subsQuery.data.subscriptions
     : [];
@@ -233,6 +313,7 @@ export function SubscriptionsPage({
       err instanceof ApiClientError
         ? translateErrorKey(locale, err.body.error_key)
         : t.errors.generic;
+    setErrorText(msg);
     notifyError(msg);
   };
 
@@ -249,24 +330,33 @@ export function SubscriptionsPage({
       const parsedEnts = formEntityIds.map(Number).filter((n) => Number.isFinite(n));
       const mainCatNum = mainCategoryId ? Number(mainCategoryId) : undefined;
       if (view === "edit" && subscriptionId !== undefined) {
-        return updateSubscriptionApi(subscriptionId, {
+        const updated = await updateSubscriptionApi(subscriptionId, {
           description: description.trim(),
           comment: comment.trim() || null,
           main_category_id: mainCatNum,
           category_ids: parsedCats,
           entity_ids: parsedEnts,
         });
+        const prevStatus = detailQuery.data?.subscription.status;
+        if (prevStatus && status !== prevStatus) {
+          const event: SubscriptionLifecycleEvent =
+            status === "paused" ? "pause" : status === "finished" ? "finish" : "resume";
+          return transitionSubscriptionApi(subscriptionId, { event });
+        }
+        return updated;
       }
       return createSubscriptionApi({
         description: description.trim(),
         comment: comment.trim() || undefined,
         subscription_kind: kind,
+        status,
         main_category_id: mainCatNum,
         category_ids: parsedCats,
         entity_ids: parsedEnts,
       });
     },
     onSuccess: async () => {
+      setErrorText(null);
       notifySuccess(
         view === "edit"
           ? isPt
@@ -278,6 +368,58 @@ export function SubscriptionsPage({
       );
       await invalidateSubQueries();
       navigate("/subscriptions");
+    },
+    onError: onErr,
+  });
+
+  const addAttachedTxMutation = useMutation({
+    mutationFn: async () => {
+      if (subscriptionId === undefined) throw new Error("Missing subscription");
+      const parsedCats = formCategoryIds.map(Number).filter((n) => Number.isFinite(n));
+      const parsedEnts = formEntityIds.map(Number).filter((n) => Number.isFinite(n));
+      const txDesc = description.trim() || detailQuery.data?.subscription.description || "Subscription";
+      const normalizedDate = addTxDate.split("T")[0] || addTxDate;
+
+      if (addTxKind === "card") {
+        const cardIdNum = Number(addTxCardId);
+        if (!Number.isFinite(cardIdNum) || cardIdNum <= 0) {
+          throw new Error("Missing card");
+        }
+        const created = await createCardTransactionApi({
+          user_card_id: cardIdNum,
+          description: txDesc,
+          date: normalizedDate,
+          price: addTxPriceCents,
+          category_ids: parsedCats,
+          entity_ids: parsedEnts,
+        });
+        return attachSubscriptionTransactionsApi(subscriptionId, {
+          transactions: [
+            { transactable_type: "CardTransaction", transactable_id: created.transaction.id },
+          ],
+        });
+      }
+
+      const bankIdNum = addTxBankId ? Number(addTxBankId) : null;
+      const created = await createCashTransactionApi({
+        description: txDesc,
+        date: normalizedDate,
+        price: addTxPriceCents,
+        user_bank_account_id: bankIdNum,
+        category_ids: parsedCats,
+        entity_ids: parsedEnts,
+      });
+      return attachSubscriptionTransactionsApi(subscriptionId, {
+        transactions: [
+          { transactable_type: "CashTransaction", transactable_id: created.transaction.id },
+        ],
+      });
+    },
+    onSuccess: async () => {
+      setErrorText(null);
+      setAddTxModalOpen(false);
+      notifySuccess(isPt ? "Transação vinculada à assinatura." : "Transaction attached to subscription.");
+      await invalidateSubQueries();
     },
     onError: onErr,
   });
@@ -367,114 +509,406 @@ export function SubscriptionsPage({
   // --- Dedicated #new / #edit view ---
   if (view === "new" || view === "edit") {
     const isEdit = view === "edit";
+    const attachedTransactions = detailQuery.data?.attached_transactions ?? [];
+    const totalAttachedCents =
+      detailQuery.data?.subscription.price ??
+      attachedTransactions.reduce((sum, tx) => sum + tx.price, 0);
+    const bankAccounts = Array.isArray(bankAccountsQuery.data) ? bankAccountsQuery.data : [];
+    const userCards = Array.isArray(userCardsQuery.data) ? userCardsQuery.data : [];
+    const bankOptions: SelectOption[] = bankAccounts.map((b) => ({
+      value: String(b.id),
+      label: b.name ?? b.bank_name ?? `#${b.id}`,
+    }));
+    const cardOptions: SelectOption[] = userCards.map((c) => ({
+      value: String(c.id),
+      label: c.name,
+    }));
+
+    const focusTriggerButton = (id: string) => {
+      const el = document.getElementById(id);
+      if (el instanceof HTMLElement) {
+        el.focus();
+        el.click();
+      }
+    };
+
+    const quickJumpFields: QuickJumpField[] = [
+      {
+        key: "1",
+        label: t.descriptionLabel,
+        focus: () => document.getElementById("sub-desc")?.focus(),
+      },
+      {
+        key: "2",
+        label: isPt ? "Comentário" : "Comment",
+        focus: () => document.getElementById("sub-comment")?.focus(),
+      },
+      {
+        key: "3",
+        label: isPt ? "Categoria Principal" : "Main Category",
+        focus: () => focusTriggerButton("sub-main-cat"),
+      },
+      {
+        key: "4",
+        label: t.subCategories,
+        focus: () => focusTriggerButton("sub-categories"),
+      },
+      {
+        key: "5",
+        label: t.subEntities,
+        focus: () => focusTriggerButton("sub-entities"),
+      },
+      {
+        key: "6",
+        label: "Status",
+        focus: () => focusTriggerButton("sub-status"),
+      },
+    ];
+
+    const openNextAttachedModal = () => {
+      const latest = attachedTransactions[0];
+      const nextDate = (() => {
+        if (!latest?.date) return todayIsoDate();
+        const parts = latest.date.split("T")[0].split("-").map(Number);
+        if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return todayIsoDate();
+        const [y, m, d] = parts;
+        const dt = new Date(Date.UTC(y, m, d));
+        return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+      })();
+      setAddTxKind(latest?.transactable_type === "CardTransaction" ? "card" : "cash");
+      setAddTxDate(nextDate);
+      setAddTxPriceCents(latest?.price ?? (kind === "income" ? 10000 : -10000));
+      setAddTxBankId((prev) => prev || bankOptions[0]?.value || "");
+      setAddTxCardId((prev) => prev || cardOptions[0]?.value || "");
+      setAddTxModalOpen(true);
+    };
+
+    const openNewAttachedModal = () => {
+      setAddTxKind("cash");
+      setAddTxDate(todayIsoDate());
+      setAddTxPriceCents(kind === "income" ? 10000 : -10000);
+      setAddTxBankId((prev) => prev || bankOptions[0]?.value || "");
+      setAddTxCardId((prev) => prev || cardOptions[0]?.value || "");
+      setAddTxModalOpen(true);
+    };
+
     return (
       <FormScreenShell
-        title={
-          isEdit
-            ? `${t.editLabel}: ${detailQuery.data?.subscription.description ?? `#${subscriptionId}`}`
-            : t.newSubscription
-        }
+        mode={isEdit ? "edit" : "new"}
         backTo="/subscriptions"
-        errorText={null}
+        errorText={errorText}
       >
         <form
-          className="grid gap-4 sm:grid-cols-2"
+          ref={subFormRef}
+          className="space-y-4"
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
             if (!description.trim()) return;
             saveMutation.mutate();
           }}
         >
-          <div className="space-y-1">
-            <Label htmlFor="sub-desc">{t.descriptionLabel}</Label>
-            <Input
-              id="sub-desc"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              required
-            />
-          </div>
+          <OutdoorInput
+            id="sub-desc"
+            aria-label={t.descriptionLabel}
+            placeholder={t.descriptionLabel}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            autoFocus
+            required
+          />
 
-          <div className="space-y-1">
-            <Label htmlFor="sub-comment">{isPt ? "Comentário" : "Comment"}</Label>
-            <Input
-              id="sub-comment"
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-            />
-          </div>
+          <AutoGrowTextarea
+            id="sub-comment"
+            aria-label={isPt ? "Comentário" : "Comment"}
+            placeholder={isPt ? "Comentário..." : "Comment..."}
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+          />
 
-          {!isEdit && (
+          <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1">
-              <Label htmlFor="sub-kind">{isPt ? "Tipo" : "Kind"}</Label>
+              <Label htmlFor="sub-main-cat">
+                {isPt ? "Categoria Principal" : "Main Category"}
+              </Label>
               <Select
-                id="sub-kind"
-                ariaLabel={isPt ? "Tipo" : "Kind"}
-                searchable={false}
-                value={kind}
-                onValueChange={(v) => setKind(v as SubscriptionKind)}
+                id="sub-main-cat"
+                ariaLabel={isPt ? "Categoria Principal" : "Main Category"}
+                value={mainCategoryId}
+                onValueChange={(nextId) => {
+                  setMainCategoryId(nextId);
+                  const mappedKind = mainCategoryKindById.get(nextId);
+                  if (mappedKind) setKind(mappedKind);
+                }}
                 options={[
-                  { value: "expense", label: isPt ? "Despesa" : "Expense" },
-                  { value: "income", label: isPt ? "Receita" : "Income" },
+                  { value: "", label: isPt ? "Automático" : "Auto" },
+                  ...mainCategoryOptions,
+                ]}
+                searchable
+                portal
+                triggerClassName="rounded-sm"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="sub-categories">{t.subCategories}</Label>
+              <MultiSelect
+                id="sub-categories"
+                ariaLabel={t.subCategories}
+                placeholder={isPt ? "Categorias..." : "Categories..."}
+                values={formCategoryIds}
+                onValuesChange={setFormCategoryIds}
+                options={categoryOptions}
+                searchable
+                triggerClassName="rounded-sm"
+                selectAllLabel={t.allMonths}
+                searchPlaceholder={t.searchPlaceholder}
+                emptyText={isPt ? "Sem opções" : "No options"}
+                selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="sub-entities">{t.subEntities}</Label>
+              <MultiSelect
+                id="sub-entities"
+                ariaLabel={t.subEntities}
+                placeholder={isPt ? "Entidades..." : "Entities..."}
+                values={formEntityIds}
+                onValuesChange={setFormEntityIds}
+                options={entityOptions}
+                searchable
+                triggerClassName="rounded-sm"
+                selectAllLabel={t.allMonths}
+                searchPlaceholder={t.searchPlaceholder}
+                emptyText={isPt ? "Sem opções" : "No options"}
+                selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="sub-status">Status</Label>
+              <Select
+                id="sub-status"
+                ariaLabel="Status"
+                searchable={false}
+                portal
+                value={status}
+                onValueChange={(v) => setStatus(v as SubscriptionStatus)}
+                triggerClassName="rounded-sm"
+                options={[
+                  { value: "active", label: isPt ? "Ativa" : "Active" },
+                  { value: "paused", label: isPt ? "Pausada" : "Paused" },
+                  { value: "finished", label: isPt ? "Finalizada" : "Finished" },
                 ]}
               />
             </div>
-          )}
-
-          <div className="space-y-1">
-            <Label htmlFor="sub-main-cat">
-              {isPt ? "Categoria Principal" : "Main Category"}
-            </Label>
-            <Select
-              id="sub-main-cat"
-              ariaLabel={isPt ? "Categoria Principal" : "Main Category"}
-              value={mainCategoryId}
-              onValueChange={setMainCategoryId}
-              options={[
-                { value: "", label: isPt ? "Automático" : "Auto" },
-                ...categoryOptions,
-              ]}
-            />
           </div>
 
-          <div className="space-y-1">
-            <Label htmlFor="sub-categories">{t.subCategories}</Label>
-            <MultiSelect
-              id="sub-categories"
-              ariaLabel={t.subCategories}
-              placeholder={isPt ? "Categorias..." : "Categories..."}
-              values={formCategoryIds}
-              onValuesChange={setFormCategoryIds}
-              options={categoryOptions}
-              selectAllLabel={t.allMonths}
-              searchPlaceholder={t.searchPlaceholder}
-              emptyText={isPt ? "Sem opções" : "No options"}
-              selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
+          <section id="subscription_transactions" className="space-y-3 pt-2">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h3 className="text-base font-bold tracking-wide text-foreground uppercase">
+                  {isPt ? "TRANSAÇÕES" : "TRANSACTIONS"}
+                </h3>
+                <span className="rounded-full bg-muted px-2.5 py-0.5 font-mono text-xs font-semibold text-muted-foreground">
+                  {attachedTransactions.length}
+                </span>
+                <span className="rounded-full bg-muted px-2.5 py-0.5 font-mono text-xs font-semibold text-foreground">
+                  {formatCents(totalAttachedCents, intlLocale)}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  className="rounded-sm bg-emerald-600 text-white hover:bg-emerald-700"
+                  disabled={!isEdit || attachedTransactions.length === 0}
+                  onClick={openNextAttachedModal}
+                >
+                  {isPt ? "Próxima" : "Next"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="rounded-sm bg-blue-600 text-white hover:bg-blue-700"
+                  disabled={!isEdit}
+                  title={!isEdit ? (isPt ? "Salve a assinatura primeiro" : "Save subscription first") : undefined}
+                  onClick={openNewAttachedModal}
+                >
+                  <Plus className="mr-1 h-4 w-4" />
+                  {isPt ? "Nova" : "New"}
+                </Button>
+              </div>
+            </div>
+
+            <div className="min-h-44 max-h-60 space-y-2 overflow-y-auto rounded-sm border border-border bg-card p-3 shadow-inner">
+              {attachedTransactions.length === 0 ? (
+                <p className="py-10 text-center text-xs text-muted-foreground">
+                  {isEdit
+                    ? isPt
+                      ? "Nenhuma transação vinculada."
+                      : "No attached transactions yet."
+                    : isPt
+                      ? "Salve a assinatura para vincular transações."
+                      : "Save subscription to attach transactions."}
+                </p>
+              ) : (
+                attachedTransactions.map((tx) => {
+                  const isCard = tx.transactable_type === "CardTransaction";
+                  const txPath = isCard
+                    ? `/card-transactions/${tx.transactable_id}/edit`
+                    : `/cash/${tx.transactable_id}/edit`;
+                  return (
+                    <div
+                      key={`${tx.transactable_type}-${tx.transactable_id}`}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border/70 bg-background px-3 py-2 text-sm"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="rounded-sm border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase">
+                          {isCard ? (isPt ? "Cartão" : "Card") : isPt ? "Dinheiro" : "Cash"}
+                        </span>
+                        <SafeLink
+                          to={txPath}
+                          className="truncate font-semibold text-foreground hover:underline"
+                        >
+                          {tx.description}
+                        </SafeLink>
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {formatShorterDate(tx.date, intlLocale)}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded-sm px-1.5 py-0.5 text-[10px] font-semibold ${
+                            tx.paid
+                              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                              : "bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
+                          }`}
+                        >
+                          {tx.paid ? (isPt ? "Pago" : "Paid") : isPt ? "Pendente" : "Unpaid"}
+                        </span>
+                        <span className="font-mono text-xs font-bold tabular-nums">
+                          {formatCents(tx.price, intlLocale)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+
+          <FormActionRow
+            submitting={saveMutation.isPending}
+            deleting={deleteMutation.isPending}
+            submitLabel={isEdit ? t.saveChanges : t.newSubscription}
+            onDelete={
+              isEdit && (detailQuery.data?.subscription.can_be_destroyed ?? true)
+                ? () => setShowDeleteOpen(true)
+                : undefined
+            }
+          />
+        </form>
+
+        <TransactionQuickJump formRef={subFormRef} fields={quickJumpFields} />
+
+        <ModalDialog
+          open={addTxModalOpen}
+          title={isPt ? "Nova Transação da Assinatura" : "New Subscription Transaction"}
+          onClose={() => setAddTxModalOpen(false)}
+          maxWidthClass="max-w-md"
+        >
+          <div className="space-y-3 py-1">
+            <div className="space-y-1">
+              <Label htmlFor="sub-add-tx-kind">{isPt ? "Tipo" : "Type"}</Label>
+              <Select
+                id="sub-add-tx-kind"
+                ariaLabel={isPt ? "Tipo" : "Type"}
+                searchable={false}
+                value={addTxKind}
+                onValueChange={(v) => setAddTxKind(v as "cash" | "card")}
+                triggerClassName="rounded-sm"
+                options={[
+                  { value: "cash", label: isPt ? "Dinheiro" : "Cash" },
+                  { value: "card", label: isPt ? "Cartão" : "Card" },
+                ]}
+              />
+            </div>
+
+            {addTxKind === "card" ? (
+              <div className="space-y-1">
+                <Label htmlFor="sub-add-tx-card">{t.cardLabel}</Label>
+                <Select
+                  id="sub-add-tx-card"
+                  ariaLabel={t.cardLabel}
+                  value={addTxCardId}
+                  onValueChange={setAddTxCardId}
+                  options={cardOptions}
+                  searchable
+                  triggerClassName="rounded-sm"
+                />
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <Label htmlFor="sub-add-tx-bank">{t.bankAccountLabel}</Label>
+                <Select
+                  id="sub-add-tx-bank"
+                  ariaLabel={t.bankAccountLabel}
+                  value={addTxBankId}
+                  onValueChange={setAddTxBankId}
+                  options={[
+                    { value: "", label: isPt ? "Nenhuma" : "None" },
+                    ...bankOptions,
+                  ]}
+                  searchable
+                  triggerClassName="rounded-sm"
+                />
+              </div>
+            )}
+
+            <DatetimePickerInput
+              id="sub-add-tx-date"
+              label={t.dateLabel}
+              showTime={false}
+              value={addTxDate}
+              onChange={setAddTxDate}
+            />
+
+            <CurrencyInput
+              id="sub-add-tx-price"
+              label={t.amountLabel}
+              compactSign
+              valueCents={addTxPriceCents}
+              onChangeCents={setAddTxPriceCents}
+              inputClassName="rounded-sm"
             />
           </div>
-
-          <div className="space-y-1">
-            <Label htmlFor="sub-entities">{t.subEntities}</Label>
-            <MultiSelect
-              id="sub-entities"
-              ariaLabel={t.subEntities}
-              placeholder={isPt ? "Entidades..." : "Entities..."}
-              values={formEntityIds}
-              onValuesChange={setFormEntityIds}
-              options={entityOptions}
-              selectAllLabel={t.allMonths}
-              searchPlaceholder={t.searchPlaceholder}
-              emptyText={isPt ? "Sem opções" : "No options"}
-              selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
-            />
-          </div>
-
-          <div className="flex justify-end sm:col-span-2">
-            <Button type="submit" disabled={saveMutation.isPending}>
-              {isEdit ? t.saveChanges : t.newSubscription}
+          <div className="mt-4 flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setAddTxModalOpen(false)}
+            >
+              {isPt ? "Cancelar" : "Cancel"}
+            </Button>
+            <Button
+              type="button"
+              disabled={addAttachedTxMutation.isPending}
+              onClick={() => addAttachedTxMutation.mutate()}
+            >
+              {isPt ? "Adicionar" : "Add"}
             </Button>
           </div>
-        </form>
+        </ModalDialog>
+
+        <ConfirmDeleteDialog
+          open={isEdit && showDeleteOpen}
+          targetName={detailQuery.data?.subscription.description ?? `#${subscriptionId}`}
+          pending={deleteMutation.isPending}
+          onClose={() => setShowDeleteOpen(false)}
+          onConfirm={() => subscriptionId !== undefined && deleteMutation.mutate(subscriptionId)}
+        />
       </FormScreenShell>
     );
   }

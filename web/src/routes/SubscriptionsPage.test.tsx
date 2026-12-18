@@ -178,4 +178,110 @@ describe("SubscriptionsPage", () => {
       expect(screen.getAllByText("Updated 1 subscription(s).")).toHaveLength(1);
     });
   });
+
+  it("renders C4 parity #edit form with OutdoorInput, AutoGrowTextarea, Status, and TRANSACTIONS section", async () => {
+    setAccessToken("test-token");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/auth/me")) {
+        return jsonResp({
+          user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
+          profile: {
+            display_name: "Alice",
+            first_name: "Alice",
+            last_name: null,
+            locale: "en",
+            timezone: "UTC",
+            sex: "not_specified",
+          },
+          preference: {
+            theme: "light",
+            landing_page: "subscriptions",
+            row_color_mode: "row_coloured",
+            default_card_transaction_date_order: "card_installment_date",
+            default_cash_transaction_date_order: "cash_installment_date",
+          },
+          active_context: null,
+        });
+      }
+      if (url.endsWith("/api/v1/subscriptions/7")) {
+        return jsonResp({
+          subscription: {
+            id: 7,
+            description: "Cloud Hosting",
+            price: -4900,
+            comment: "Monthly infra",
+            status: "active",
+            subscription_kind: "expense",
+            main_category_id: 3,
+            main_category_name: "SUBSCRIPTION",
+            main_category_colour: "#112233",
+            main_category_text_colour: "#FFFFFF",
+            cash_transactions_count: 1,
+            card_transactions_count: 0,
+            can_be_destroyed: false,
+            category_ids: [3],
+            entity_ids: [9],
+            categories: [],
+            entities: [],
+          },
+          attached_transactions: [
+            {
+              transactable_type: "CashTransaction",
+              transactable_id: 91,
+              description: "Cloud Hosting",
+              date: "2027-02-01",
+              price: -4900,
+              paid: true,
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/v1/categories")) {
+        return jsonResp({
+          categories: [
+            {
+              id: 3,
+              category_name: "SUBSCRIPTION",
+              built_in: true,
+              colour: "#112233",
+              resolved_text_colour: "#FFFFFF",
+              parent_category_id: null,
+              parent_category_name: null,
+              parent_built_in: false,
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/v1/user_bank_accounts")) return jsonResp([]);
+      if (url.includes("/api/v1/user_cards")) return jsonResp([]);
+      return jsonResp({ entities: [] });
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <NotificationProvider>
+            <SubscriptionsPage view="edit" subscriptionId={7} />
+          </NotificationProvider>
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("Cloud Hosting")).toBeInTheDocument();
+    });
+    expect(screen.getByDisplayValue("Monthly infra")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "TRANSACTIONS" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Cloud Hosting" })).toHaveAttribute(
+      "href",
+      "/cash/91/edit",
+    );
+    expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "New" })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "New" }));
+    expect(screen.getByText("New Subscription Transaction")).toBeInTheDocument();
+  });
 });
