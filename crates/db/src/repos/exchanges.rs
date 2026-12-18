@@ -999,7 +999,9 @@ async fn sync_exchange_projection_cash_tx(
     entity_name: &str,
 ) -> Result<(), DbError> {
     let linked = sqlx::query_as::<_, ExchangeRecord>(
-        "SELECT id, entity_transaction_id, cash_transaction_id, bound_type, exchange_type, \
+        "SELECT id, entity_transaction_id, cash_transaction_id, \
+                NULL::boolean AS cash_transaction_paid, \
+                bound_type, exchange_type, \
                 number, starting_price, price, exchanges_count, date, month, year \
          FROM exchanges WHERE cash_transaction_id = $1 AND exchange_type = 'monetary' \
          ORDER BY date ASC, number ASC, id ASC",
