@@ -1352,6 +1352,220 @@ pub async fn bulk_mutate_budgets(
     Ok(usize::try_from(affected).unwrap_or(0))
 }
 
+#[derive(Debug, Clone, FromRow)]
+pub struct BudgetMatchedTransactionRecord {
+    pub transactable_type: String,
+    pub transactable_id: i64,
+    pub description: String,
+    pub line_item_description: Option<String>,
+    pub date: chrono::NaiveDateTime,
+    pub installment_number: i32,
+    pub installments_count: i32,
+    pub source_name: Option<String>,
+    pub paid: bool,
+    pub amount_cents: i64,
+}
+
+pub async fn fetch_budget_matched_transactions(
+    pool: &PgPool,
+    user_id: i64,
+    context_id: i64,
+    budget: &BudgetWithAllocations,
+) -> Result<Vec<BudgetMatchedTransactionRecord>, DbError> {
+    let mut tx = pool.begin().await?;
+    let category_ids =
+        expand_category_subtree_ids_tx(&mut tx, user_id, &budget.category_ids).await?;
+    if category_ids.is_empty() && budget.entity_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let require_both =
+        budget.budget.inclusive && !category_ids.is_empty() && !budget.entity_ids.is_empty();
+    let q = CompositeBudgetMatchQuery {
+        context_id,
+        year: budget.budget.year,
+        month: budget.budget.month,
+        first_installment_only: budget.budget.first_installment_only,
+        require_both,
+        category_ids: &category_ids,
+        entity_ids: &budget.entity_ids,
+    };
+    let mut rows = fetch_ordinary_budget_matches_tx(&mut tx, &q).await?;
+    rows.extend(fetch_composite_budget_matches_tx(&mut tx, &q).await?);
+    rows.sort_by(|a, b| {
+        a.date
+            .cmp(&b.date)
+            .then_with(|| a.transactable_id.cmp(&b.transactable_id))
+            .then_with(|| a.installment_number.cmp(&b.installment_number))
+    });
+    Ok(rows)
+}
+
+async fn fetch_ordinary_budget_matches_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    q: &CompositeBudgetMatchQuery<'_>,
+) -> Result<Vec<BudgetMatchedTransactionRecord>, DbError> {
+    let has_cats = !q.category_ids.is_empty();
+    let has_ents = !q.entity_ids.is_empty();
+    let mut rows = sqlx::query_as::<_, BudgetMatchedTransactionRecord>(
+        "SELECT 'CashTransaction' AS transactable_type, ct.id AS transactable_id, \
+                ct.description, NULL::text AS line_item_description, i.date, \
+                i.number AS installment_number, ct.cash_installments_count AS installments_count, \
+                uba.user_bank_account_name AS source_name, COALESCE(i.paid, false) AS paid, \
+                i.price::bigint AS amount_cents \
+         FROM installments i \
+         JOIN cash_transactions ct ON ct.id = i.cash_transaction_id \
+         LEFT JOIN user_bank_accounts uba ON uba.id = ct.user_bank_account_id \
+         WHERE i.installment_type = 'CashInstallment' \
+           AND ct.context_id = $1 AND i.year = $2 AND i.month = $3 \
+           AND ($4::boolean = false OR i.number = 1) \
+           AND ( \
+             ($5::boolean = true AND \
+              EXISTS(SELECT 1 FROM category_transactions c WHERE c.transactable_type = 'CashTransaction' AND c.transactable_id = ct.id AND c.category_id = ANY($6)) AND \
+              EXISTS(SELECT 1 FROM entity_transactions e WHERE e.transactable_type = 'CashTransaction' AND e.transactable_id = ct.id AND e.entity_id = ANY($7))) \
+             OR \
+             ($5::boolean = false AND ( \
+              ($8::boolean = true AND EXISTS(SELECT 1 FROM category_transactions c WHERE c.transactable_type = 'CashTransaction' AND c.transactable_id = ct.id AND c.category_id = ANY($6))) \
+              OR \
+              ($9::boolean = true AND EXISTS(SELECT 1 FROM entity_transactions e WHERE e.transactable_type = 'CashTransaction' AND e.transactable_id = ct.id AND e.entity_id = ANY($7))) \
+             )) \
+           )",
+    )
+    .bind(q.context_id)
+    .bind(q.year)
+    .bind(q.month)
+    .bind(q.first_installment_only)
+    .bind(q.require_both)
+    .bind(q.category_ids)
+    .bind(q.entity_ids)
+    .bind(has_cats)
+    .bind(has_ents)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    let card_rows = sqlx::query_as::<_, BudgetMatchedTransactionRecord>(
+        "SELECT 'CardTransaction' AS transactable_type, ct.id AS transactable_id, \
+                ct.description, NULL::text AS line_item_description, i.date, \
+                i.number AS installment_number, ct.card_installments_count AS installments_count, \
+                uc.user_card_name AS source_name, COALESCE(i.paid, false) AS paid, \
+                i.price::bigint AS amount_cents \
+         FROM installments i \
+         JOIN card_transactions ct ON ct.id = i.card_transaction_id \
+         LEFT JOIN user_cards uc ON uc.id = ct.user_card_id \
+         WHERE i.installment_type = 'CardInstallment' \
+           AND ct.context_id = $1 AND i.year = $2 AND i.month = $3 \
+           AND ($4::boolean = false OR i.number = 1) \
+           AND ( \
+             ($5::boolean = true AND \
+              EXISTS(SELECT 1 FROM category_transactions c WHERE c.transactable_type = 'CardTransaction' AND c.transactable_id = ct.id AND c.category_id = ANY($6)) AND \
+              EXISTS(SELECT 1 FROM entity_transactions e WHERE e.transactable_type = 'CardTransaction' AND e.transactable_id = ct.id AND e.entity_id = ANY($7))) \
+             OR \
+             ($5::boolean = false AND ( \
+              ($8::boolean = true AND EXISTS(SELECT 1 FROM category_transactions c WHERE c.transactable_type = 'CardTransaction' AND c.transactable_id = ct.id AND c.category_id = ANY($6))) \
+              OR \
+              ($9::boolean = true AND EXISTS(SELECT 1 FROM entity_transactions e WHERE e.transactable_type = 'CardTransaction' AND e.transactable_id = ct.id AND e.entity_id = ANY($7))) \
+             )) \
+           )",
+    )
+    .bind(q.context_id)
+    .bind(q.year)
+    .bind(q.month)
+    .bind(q.first_installment_only)
+    .bind(q.require_both)
+    .bind(q.category_ids)
+    .bind(q.entity_ids)
+    .bind(has_cats)
+    .bind(has_ents)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    rows.extend(card_rows);
+    Ok(rows)
+}
+
+async fn fetch_composite_budget_matches_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    q: &CompositeBudgetMatchQuery<'_>,
+) -> Result<Vec<BudgetMatchedTransactionRecord>, DbError> {
+    let has_cats = !q.category_ids.is_empty();
+    let has_ents = !q.entity_ids.is_empty();
+    let mut rows = sqlx::query_as::<_, BudgetMatchedTransactionRecord>(
+        "SELECT 'CashTransaction' AS transactable_type, ct.id AS transactable_id, \
+                ct.description, li.description AS line_item_description, i.date, \
+                i.number AS installment_number, ct.cash_installments_count AS installments_count, \
+                uba.user_bank_account_name AS source_name, COALESCE(i.paid, false) AS paid, \
+                ROUND(i.price::numeric * li.price::numeric / NULLIF(ct.price, 0))::bigint AS amount_cents \
+         FROM installments i \
+         JOIN cash_transactions ct ON ct.id = i.cash_transaction_id \
+         JOIN line_items li ON li.transactable_type = 'CashTransaction' AND li.transactable_id = ct.id \
+         LEFT JOIN user_bank_accounts uba ON uba.id = ct.user_bank_account_id \
+         WHERE i.installment_type = 'CashInstallment' \
+           AND ct.context_id = $1 AND i.year = $2 AND i.month = $3 \
+           AND ($4::boolean = false OR i.number = 1) \
+           AND ( \
+             ($5::boolean = true AND \
+              EXISTS(SELECT 1 FROM category_transactions c WHERE c.transactable_type = 'LineItem' AND c.transactable_id = li.id AND c.category_id = ANY($6)) AND \
+              EXISTS(SELECT 1 FROM entity_transactions e WHERE e.transactable_type = 'LineItem' AND e.transactable_id = li.id AND e.entity_id = ANY($7))) \
+             OR \
+             ($5::boolean = false AND ( \
+              ($8::boolean = true AND EXISTS(SELECT 1 FROM category_transactions c WHERE c.transactable_type = 'LineItem' AND c.transactable_id = li.id AND c.category_id = ANY($6))) \
+              OR \
+              ($9::boolean = true AND EXISTS(SELECT 1 FROM entity_transactions e WHERE e.transactable_type = 'LineItem' AND e.transactable_id = li.id AND e.entity_id = ANY($7))) \
+             )) \
+           )",
+    )
+    .bind(q.context_id)
+    .bind(q.year)
+    .bind(q.month)
+    .bind(q.first_installment_only)
+    .bind(q.require_both)
+    .bind(q.category_ids)
+    .bind(q.entity_ids)
+    .bind(has_cats)
+    .bind(has_ents)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    let card_rows = sqlx::query_as::<_, BudgetMatchedTransactionRecord>(
+        "SELECT 'CardTransaction' AS transactable_type, ct.id AS transactable_id, \
+                ct.description, li.description AS line_item_description, i.date, \
+                i.number AS installment_number, ct.card_installments_count AS installments_count, \
+                uc.user_card_name AS source_name, COALESCE(i.paid, false) AS paid, \
+                ROUND(i.price::numeric * li.price::numeric / NULLIF(ct.price, 0))::bigint AS amount_cents \
+         FROM installments i \
+         JOIN card_transactions ct ON ct.id = i.card_transaction_id \
+         JOIN line_items li ON li.transactable_type = 'CardTransaction' AND li.transactable_id = ct.id \
+         LEFT JOIN user_cards uc ON uc.id = ct.user_card_id \
+         WHERE i.installment_type = 'CardInstallment' \
+           AND ct.context_id = $1 AND i.year = $2 AND i.month = $3 \
+           AND ($4::boolean = false OR i.number = 1) \
+           AND ( \
+             ($5::boolean = true AND \
+              EXISTS(SELECT 1 FROM category_transactions c WHERE c.transactable_type = 'LineItem' AND c.transactable_id = li.id AND c.category_id = ANY($6)) AND \
+              EXISTS(SELECT 1 FROM entity_transactions e WHERE e.transactable_type = 'LineItem' AND e.transactable_id = li.id AND e.entity_id = ANY($7))) \
+             OR \
+             ($5::boolean = false AND ( \
+              ($8::boolean = true AND EXISTS(SELECT 1 FROM category_transactions c WHERE c.transactable_type = 'LineItem' AND c.transactable_id = li.id AND c.category_id = ANY($6))) \
+              OR \
+              ($9::boolean = true AND EXISTS(SELECT 1 FROM entity_transactions e WHERE e.transactable_type = 'LineItem' AND e.transactable_id = li.id AND e.entity_id = ANY($7))) \
+             )) \
+           )",
+    )
+    .bind(q.context_id)
+    .bind(q.year)
+    .bind(q.month)
+    .bind(q.first_installment_only)
+    .bind(q.require_both)
+    .bind(q.category_ids)
+    .bind(q.entity_ids)
+    .bind(has_cats)
+    .bind(has_ents)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    rows.extend(card_rows);
+    Ok(rows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

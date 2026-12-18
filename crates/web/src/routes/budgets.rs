@@ -2,9 +2,10 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use finance_db::{
-    BudgetError, BudgetIndexFilter, BudgetWithAllocations, BulkBudgetAction, CreateBudgetInput,
-    UpdateBudgetInput, bulk_mutate_budgets, create_budgets, delete_budget, find_budget,
-    list_budgets_index, update_budget,
+    BudgetError, BudgetIndexFilter, BudgetMatchedTransactionRecord, BudgetWithAllocations,
+    BulkBudgetAction, CreateBudgetInput, UpdateBudgetInput, bulk_mutate_budgets, create_budgets,
+    delete_budget, fetch_budget_matched_transactions, find_budget, list_budgets_index,
+    update_budget,
 };
 use finance_domain::{Cents, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -77,6 +78,42 @@ pub struct UpdateBudgetRequest {
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
+pub struct BudgetMatchedTransactionDto {
+    pub transactable_type: String,
+    #[ts(type = "number")]
+    pub transactable_id: i64,
+    pub description: String,
+    pub line_item_description: Option<String>,
+    pub date: String,
+    pub installment_number: i32,
+    pub installments_count: i32,
+    pub source_name: Option<String>,
+    pub paid: bool,
+    #[ts(type = "number")]
+    pub amount_cents: i64,
+}
+
+impl From<&BudgetMatchedTransactionRecord> for BudgetMatchedTransactionDto {
+    fn from(r: &BudgetMatchedTransactionRecord) -> Self {
+        Self {
+            transactable_type: r.transactable_type.clone(),
+            transactable_id: r.transactable_id,
+            description: r.description.clone(),
+            line_item_description: r.line_item_description.clone(),
+            date: finance_domain::to_brasilia(finance_domain::utc_from_naive(r.date))
+                .date_naive()
+                .to_string(),
+            installment_number: r.installment_number,
+            installments_count: r.installments_count,
+            source_name: r.source_name.clone(),
+            paid: r.paid,
+            amount_cents: r.amount_cents,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
 pub struct BudgetDto {
     #[ts(type = "number")]
     pub id: i64,
@@ -98,6 +135,7 @@ pub struct BudgetDto {
     pub entity_ids: Vec<i64>,
     pub categories: Vec<TxCategoryChipDto>,
     pub entities: Vec<TxEntityChipDto>,
+    pub matched_transactions: Vec<BudgetMatchedTransactionDto>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -147,6 +185,7 @@ fn budget_dto_with_chips(
         entity_ids: b.entity_ids.clone(),
         categories,
         entities,
+        matched_transactions: Vec::new(),
     }
 }
 
@@ -270,7 +309,14 @@ pub async fn show(
     let found = find_budget(&state.db, active.user_id, active.id(), id)
         .await?
         .ok_or_else(|| ApiError::not_found("budget"))?;
-    Ok(Json(BudgetDto::from(&found)))
+    let matched =
+        fetch_budget_matched_transactions(&state.db, active.user_id, active.id(), &found).await?;
+    let mut dto = BudgetDto::from(&found);
+    dto.matched_transactions = matched
+        .iter()
+        .map(BudgetMatchedTransactionDto::from)
+        .collect();
+    Ok(Json(dto))
 }
 
 pub async fn create(

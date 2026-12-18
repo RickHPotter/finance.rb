@@ -39,7 +39,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateCategoryName, translateErrorKey } from "@/lib/i18n";
-import { formatCents } from "@/lib/money";
+import { formatCents, formatShorterDate } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
 import type { BudgetDto } from "@/types/generated/BudgetDto";
 
@@ -513,6 +513,19 @@ export function BudgetsPage({
         : metrics && metrics.utilizationPct >= 80
           ? "bg-amber-500"
           : "bg-emerald-500";
+    const periodProgress = (() => {
+      if (!b) return { elapsedDays: 0, daysInMonth: 30, pct: 0 };
+      const daysInMonth = new Date(b.year, b.month, 0).getDate();
+      const now = new Date();
+      const curYm = now.getFullYear() * 100 + (now.getMonth() + 1);
+      const targetYm = b.year * 100 + b.month;
+      const elapsedDays =
+        targetYm < curYm ? daysInMonth : targetYm > curYm ? 0 : Math.min(daysInMonth, now.getDate());
+      const pct = daysInMonth > 0 ? Math.round((elapsedDays / daysInMonth) * 100) : 0;
+      return { elapsedDays, daysInMonth, pct };
+    })();
+    const matchedTxs = b?.matched_transactions ?? [];
+    const matchedTotalCents = matchedTxs.reduce((acc, item) => acc + item.amount_cents, 0);
 
     return (
       <div className="w-full space-y-4">
@@ -729,7 +742,126 @@ export function BudgetsPage({
                     </span>
                   </div>
                 </div>
+
+                <div className="space-y-2 border-t border-border pt-3">
+                  <div className="flex items-center justify-between text-xs font-semibold">
+                    <span className="text-muted-foreground">
+                      {isPt ? "Progresso do Período" : "Period Progress"}
+                    </span>
+                    <span className="font-mono text-xs font-bold text-foreground">
+                      {isPt
+                        ? `Dia ${periodProgress.elapsedDays} de ${periodProgress.daysInMonth} · ${periodProgress.pct}%`
+                        : `Day ${periodProgress.elapsedDays} of ${periodProgress.daysInMonth} · ${periodProgress.pct}%`}
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-sky-500 transition-all"
+                      style={{ width: `${periodProgress.pct}%` }}
+                    />
+                  </div>
+                </div>
               </div>
+            </ShowSectionCard>
+
+            <ShowSectionCard
+              title={`${isPt ? "Transações" : "Transactions"} (${matchedTxs.length})`}
+            >
+              {matchedTxs.length === 0 ? (
+                <p className="py-4 text-center text-sm text-muted-foreground">
+                  {isPt ? "Nenhuma transação correspondente." : "No matching transactions."}
+                </p>
+              ) : (
+                <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+                  <table className="w-full border-collapse text-sm">
+                    <thead>
+                      <tr className="bg-zinc-950 text-[11px] font-bold uppercase tracking-[0.16em] text-white dark:bg-zinc-900">
+                        <th className="w-24 px-3 py-2.5 text-left">{isPt ? "Tipo" : "Type"}</th>
+                        <th className="px-3 py-2.5 text-left">{t.descriptionLabel}</th>
+                        <th className="px-3 py-2.5 text-left">{isPt ? "Origem" : "Source"}</th>
+                        <th className="w-20 px-3 py-2.5 text-center">#</th>
+                        <th className="px-3 py-2.5 text-left">{t.dateLabel}</th>
+                        <th className="px-3 py-2.5 text-center">Status</th>
+                        <th className="px-3 py-2.5 text-right">{t.amountLabel}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/70">
+                      {matchedTxs.map((item, idx) => {
+                        const href =
+                          item.transactable_type === "CashTransaction"
+                            ? `/cash/${item.transactable_id}`
+                            : `/card-transactions/${item.transactable_id}`;
+                        return (
+                          <tr
+                            key={`${item.transactable_type}-${item.transactable_id}-${item.installment_number}-${idx}`}
+                            className="hover:bg-muted/30"
+                          >
+                            <td className="px-3 py-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                              {item.transactable_type === "CashTransaction"
+                                ? isPt
+                                  ? "Caixa"
+                                  : "Cash"
+                                : isPt
+                                  ? "Cartão"
+                                  : "Card"}
+                            </td>
+                            <td className="px-3 py-2">
+                              <SafeLink
+                                to={href}
+                                className="font-semibold text-sky-700 hover:underline dark:text-sky-400"
+                              >
+                                {item.description}
+                              </SafeLink>
+                              {item.line_item_description && (
+                                <div className="text-[11px] text-muted-foreground">
+                                  {item.line_item_description}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-xs text-muted-foreground">
+                              {item.source_name ?? "-"}
+                            </td>
+                            <td className="px-3 py-2 text-center font-mono text-xs font-semibold">
+                              {String(item.installment_number).padStart(2, "0")}/
+                              {String(item.installments_count).padStart(2, "0")}
+                            </td>
+                            <td className="px-3 py-2 text-xs">
+                              {formatShorterDate(item.date, locale)}
+                            </td>
+                            <td className="px-3 py-2 text-center">
+                              <span
+                                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                  item.paid
+                                    ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
+                                    : "bg-rose-100 text-rose-900 dark:bg-rose-950/60 dark:text-rose-200"
+                                }`}
+                              >
+                                {item.paid ? t.paidBadge : t.unpaidBadge}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono font-bold">
+                              {formatCents(item.amount_cents, intlLocale)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t border-border bg-muted/40 font-semibold">
+                        <td
+                          colSpan={6}
+                          className="px-3 py-2 text-right text-xs uppercase tracking-wider"
+                        >
+                          Total
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono font-bold">
+                          {formatCents(matchedTotalCents, intlLocale)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              )}
             </ShowSectionCard>
           </ShowDashboardShell>
         ) : (

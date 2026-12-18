@@ -48,7 +48,7 @@ C1
 Done (`ShowDashboardShell`, status/type/composite/exchanges badges, History/View in list/Edit/Duplicate/ConfirmDeleteDialog actions, Summary + Categories/Entities allocations, `TransactionLineItemsSection`, Installments table with light green/red pill badges and `Mark as unpaid` hidden for paid investment txs, full-width Exchanges table with derived `cash_transaction_paid` status, `TransactionAttachmentsSection`, and Links section for Subscription/Reference/Piggy Bank Return/Contributions/Descendants).
 
 C2
-Done (`ShowDashboardShell`, Active/Inclusive/First Installment Only badges, History/View in list/Edit/Duplicate/ConfirmDeleteDialog actions, Summary + Categories/Entities allocations, Definition section, and Consumption progress bar).
+Done (`ShowDashboardShell`, Active/Inclusive/First Installment Only badges, History/View in list/Edit/Duplicate/ConfirmDeleteDialog actions, Summary + Categories/Entities allocations, Definition section, Consumption + Period Progress bars, and matched Transactions breakdown table).
 
 C3
 Done (`ShowDashboardShell`, Ordinary Investment vs Piggy Bank Valuation + Reference Month badges, History/View Projection or Piggy Bank Return/Edit/Duplicate/ConfirmDeleteDialog actions, Summary, and Linked Cash Projection / Piggy Bank Return section with Categories/Entities).

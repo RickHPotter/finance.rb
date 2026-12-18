@@ -834,6 +834,20 @@ describe("Group A (#show) Dashboard Parity", () => {
           entity_ids: [],
           categories: [],
           entities: [],
+          matched_transactions: [
+            {
+              transactable_type: "CardTransaction",
+              transactable_id: 21077,
+              description: "Hardware Store",
+              line_item_description: "Drill Bit Set",
+              date: "2026-12-15",
+              installment_number: 1,
+              installments_count: 2,
+              source_name: "Nubank Violeta",
+              paid: true,
+              amount_cents: -45000,
+            },
+          ],
         });
       }
       if (url.includes("/api/v1/investments/77")) {
@@ -929,6 +943,12 @@ describe("Group A (#show) Dashboard Parity", () => {
     });
     expect(screen.getByText("Definition")).toBeInTheDocument();
     expect(screen.getByText("Consumption")).toBeInTheDocument();
+    expect(screen.getByText("Period Progress")).toBeInTheDocument();
+    expect(screen.getByText("Transactions (1)")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Hardware Store" })).toHaveAttribute(
+      "href",
+      "/card-transactions/21077",
+    );
     cleanup();
 
     renderWithProviders(<PiggyBanksPage view="show" investmentId={77} />);
