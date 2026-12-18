@@ -37,7 +37,7 @@ Done (`ShowDashboardShell` with entity avatar, Details stats, Allocation Trend c
 ---
 
 BX
-Done (`ShowDashboardShell`, status/card/composite/exchanges badges, History/View in list/Edit/Duplicate/ConfirmDeleteDialog actions, Summary + Categories/Entities allocations, `TransactionLineItemsSection`, Installments & Invoices table, Exchanges section, `TransactionAttachmentsSection` with authenticated blob open, and Links section).
+Done (`ShowDashboardShell`, status/card/composite/exchanges badges, History/View in list/Edit/Duplicate/ConfirmDeleteDialog actions, Summary + Categories/Entities allocations, `TransactionLineItemsSection`, split Card Installments vs Invoices tables with light green/red status badges and no Toggle Paid button, full-width Exchanges table with derived `cash_transaction_paid` status + Role/Bound badges, `TransactionAttachmentsSection`, and Rails-parity Links section for Subscription/Advance/Reference/Reference Descendants).
 
 BY
 Done (shared `CardTransactionsPage` `#show` dashboard).

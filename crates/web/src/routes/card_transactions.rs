@@ -4,11 +4,13 @@ use axum::http::StatusCode;
 use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime};
 use finance_db::{
     CardInstallmentIndexFilter, CardInstallmentRecord, CardTransactionFilter,
-    CardTransactionRecord, CardTxError, CreateCardTransactionInput, PayCardInAdvanceInput,
-    TxCategoryChip, TxEntityChip, TxLineItemChip, UpdateCardTransactionInput, create_card_transaction,
-    delete_card_transaction, fetch_card_allocations_for_tx_ids,
-    find_card_transaction_with_installments, list_card_installment_index, list_card_transactions,
-    pay_card_in_advance, toggle_card_installment_paid, update_card_transaction,
+    CardTransactionLinksRecord, CardTransactionRecord, CardTransactionShowExtras, CardTxError,
+    CreateCardTransactionInput, InvoiceCashSummaryRecord, LinkedRecordRef, PayCardInAdvanceInput,
+    TxCategoryChip, TxEntityChip, TxLineItemChip, TypedLinkedRecordRef, UpdateCardTransactionInput,
+    create_card_transaction, delete_card_transaction, fetch_card_allocations_for_tx_ids,
+    fetch_card_transaction_show_extras, find_card_transaction_with_installments,
+    list_card_installment_index, list_card_transactions, pay_card_in_advance,
+    toggle_card_installment_paid, update_card_transaction,
 };
 use finance_domain::{Cents, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -261,11 +263,52 @@ pub struct CardInstallmentIndexResponse {
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
+pub struct InvoiceCashSummaryDto {
+    #[ts(type = "number")]
+    pub id: i64,
+    pub description: String,
+    pub date: String,
+    pub month: i32,
+    pub year: i32,
+    pub price: Cents,
+    pub paid: bool,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct LinkedRecordRefDto {
+    #[ts(type = "number")]
+    pub id: i64,
+    pub description: String,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct TypedLinkedRecordRefDto {
+    pub record_type: String,
+    #[ts(type = "number")]
+    pub id: i64,
+    pub description: String,
+}
+
+#[derive(Debug, Default, Serialize, TS)]
+#[ts(export)]
+pub struct CardTransactionLinksDto {
+    pub subscription: Option<LinkedRecordRefDto>,
+    pub advance_cash_transaction: Option<LinkedRecordRefDto>,
+    pub reference: Option<TypedLinkedRecordRefDto>,
+    pub descendants: Vec<TypedLinkedRecordRefDto>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
 pub struct CardTransactionDetailResponse {
     pub transaction: CardTransactionDto,
     pub installments: Vec<CardInstallmentDto>,
     pub categories: Vec<TxCategoryChipDto>,
     pub entities: Vec<TxEntityChipDto>,
+    pub invoice_cash_transactions: Vec<InvoiceCashSummaryDto>,
+    pub links: CardTransactionLinksDto,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -311,6 +354,84 @@ impl From<&CardInstallmentRecord> for CardInstallmentDto {
             paid: i.paid.unwrap_or(false),
             card_installments_count: i.card_installments_count,
         }
+    }
+}
+
+impl From<&InvoiceCashSummaryRecord> for InvoiceCashSummaryDto {
+    fn from(r: &InvoiceCashSummaryRecord) -> Self {
+        Self {
+            id: r.id,
+            description: r.description.clone(),
+            date: finance_domain::to_brasilia(finance_domain::utc_from_naive(r.date))
+                .date_naive()
+                .to_string(),
+            month: r.month,
+            year: r.year,
+            price: Cents::from(r.price),
+            paid: r.paid.unwrap_or(false),
+        }
+    }
+}
+
+impl From<&LinkedRecordRef> for LinkedRecordRefDto {
+    fn from(r: &LinkedRecordRef) -> Self {
+        Self {
+            id: r.id,
+            description: r.description.clone(),
+        }
+    }
+}
+
+impl From<&TypedLinkedRecordRef> for TypedLinkedRecordRefDto {
+    fn from(r: &TypedLinkedRecordRef) -> Self {
+        Self {
+            record_type: r.record_type.clone(),
+            id: r.id,
+            description: r.description.clone(),
+        }
+    }
+}
+
+impl From<&CardTransactionLinksRecord> for CardTransactionLinksDto {
+    fn from(r: &CardTransactionLinksRecord) -> Self {
+        Self {
+            subscription: r.subscription.as_ref().map(LinkedRecordRefDto::from),
+            advance_cash_transaction: r
+                .advance_cash_transaction
+                .as_ref()
+                .map(LinkedRecordRefDto::from),
+            reference: r.reference.as_ref().map(TypedLinkedRecordRefDto::from),
+            descendants: r
+                .descendants
+                .iter()
+                .map(TypedLinkedRecordRefDto::from)
+                .collect(),
+        }
+    }
+}
+
+fn build_detail_response(
+    parent: &CardTransactionRecord,
+    installments: &[CardInstallmentRecord],
+    cats: &std::collections::HashMap<i64, Vec<TxCategoryChip>>,
+    ents: &std::collections::HashMap<i64, Vec<TxEntityChip>>,
+    extras: &CardTransactionShowExtras,
+) -> CardTransactionDetailResponse {
+    CardTransactionDetailResponse {
+        categories: cats
+            .get(&parent.id)
+            .map_or_else(Vec::new, |v| v.iter().map(TxCategoryChipDto::from).collect()),
+        entities: ents
+            .get(&parent.id)
+            .map_or_else(Vec::new, |v| v.iter().map(TxEntityChipDto::from).collect()),
+        transaction: CardTransactionDto::from(parent),
+        installments: installments.iter().map(CardInstallmentDto::from).collect(),
+        invoice_cash_transactions: extras
+            .invoice_cash_transactions
+            .iter()
+            .map(InvoiceCashSummaryDto::from)
+            .collect(),
+        links: CardTransactionLinksDto::from(&extras.links),
     }
 }
 
@@ -626,16 +747,13 @@ pub async fn pay_in_advance(
     let (cats, ents) = fetch_card_allocations_for_tx_ids(&state.db, &[parent.id]).await?;
     Ok((
         StatusCode::CREATED,
-        Json(CardTransactionDetailResponse {
-            categories: cats
-                .get(&parent.id)
-                .map_or_else(Vec::new, |v| v.iter().map(TxCategoryChipDto::from).collect()),
-            entities: ents
-                .get(&parent.id)
-                .map_or_else(Vec::new, |v| v.iter().map(TxEntityChipDto::from).collect()),
-            transaction: CardTransactionDto::from(&parent),
-            installments: installments.iter().map(CardInstallmentDto::from).collect(),
-        }),
+        Json(build_detail_response(
+            &parent,
+            &installments,
+            &cats,
+            &ents,
+            &CardTransactionShowExtras::default(),
+        )),
     ))
 }
 
@@ -650,16 +768,19 @@ pub async fn show(
             .ok_or_else(|| ApiError::not_found("card_transaction"))?;
 
     let (cats, ents) = fetch_card_allocations_for_tx_ids(&state.db, &[parent.id]).await?;
-    Ok(Json(CardTransactionDetailResponse {
-        categories: cats
-            .get(&parent.id)
-            .map_or_else(Vec::new, |v| v.iter().map(TxCategoryChipDto::from).collect()),
-        entities: ents
-            .get(&parent.id)
-            .map_or_else(Vec::new, |v| v.iter().map(TxEntityChipDto::from).collect()),
-        transaction: CardTransactionDto::from(&parent),
-        installments: installments.iter().map(CardInstallmentDto::from).collect(),
-    }))
+    let cash_ids: Vec<i64> = installments
+        .iter()
+        .filter_map(|inst| inst.cash_transaction_id)
+        .collect();
+    let extras =
+        fetch_card_transaction_show_extras(&state.db, active.id(), parent.id, &cash_ids).await?;
+    Ok(Json(build_detail_response(
+        &parent,
+        &installments,
+        &cats,
+        &ents,
+        &extras,
+    )))
 }
 
 pub async fn create(
@@ -693,16 +814,13 @@ pub async fn create(
     let (cats, ents) = fetch_card_allocations_for_tx_ids(&state.db, &[parent.id]).await?;
     Ok((
         StatusCode::CREATED,
-        Json(CardTransactionDetailResponse {
-            categories: cats
-                .get(&parent.id)
-                .map_or_else(Vec::new, |v| v.iter().map(TxCategoryChipDto::from).collect()),
-            entities: ents
-                .get(&parent.id)
-                .map_or_else(Vec::new, |v| v.iter().map(TxEntityChipDto::from).collect()),
-            transaction: CardTransactionDto::from(&parent),
-            installments: installments.iter().map(CardInstallmentDto::from).collect(),
-        }),
+        Json(build_detail_response(
+            &parent,
+            &installments,
+            &cats,
+            &ents,
+            &CardTransactionShowExtras::default(),
+        )),
     ))
 }
 
@@ -746,16 +864,13 @@ pub async fn update(
     .map_err(map_card_tx_error)?;
 
     let (cats, ents) = fetch_card_allocations_for_tx_ids(&state.db, &[parent.id]).await?;
-    Ok(Json(CardTransactionDetailResponse {
-        categories: cats
-            .get(&parent.id)
-            .map_or_else(Vec::new, |v| v.iter().map(TxCategoryChipDto::from).collect()),
-        entities: ents
-            .get(&parent.id)
-            .map_or_else(Vec::new, |v| v.iter().map(TxEntityChipDto::from).collect()),
-        transaction: CardTransactionDto::from(&parent),
-        installments: installments.iter().map(CardInstallmentDto::from).collect(),
-    }))
+    Ok(Json(build_detail_response(
+        &parent,
+        &installments,
+        &cats,
+        &ents,
+        &CardTransactionShowExtras::default(),
+    )))
 }
 
 pub async fn toggle_installment_paid(
@@ -771,16 +886,13 @@ pub async fn toggle_installment_paid(
             .ok_or_else(|| ApiError::not_found("card_installment"))?;
 
     let (cats, ents) = fetch_card_allocations_for_tx_ids(&state.db, &[parent.id]).await?;
-    Ok(Json(CardTransactionDetailResponse {
-        categories: cats
-            .get(&parent.id)
-            .map_or_else(Vec::new, |v| v.iter().map(TxCategoryChipDto::from).collect()),
-        entities: ents
-            .get(&parent.id)
-            .map_or_else(Vec::new, |v| v.iter().map(TxEntityChipDto::from).collect()),
-        transaction: CardTransactionDto::from(&parent),
-        installments: installments.iter().map(CardInstallmentDto::from).collect(),
-    }))
+    Ok(Json(build_detail_response(
+        &parent,
+        &installments,
+        &cats,
+        &ents,
+        &CardTransactionShowExtras::default(),
+    )))
 }
 
 pub async fn destroy(

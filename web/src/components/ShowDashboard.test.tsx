@@ -492,6 +492,42 @@ describe("Group A (#show) Dashboard Parity", () => {
               exchange_bound_type: "card_bound",
             },
           ],
+          invoice_cash_transactions: [
+            {
+              id: 901,
+              description: "CARD PAYMENT [ Nubank Violeta - 12/2026 ]",
+              date: "2026-12-10",
+              month: 12,
+              year: 2026,
+              price: -6000,
+              paid: true,
+            },
+            {
+              id: 902,
+              description: "CARD PAYMENT [ Nubank Violeta - 01/2027 ]",
+              date: "2027-01-10",
+              month: 1,
+              year: 2027,
+              price: -6000,
+              paid: false,
+            },
+          ],
+          links: {
+            subscription: { id: 12, description: "Tooling Plan" },
+            advance_cash_transaction: null,
+            reference: {
+              record_type: "CashTransaction",
+              id: 700,
+              description: "Original Hardware Budget",
+            },
+            descendants: [
+              {
+                record_type: "CashTransaction",
+                id: 950,
+                description: "Hardware Store",
+              },
+            ],
+          },
         });
       }
       if (url.includes("/api/v1/line_items")) {
@@ -541,7 +577,7 @@ describe("Group A (#show) Dashboard Parity", () => {
               transactable_type: "CardTransaction",
               transactable_id: 21077,
               is_payer: false,
-              status: "partial",
+              status: "pending",
               price: 3000,
               price_to_be_returned: 3000,
               exchanges_count: 1,
@@ -551,6 +587,7 @@ describe("Group A (#show) Dashboard Parity", () => {
                   id: 77,
                   entity_transaction_id: 55,
                   cash_transaction_id: 950,
+                  cash_transaction_paid: true,
                   bound_type: "card_bound",
                   exchange_type: "lend_request",
                   number: 1,
@@ -578,10 +615,26 @@ describe("Group A (#show) Dashboard Parity", () => {
     expect(screen.getByText("Line Items Breakdown (1)")).toBeInTheDocument();
     expect(screen.getByText("Drill Bit Set")).toBeInTheDocument();
     expect(screen.getByText("Installments & Invoices")).toBeInTheDocument();
+    expect(screen.getByText("Card Installments")).toBeInTheDocument();
+    expect(screen.getByText("Invoices")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Toggle paid/i })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "#901" })).toHaveAttribute("href", "/cash/901");
     expect(screen.getByText("Attachments (1)")).toBeInTheDocument();
     expect(screen.getByText("nota-fiscal.pdf")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Cash #950" })).toHaveAttribute("href", "/cash/950");
+    expect(screen.getByText("Non-Payer")).toBeInTheDocument();
+    expect(screen.getByText("Card Bound")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "01/01" })).toHaveAttribute("href", "/cash/950");
+    expect(screen.getByRole("link", { name: /Tooling Plan/i })).toHaveAttribute(
+      "href",
+      "/subscriptions/12",
+    );
+    expect(screen.getByRole("link", { name: /Original Hardware Budget/i })).toHaveAttribute(
+      "href",
+      "/cash/700",
+    );
+    expect(screen.getByText("Reference Descendants (1)")).toBeInTheDocument();
+    expect(screen.queryByText("User Card")).not.toBeInTheDocument();
+    expect(screen.queryByText("Invoice Cash Tx")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(screen.getByRole("dialog", { name: "Confirm deletion" })).toBeInTheDocument();

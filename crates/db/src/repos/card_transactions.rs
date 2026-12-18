@@ -2792,6 +2792,196 @@ pub async fn pay_card_in_advance(
     Ok(Ok((parent, installments)))
 }
 
+#[derive(Debug, Clone, FromRow)]
+pub struct InvoiceCashSummaryRecord {
+    pub id: i64,
+    pub description: String,
+    pub date: NaiveDateTime,
+    pub month: i32,
+    pub year: i32,
+    pub price: i32,
+    pub paid: Option<bool>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct LinkedRecordRef {
+    pub id: i64,
+    pub description: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct TypedLinkedRecordRef {
+    pub record_type: String,
+    pub id: i64,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CardTransactionLinksRecord {
+    pub subscription: Option<LinkedRecordRef>,
+    pub advance_cash_transaction: Option<LinkedRecordRef>,
+    pub reference: Option<TypedLinkedRecordRef>,
+    pub descendants: Vec<TypedLinkedRecordRef>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CardTransactionShowExtras {
+    pub invoice_cash_transactions: Vec<InvoiceCashSummaryRecord>,
+    pub links: CardTransactionLinksRecord,
+}
+
+#[derive(Debug, Clone, FromRow)]
+struct CardTransactionLinkKeysRow {
+    subscription_id: Option<i64>,
+    advance_cash_transaction_id: Option<i64>,
+    reference_transactable_type: Option<String>,
+    reference_transactable_id: Option<i64>,
+}
+
+pub async fn fetch_card_transaction_show_extras(
+    pool: &PgPool,
+    context_id: i64,
+    card_transaction_id: i64,
+    installment_cash_ids: &[i64],
+) -> Result<CardTransactionShowExtras, DbError> {
+    let unique_cash_ids: Vec<i64> = installment_cash_ids
+        .iter()
+        .copied()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+
+    let invoice_cash_transactions = if unique_cash_ids.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_as::<_, InvoiceCashSummaryRecord>(
+            "SELECT id, description, date, month, year, price, paid \
+             FROM cash_transactions \
+             WHERE id = ANY($1) \
+             ORDER BY year ASC, month ASC, date ASC, id ASC",
+        )
+        .bind(&unique_cash_ids)
+        .fetch_all(pool)
+        .await?
+    };
+
+    let links = fetch_card_transaction_links(pool, context_id, card_transaction_id).await?;
+
+    Ok(CardTransactionShowExtras {
+        invoice_cash_transactions,
+        links,
+    })
+}
+
+async fn fetch_card_transaction_links(
+    pool: &PgPool,
+    context_id: i64,
+    card_transaction_id: i64,
+) -> Result<CardTransactionLinksRecord, DbError> {
+
+    let link_keys = sqlx::query_as::<_, CardTransactionLinkKeysRow>(
+        "SELECT subscription_id, advance_cash_transaction_id, \
+                reference_transactable_type, reference_transactable_id \
+         FROM card_transactions \
+         WHERE id = $1 AND context_id = $2",
+    )
+    .bind(card_transaction_id)
+    .bind(context_id)
+    .fetch_optional(pool)
+    .await?;
+
+    let mut links = CardTransactionLinksRecord::default();
+    if let Some(keys) = link_keys {
+        if let Some(sub_id) = keys.subscription_id {
+            links.subscription = sqlx::query_as::<_, LinkedRecordRef>(
+                "SELECT id, description FROM finance_subscriptions WHERE id = $1 AND context_id = $2",
+            )
+            .bind(sub_id)
+            .bind(context_id)
+            .fetch_optional(pool)
+            .await?;
+        }
+
+        if let Some(adv_id) = keys.advance_cash_transaction_id {
+            links.advance_cash_transaction = sqlx::query_as::<_, LinkedRecordRef>(
+                "SELECT id, description FROM cash_transactions WHERE id = $1 AND context_id = $2",
+            )
+            .bind(adv_id)
+            .bind(context_id)
+            .fetch_optional(pool)
+            .await?;
+        }
+
+        if let (Some(ref_type), Some(ref_id)) = (
+            keys.reference_transactable_type.as_deref(),
+            keys.reference_transactable_id,
+        ) {
+            let ref_query = match ref_type {
+                "CashTransaction" => {
+                    Some("SELECT id, description FROM cash_transactions WHERE id = $1 AND context_id = $2")
+                }
+                "CardTransaction" => {
+                    Some("SELECT id, description FROM card_transactions WHERE id = $1 AND context_id = $2")
+                }
+                "Budget" => {
+                    Some("SELECT id, description FROM budgets WHERE id = $1 AND context_id = $2")
+                }
+                _ => None,
+            };
+            if let Some(sql) = ref_query
+                && let Some(found) = sqlx::query_as::<_, LinkedRecordRef>(sql)
+                    .bind(ref_id)
+                    .bind(context_id)
+                    .fetch_optional(pool)
+                    .await?
+            {
+                links.reference = Some(TypedLinkedRecordRef {
+                    record_type: ref_type.to_owned(),
+                    id: found.id,
+                    description: found.description,
+                });
+            }
+        }
+    }
+
+    let card_descendants = sqlx::query_as::<_, LinkedRecordRef>(
+        "SELECT id, description FROM card_transactions \
+         WHERE context_id = $1 AND reference_transactable_type = 'CardTransaction' AND reference_transactable_id = $2 \
+         ORDER BY created_at ASC, id ASC",
+    )
+    .bind(context_id)
+    .bind(card_transaction_id)
+    .fetch_all(pool)
+    .await?;
+
+    let cash_descendants = sqlx::query_as::<_, LinkedRecordRef>(
+        "SELECT id, description FROM cash_transactions \
+         WHERE context_id = $1 AND reference_transactable_type = 'CardTransaction' AND reference_transactable_id = $2 \
+         ORDER BY created_at ASC, id ASC",
+    )
+    .bind(context_id)
+    .bind(card_transaction_id)
+    .fetch_all(pool)
+    .await?;
+
+    for d in card_descendants {
+        links.descendants.push(TypedLinkedRecordRef {
+            record_type: "CardTransaction".to_owned(),
+            id: d.id,
+            description: d.description,
+        });
+    }
+    for d in cash_descendants {
+        links.descendants.push(TypedLinkedRecordRef {
+            record_type: "CashTransaction".to_owned(),
+            id: d.id,
+            description: d.description,
+        });
+    }
+
+    Ok(links)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

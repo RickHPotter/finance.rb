@@ -64,6 +64,7 @@ pub struct ExchangeDto {
     pub entity_transaction_id: i64,
     #[ts(type = "number | null")]
     pub cash_transaction_id: Option<i64>,
+    pub cash_transaction_paid: Option<bool>,
     pub bound_type: String,
     pub exchange_type: String,
     pub number: i32,
@@ -105,6 +106,7 @@ impl From<&ExchangeRecord> for ExchangeDto {
             id: e.id,
             entity_transaction_id: e.entity_transaction_id,
             cash_transaction_id: e.cash_transaction_id,
+            cash_transaction_paid: e.cash_transaction_paid,
             bound_type: e.bound_type.clone(),
             exchange_type: e.exchange_type.clone(),
             number: e.number,

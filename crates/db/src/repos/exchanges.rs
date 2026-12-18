@@ -38,6 +38,7 @@ pub struct ExchangeRecord {
     pub id: i64,
     pub entity_transaction_id: i64,
     pub cash_transaction_id: Option<i64>,
+    pub cash_transaction_paid: Option<bool>,
     pub bound_type: String,
     pub exchange_type: String,
     pub number: i32,
@@ -774,9 +775,13 @@ async fn fetch_exchanges_for_et(
     entity_transaction_id: i64,
 ) -> Result<Vec<ExchangeRecord>, DbError> {
     sqlx::query_as::<_, ExchangeRecord>(
-        "SELECT id, entity_transaction_id, cash_transaction_id, bound_type, exchange_type, \
-                number, starting_price, price, exchanges_count, date, month, year \
-         FROM exchanges WHERE entity_transaction_id = $1 ORDER BY number ASC, id ASC",
+        "SELECT e.id, e.entity_transaction_id, e.cash_transaction_id, \
+                ct.paid AS cash_transaction_paid, \
+                e.bound_type, e.exchange_type, \
+                e.number, e.starting_price, e.price, e.exchanges_count, e.date, e.month, e.year \
+         FROM exchanges e \
+         LEFT JOIN cash_transactions ct ON ct.id = e.cash_transaction_id \
+         WHERE e.entity_transaction_id = $1 ORDER BY e.number ASC, e.id ASC",
     )
     .bind(entity_transaction_id)
     .fetch_all(pool)
@@ -789,9 +794,13 @@ pub(crate) async fn fetch_exchanges_for_et_tx(
     entity_transaction_id: i64,
 ) -> Result<Vec<ExchangeRecord>, DbError> {
     sqlx::query_as::<_, ExchangeRecord>(
-        "SELECT id, entity_transaction_id, cash_transaction_id, bound_type, exchange_type, \
-                number, starting_price, price, exchanges_count, date, month, year \
-         FROM exchanges WHERE entity_transaction_id = $1 ORDER BY number ASC, id ASC",
+        "SELECT e.id, e.entity_transaction_id, e.cash_transaction_id, \
+                ct.paid AS cash_transaction_paid, \
+                e.bound_type, e.exchange_type, \
+                e.number, e.starting_price, e.price, e.exchanges_count, e.date, e.month, e.year \
+         FROM exchanges e \
+         LEFT JOIN cash_transactions ct ON ct.id = e.cash_transaction_id \
+         WHERE e.entity_transaction_id = $1 ORDER BY e.number ASC, e.id ASC",
     )
     .bind(entity_transaction_id)
     .fetch_all(&mut **tx)

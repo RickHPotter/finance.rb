@@ -66,7 +66,6 @@ import {
   listSubscriptions,
   listUserCards,
   payCardInAdvanceApi,
-  toggleCardInstallmentPaidApi,
   updateCardTransactionApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -486,19 +485,6 @@ export function CardTransactionsPage({
     onError: handleApiError,
   });
 
-  const togglePaidMutation = useMutation({
-    mutationFn: ({ txId, instId }: { txId: number; instId: number }) =>
-      toggleCardInstallmentPaidApi(txId, instId),
-    onSuccess: async () => {
-      setErrorText(null);
-      await invalidateCardQueries();
-      if (transactionId !== undefined) {
-        await queryClient.invalidateQueries({ queryKey: ["card_transaction", transactionId] });
-      }
-    },
-    onError: handleApiError,
-  });
-
   const deleteMutation = useMutation({
     mutationFn: ({ id, confirmHistory }: { id: number; confirmHistory: boolean }) =>
       deleteCardTransactionApi(id, confirmHistory),
@@ -732,13 +718,27 @@ export function CardTransactionsPage({
     const totalInstallmentsCount = detail?.installments.length ?? 0;
     const isPartiallyPaid =
       !tx?.paid && paidInstallmentsCount > 0 && paidInstallmentsCount < totalInstallmentsCount;
-    const invoiceCashIds = Array.from(
-      new Set(
-        (detail?.installments ?? [])
-          .map((i) => i.cash_transaction_id)
-          .filter((cid): cid is number => cid !== null),
-      ),
+    const isCreditCard = cardInfo?.card_kind === "credit" || !cardInfo;
+    const links = detail?.links;
+    const hasAnyLinks = Boolean(
+      links &&
+        (links.subscription ||
+          links.advance_cash_transaction ||
+          links.reference ||
+          links.descendants.length > 0),
     );
+    const linkHrefForTyped = (recordType: string, id: number) => {
+      if (recordType === "CashTransaction") return `/cash/${id}`;
+      if (recordType === "CardTransaction") return `/card-transactions/${id}`;
+      if (recordType === "Budget") return `/budgets/${id}`;
+      return `/card-transactions/${id}`;
+    };
+    const linkLabelForTyped = (recordType: string) => {
+      if (recordType === "CashTransaction") return isPt ? "Transação em Caixa" : "Cash Transaction";
+      if (recordType === "CardTransaction") return isPt ? "Transação de Cartão" : "Card Transaction";
+      if (recordType === "Budget") return isPt ? "Orçamento" : "Budget";
+      return recordType;
+    };
     const txTimePart = tx?.date.split("T")[1]?.slice(0, 5);
     const monthLabel = tx
       ? new Intl.DateTimeFormat(intlLocale, { month: "long", year: "numeric" }).format(
@@ -886,7 +886,9 @@ export function CardTransactionsPage({
                     {t.subCategories}
                   </p>
                   {detail.categories.length === 0 ? (
-                    <p className="mt-2 text-sm text-muted-foreground">{t.noTransactions}</p>
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      {isPt ? "Nenhuma categoria." : "No categories."}
+                    </p>
                   ) : (
                     <div className="mt-3 flex flex-wrap gap-2">
                       {detail.categories.map((cat) => (
@@ -911,7 +913,9 @@ export function CardTransactionsPage({
                     {t.subEntities}
                   </p>
                   {detail.entities.length === 0 ? (
-                    <p className="mt-2 text-sm text-muted-foreground">{t.noTransactions}</p>
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      {isPt ? "Nenhuma entidade." : "No entities."}
+                    </p>
                   ) : (
                     <div className="mt-3 flex flex-wrap gap-2">
                       {detail.entities.map((ent) => (
@@ -946,7 +950,7 @@ export function CardTransactionsPage({
 
             <ShowSectionCard
               title={
-                cardInfo?.card_kind === "credit" || !cardInfo
+                isCreditCard
                   ? isPt
                     ? "Parcelas e Faturas"
                     : "Installments & Invoices"
@@ -955,78 +959,135 @@ export function CardTransactionsPage({
                     : "Purchase Installment"
               }
             >
-              <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-                <table className="w-full border-collapse text-sm">
-                  <thead>
-                    <tr className="bg-zinc-950 text-[11px] font-bold uppercase tracking-[0.16em] text-white dark:bg-zinc-900">
-                      <th className="w-20 px-3 py-2.5 text-center">#</th>
-                      <th className="px-3 py-2.5 text-left">
-                        {isPt ? "Mês Ref." : "Ref. Month"}
-                      </th>
-                      <th className="px-3 py-2.5 text-left">{t.dateLabel}</th>
-                      <th className="px-3 py-2.5 text-center">Status</th>
-                      <th className="px-3 py-2.5 text-center">{isPt ? "Fatura" : "Invoice"}</th>
-                      <th className="px-3 py-2.5 text-right">{t.amountLabel}</th>
-                      <th className="w-32 px-3 py-2.5 text-right" aria-label="Action" />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/70">
-                    {detail.installments.map((inst) => (
-                      <tr key={inst.id} className="hover:bg-muted/30">
-                        <td className="px-3 py-2.5 text-center font-mono text-xs font-semibold">
-                          {String(inst.number).padStart(2, "0")}/
-                          {String(tx.card_installments_count).padStart(2, "0")}
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-xs font-semibold">
-                          {String(inst.month).padStart(2, "0")}/{inst.year}
-                        </td>
-                        <td className="px-3 py-2.5 text-xs">
-                          {formatShorterDate(inst.date, locale)}
-                        </td>
-                        <td className="px-3 py-2.5 text-center">
-                          <Badge variant={inst.paid ? "secondary" : "outline"}>
-                            {inst.paid ? t.paidBadge : t.unpaidBadge}
-                          </Badge>
-                        </td>
-                        <td className="px-3 py-2.5 text-center text-xs">
-                          {inst.cash_transaction_id ? (
-                            <SafeLink
-                              to={`/cash/${inst.cash_transaction_id}`}
-                              className="font-mono font-semibold text-sky-700 hover:underline dark:text-sky-400"
-                            >
-                              #{inst.cash_transaction_id}
-                            </SafeLink>
-                          ) : (
-                            <span className="text-muted-foreground">-</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono font-bold">
-                          {formatCents(inst.price, intlLocale)}
-                        </td>
-                        <td className="px-3 py-2.5 text-right">
-                          <Button
-                            size="sm"
-                            variant={inst.paid ? "secondary" : "outline"}
-                            onClick={() =>
-                              togglePaidMutation.mutate({
-                                txId: tx.id,
-                                instId: inst.id,
-                              })
-                            }
-                          >
-                            {inst.paid ? t.paidBadge : t.togglePaid}
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className={isCreditCard ? "grid gap-4 xl:grid-cols-2 xl:items-start" : ""}>
+                <div className="space-y-2">
+                  {isCreditCard && (
+                    <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                      {isPt ? "Parcelas do Cartão" : "Card Installments"}
+                    </p>
+                  )}
+                  <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+                    <table className="w-full border-collapse text-sm">
+                      <thead>
+                        <tr className="bg-zinc-950 text-[11px] font-bold uppercase tracking-[0.16em] text-white dark:bg-zinc-900">
+                          <th className="w-20 px-3 py-2.5 text-center">#</th>
+                          <th className="px-3 py-2.5 text-left">
+                            {isPt ? "Mês Ref." : "Ref. Month"}
+                          </th>
+                          <th className="px-3 py-2.5 text-left">{t.dateLabel}</th>
+                          <th className="px-3 py-2.5 text-center">Status</th>
+                          <th className="px-3 py-2.5 text-right">{t.amountLabel}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/70">
+                        {detail.installments.map((inst) => (
+                          <tr key={inst.id} className="hover:bg-muted/30">
+                            <td className="px-3 py-2.5 text-center font-mono text-xs font-semibold">
+                              {String(inst.number).padStart(2, "0")}/
+                              {String(tx.card_installments_count).padStart(2, "0")}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-xs font-semibold">
+                              {String(inst.month).padStart(2, "0")}/{inst.year}
+                            </td>
+                            <td className="px-3 py-2.5 text-xs">
+                              {formatShorterDate(inst.date, locale)}
+                            </td>
+                            <td className="px-3 py-2.5 text-center">
+                              <span
+                                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                  inst.paid
+                                    ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
+                                    : "bg-rose-100 text-rose-900 dark:bg-rose-950/60 dark:text-rose-200"
+                                }`}
+                              >
+                                {inst.paid ? t.paidBadge : t.unpaidBadge}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 text-right font-mono font-bold">
+                              {formatCents(inst.price, intlLocale)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {isCreditCard && (
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                      {isPt ? "Faturas" : "Invoices"}
+                    </p>
+                    {detail.invoice_cash_transactions.length === 0 ? (
+                      <div className="rounded-2xl border border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground">
+                        {isPt ? "Nenhuma fatura." : "No invoices."}
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+                        <table className="w-full border-collapse text-sm">
+                          <thead>
+                            <tr className="bg-zinc-950 text-[11px] font-bold uppercase tracking-[0.16em] text-white dark:bg-zinc-900">
+                              <th className="w-20 px-3 py-2.5 text-center">#</th>
+                              <th className="px-3 py-2.5 text-left">
+                                {isPt ? "Mês Ref." : "Ref. Month"}
+                              </th>
+                              <th className="px-3 py-2.5 text-left">{t.dateLabel}</th>
+                              <th className="px-3 py-2.5 text-center">Status</th>
+                              <th className="px-3 py-2.5 text-right">{t.amountLabel}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border/70">
+                            {detail.invoice_cash_transactions.map((inv) => (
+                              <tr key={inv.id} className="hover:bg-muted/30">
+                                <td className="px-3 py-2.5 text-center font-mono text-xs font-semibold">
+                                  <SafeLink
+                                    to={`/cash/${inv.id}`}
+                                    className="text-sky-700 hover:underline dark:text-sky-400"
+                                  >
+                                    #{inv.id}
+                                  </SafeLink>
+                                </td>
+                                <td className="px-3 py-2.5 font-mono text-xs font-semibold">
+                                  <SafeLink
+                                    to={`/cash/${inv.id}`}
+                                    className="hover:underline"
+                                  >
+                                    {String(inv.month).padStart(2, "0")}/{inv.year}
+                                  </SafeLink>
+                                </td>
+                                <td className="px-3 py-2.5 text-xs">
+                                  {formatShorterDate(inv.date, locale)}
+                                </td>
+                                <td className="px-3 py-2.5 text-center">
+                                  <span
+                                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                      inv.paid
+                                        ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
+                                        : "bg-rose-100 text-rose-900 dark:bg-rose-950/60 dark:text-rose-200"
+                                    }`}
+                                  >
+                                    {inv.paid ? t.paidBadge : t.unpaidBadge}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2.5 text-right font-mono font-bold">
+                                  {formatCents(inv.price, intlLocale)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </ShowSectionCard>
 
             <ShowSectionCard title={isPt ? "Reembolsos / Câmbios" : "Exchanges"}>
               {entityTxs.length === 0 ? (
-                <p className="py-4 text-center text-sm text-muted-foreground">{t.noTransactions}</p>
+                <p className="py-4 text-center text-sm text-muted-foreground">
+                  {isPt ? "Nenhum reembolso." : "No exchanges."}
+                </p>
               ) : (
                 <div className="space-y-3">
                   {entityTxs.map((et) => {
@@ -1034,13 +1095,20 @@ export function CardTransactionsPage({
                       detail.entities.find((e) => e.id === et.entity_id) ??
                       entities.find((e) => e.id === et.entity_id);
                     const entLabel = matchedEnt?.entity_name ?? `Entity #${et.entity_id}`;
+                    const hasExchanges = et.exchanges.length > 0;
+                    const allExchangesPaid = hasExchanges
+                      ? et.exchanges.every((ex) => ex.cash_transaction_paid === true)
+                      : et.status === "finished";
+                    const anyExchangePaid =
+                      hasExchanges && et.exchanges.some((ex) => ex.cash_transaction_paid === true);
+                    const primaryBound = et.exchanges[0]?.bound_type;
                     return (
                       <div
                         key={et.id}
                         className="rounded-2xl border border-border bg-card p-3.5 text-xs"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             {matchedEnt?.avatar_name && (
                               <img
                                 src={`/avatars/${matchedEnt.avatar_name}`}
@@ -1054,7 +1122,45 @@ export function CardTransactionsPage({
                             >
                               {entLabel}
                             </SafeLink>
-                            <Badge variant="outline">{et.status}</Badge>
+                            <Badge variant="outline">
+                              {et.is_payer
+                                ? isPt
+                                  ? "Pagador"
+                                  : "Payer"
+                                : isPt
+                                  ? "Não pagador"
+                                  : "Non-Payer"}
+                            </Badge>
+                            {primaryBound && (
+                              <Badge variant="outline">
+                                {primaryBound === "card_bound"
+                                  ? isPt
+                                    ? "Vinculado ao cartão"
+                                    : "Card Bound"
+                                  : isPt
+                                    ? "Avulso"
+                                    : "Standalone"}
+                              </Badge>
+                            )}
+                            <span
+                              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                allExchangesPaid
+                                  ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
+                                  : anyExchangePaid
+                                    ? "bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200"
+                                    : "bg-rose-100 text-rose-900 dark:bg-rose-950/60 dark:text-rose-200"
+                              }`}
+                            >
+                              {allExchangesPaid
+                                ? t.paidBadge
+                                : anyExchangePaid
+                                  ? isPt
+                                    ? "Parcialmente pago"
+                                    : "Partially paid"
+                                  : isPt
+                                    ? "Pendente"
+                                    : "Pending"}
+                            </span>
                           </div>
                           <div className="flex items-center gap-3 font-mono">
                             <span className="text-muted-foreground">
@@ -1067,36 +1173,75 @@ export function CardTransactionsPage({
                         </div>
 
                         {et.exchanges.length > 0 && (
-                          <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                            {et.exchanges.map((ex) => (
-                              <div
-                                key={ex.id}
-                                className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/20 px-3 py-2"
-                              >
-                                <div className="min-w-0">
-                                  <div className="font-semibold capitalize">
-                                    {ex.exchange_type.replace(/_/g, " ")} · {ex.bound_type}
-                                  </div>
-                                  <div className="text-[11px] text-muted-foreground">
-                                    {formatShorterDate(ex.date, locale)}
-                                    {ex.cash_transaction_id ? (
-                                      <>
-                                        {" · "}
-                                        <SafeLink
-                                          to={`/cash/${ex.cash_transaction_id}`}
-                                          className="font-semibold text-sky-700 hover:underline dark:text-sky-400"
+                          <div className="mt-3 overflow-x-auto rounded-2xl border border-border bg-card">
+                            <table className="w-full border-collapse text-sm">
+                              <thead>
+                                <tr className="bg-zinc-950 text-[11px] font-bold uppercase tracking-[0.16em] text-white dark:bg-zinc-900">
+                                  <th className="w-20 px-3 py-2 text-center">#</th>
+                                  <th className="px-3 py-2 text-left">
+                                    {isPt ? "Mês/Ano" : "Month/Year"}
+                                  </th>
+                                  <th className="px-3 py-2 text-left">{t.dateLabel}</th>
+                                  <th className="px-3 py-2 text-center">Status</th>
+                                  <th className="px-3 py-2 text-right">{t.amountLabel}</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-border/70">
+                                {et.exchanges.map((ex) => {
+                                  const exPaid = ex.cash_transaction_paid === true;
+                                  const numLabel = `${String(ex.number).padStart(2, "0")}/${String(et.exchanges_count || et.exchanges.length).padStart(2, "0")}`;
+                                  return (
+                                    <tr key={ex.id} className="hover:bg-muted/30">
+                                      <td className="px-3 py-2 text-center font-mono text-xs font-semibold">
+                                        {ex.cash_transaction_id ? (
+                                          <SafeLink
+                                            to={`/cash/${ex.cash_transaction_id}`}
+                                            className="text-sky-700 hover:underline dark:text-sky-400"
+                                          >
+                                            {numLabel}
+                                          </SafeLink>
+                                        ) : (
+                                          numLabel
+                                        )}
+                                      </td>
+                                      <td className="px-3 py-2 font-mono text-xs font-semibold">
+                                        {ex.cash_transaction_id ? (
+                                          <SafeLink
+                                            to={`/cash/${ex.cash_transaction_id}`}
+                                            className="hover:underline"
+                                          >
+                                            {String(ex.month).padStart(2, "0")}/{ex.year}
+                                          </SafeLink>
+                                        ) : (
+                                          `${String(ex.month).padStart(2, "0")}/${ex.year}`
+                                        )}
+                                      </td>
+                                      <td className="px-3 py-2 text-xs">
+                                        {formatShorterDate(ex.date, locale)}
+                                      </td>
+                                      <td className="px-3 py-2 text-center">
+                                        <span
+                                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                            exPaid
+                                              ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
+                                              : "bg-rose-100 text-rose-900 dark:bg-rose-950/60 dark:text-rose-200"
+                                          }`}
                                         >
-                                          Cash #{ex.cash_transaction_id}
-                                        </SafeLink>
-                                      </>
-                                    ) : null}
-                                  </div>
-                                </div>
-                                <span className="font-mono font-bold">
-                                  {formatCents(ex.price, intlLocale)}
-                                </span>
-                              </div>
-                            ))}
+                                          {exPaid
+                                            ? t.paidBadge
+                                            : isPt
+                                              ? "Pendente"
+                                              : "Pending"}
+                                        </span>
+                                      </td>
+                                      <td className="px-3 py-2 text-right font-mono font-bold">
+                                        {formatCents(ex.price, intlLocale)}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
                           </div>
                         )}
                       </div>
@@ -1109,36 +1254,86 @@ export function CardTransactionsPage({
             <TransactionAttachmentsSection
               attachments={attachments}
               isPt={isPt}
-              emptyLabel={t.noTransactions}
+              emptyLabel={isPt ? "Nenhum anexo." : "No attachments."}
               onError={handleApiError}
             />
 
-            <ShowSectionCard title={isPt ? "Links" : "Links"}>
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                <SafeLink
-                  to={`/cards/${tx.user_card_id}`}
-                  className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
-                >
-                  <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
-                    {isPt ? "Cartão" : "User Card"}
+            <ShowSectionCard title="Links">
+              {!hasAnyLinks || !links ? (
+                <p className="py-4 text-center text-sm text-muted-foreground">
+                  {isPt ? "Sem vínculos." : "No links."}
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {links.subscription && (
+                      <SafeLink
+                        to={`/subscriptions/${links.subscription.id}`}
+                        className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                      >
+                        <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                          {isPt ? "Assinatura" : "Subscription"}
+                        </div>
+                        <div className="mt-0.5 font-bold text-foreground">
+                          {links.subscription.description}
+                        </div>
+                      </SafeLink>
+                    )}
+                    {links.advance_cash_transaction && (
+                      <SafeLink
+                        to={`/cash/${links.advance_cash_transaction.id}`}
+                        className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                      >
+                        <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                          {isPt ? "Adiantamento em Caixa" : "Advance Cash Transaction"}
+                        </div>
+                        <div className="mt-0.5 font-bold text-foreground">
+                          {links.advance_cash_transaction.description}
+                        </div>
+                      </SafeLink>
+                    )}
+                    {links.reference && (
+                      <SafeLink
+                        to={linkHrefForTyped(links.reference.record_type, links.reference.id)}
+                        className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                      >
+                        <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                          {isPt ? "Referência" : "Reference"}
+                        </div>
+                        <div className="mt-0.5 font-bold text-foreground">
+                          {links.reference.description}
+                        </div>
+                      </SafeLink>
+                    )}
                   </div>
-                  <div className="mt-0.5 font-bold text-foreground">
-                    {cardInfo?.name ?? `#${tx.user_card_id}`}
-                  </div>
-                </SafeLink>
-                {invoiceCashIds.map((cid) => (
-                  <SafeLink
-                    key={cid}
-                    to={`/cash/${cid}`}
-                    className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
-                  >
-                    <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
-                      {isPt ? "Fatura em Caixa" : "Invoice Cash Tx"}
+
+                  {links.descendants.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold text-muted-foreground">
+                        {isPt
+                          ? `Dependentes de Referência (${links.descendants.length})`
+                          : `Reference Descendants (${links.descendants.length})`}
+                      </p>
+                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {links.descendants.map((desc) => (
+                          <SafeLink
+                            key={`${desc.record_type}-${desc.id}`}
+                            to={linkHrefForTyped(desc.record_type, desc.id)}
+                            className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                          >
+                            <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                              {linkLabelForTyped(desc.record_type)}
+                            </div>
+                            <div className="mt-0.5 font-bold text-foreground">
+                              {desc.description}
+                            </div>
+                          </SafeLink>
+                        ))}
+                      </div>
                     </div>
-                    <div className="mt-0.5 font-mono font-bold text-foreground">#{cid}</div>
-                  </SafeLink>
-                ))}
-              </div>
+                  )}
+                </div>
+              )}
             </ShowSectionCard>
           </ShowDashboardShell>
         ) : (
