@@ -87,7 +87,7 @@ export function CurrencyInput({
           </span>
         </div>
       )}
-      <div className="flex items-center gap-1.5">
+      <div className={`flex items-center ${compactSign ? "gap-0" : "gap-1.5"}`}>
         {!signLocked && (
           <button
             type="button"
@@ -98,8 +98,10 @@ export function CurrencyInput({
               setIsExpense(nextMode);
               applyAtmCents(currentAbsCents(), nextMode);
             }}
-            className={`h-10 shrink-0 cursor-pointer rounded-lg border font-semibold transition-colors ${
-              compactSign ? "w-9 px-0 font-mono text-base font-bold" : "px-3 text-xs"
+            className={`h-10 shrink-0 cursor-pointer border font-semibold transition-colors ${
+              compactSign
+                ? "w-8 rounded-l-lg rounded-r-none border-r-0 px-0 font-mono text-base font-bold"
+                : "rounded-lg px-3 text-xs"
             } ${
               isExpense
                 ? "border-red-500/60 bg-red-500/10 text-red-700 dark:text-red-300"
@@ -186,7 +188,7 @@ export function CurrencyInput({
               const nextAbs = digits ? Number.parseInt(digits, 10) : 0;
               applyAtmCents(nextAbs, nextMode);
             }}
-            className={`pl-9 font-mono ${endAdornment ? "rounded-r-none" : ""}`}
+            className={`pl-9 font-mono ${compactSign && !signLocked ? "rounded-l-none" : ""} ${endAdornment ? "rounded-r-none" : ""}`}
           />
           </div>
           {endAdornment}

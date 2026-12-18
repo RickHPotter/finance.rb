@@ -835,7 +835,7 @@ export function CardTransactionsPage({
 
             {/* Row 3: Card, Category, Entity, Date/Time, Price + =, Installments, Attachments */}
             <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
-              <div className="w-full lg:w-[11%] lg:flex-none">
+              <div className="w-full lg:w-[13%] lg:flex-none">
                 <Select
                   id="card-tx-card"
                   ariaLabel={t.cardLabel}
@@ -936,7 +936,7 @@ export function CardTransactionsPage({
                 />
               </div>
 
-              <div className="flex h-10 w-full items-stretch overflow-hidden rounded-lg border border-slate-300/90 bg-white shadow-xs transition-[border-color,box-shadow] focus-within:border-sky-500/80 focus-within:ring-2 focus-within:ring-sky-500/25 lg:w-[12%] lg:flex-none dark:border-slate-700/90 dark:bg-slate-950/60 dark:focus-within:border-sky-400/80 dark:focus-within:ring-sky-400/25">
+              <div className="flex h-10 w-full items-stretch overflow-hidden rounded-lg border border-slate-300/90 bg-white shadow-xs transition-[border-color,box-shadow] focus-within:border-sky-500/80 focus-within:ring-2 focus-within:ring-sky-500/25 lg:w-[11%] lg:flex-none dark:border-slate-700/90 dark:bg-slate-950/60 dark:focus-within:border-sky-400/80 dark:focus-within:ring-sky-400/25">
                 <input
                   id="card-tx-inst"
                   aria-label={t.installmentsLabel}
@@ -949,7 +949,7 @@ export function CardTransactionsPage({
                     setInstallmentsCount(e.target.value);
                     setInstallmentPriceOverrides({});
                   }}
-                  className="w-10 min-w-0 flex-1 bg-transparent px-1.5 text-center font-mono text-sm font-semibold text-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:text-slate-100"
+                  className="w-8 min-w-0 flex-1 bg-transparent px-1 text-center font-mono text-sm font-semibold text-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:text-slate-100"
                 />
                 <span className="flex shrink-0 items-center border-l border-border/70 bg-muted/40 px-2 text-xs font-medium text-muted-foreground select-none">
                   {isPt ? "parcelas" : "installments"}
