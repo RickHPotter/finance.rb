@@ -59,11 +59,18 @@ A4 (DONE)
 
 ---
 
-BX
-Check ruby on rails version and keep updating this after our small improvements.
-
-BY
-Check ruby on rails version and keep updating this after our small improvements.
+B (DONE)
+1. First row: Description in `OutdoorInput`.
+2. Second row: `AutoGrowTextarea` for Comment.
+3. Third row (`lg:flex-nowrap` single row on desktop): UserCard (`Select`), Category (`Select`), Entity (`Select`), Date & Time (`DatetimePickerInput`), Price (`CurrencyInput` with compact `-`/`+` toggle, thousands grouping, default `0`, and `=` sum button that snapshots installment prices without re-triggering them), and Installments count input with `"installments"` / `"parcelas"` suffix (enabled on `#edit` for credit cards).
+4. Fourth row (`TransactionAllocationsAndSplit`):
+   - Single Purchase: Category pills + Entity chips opening the unified `EntityExchangeModal` (`mode="single"`).
+   - Split Purchase: parent/allocated/remaining status strip, `Add Discount`, `Defaults` bulk modal, `Add Item`, label-free item rows with portal-rendered Category/Entity `Select`s, and a `Details` button opening the unified `EntityExchangeModal` (`mode="split"`) with all active items for that entity.
+   - Unified `EntityExchangeModal`: live-synced (no Save/Cancel buttons), share price & return price quick-fill popovers (`1/1`, `1/2`, `1/3`), exchanges count + `=` installments copy, loan return `%` + Reset / Match `%` / `Auto`, `Standalone` vs `Card-bound` toggle, and exchange cards with `←`/`→` month arrows, paid/pending dot, date picker, price input, and lock toggle.
+5. Fifth row (`TransactionInstallmentsSection`): billing-reference date calculation (`calculateCardBillingDueDate` matching Rails/Rust), horizontal carousel + expand/collapse grid, `MMM YYYY` pill header, `←`/`→` month arrows, editable price, and lock toggle; matched visually with Exchange cards (`rounded-md` shell, `rounded-sm` inner controls).
+6. Sixth row: `Create more` / `Duplicate more` chain checkbox (`#new`) or paid-history correction confirmation checkbox (`#edit`).
+7. Seventh row (`FormActionRow`): `"Save"`, `"Finish Chain"`, `"Finish Chain without Saving"` (`#new`) / `"Duplicate"` (`#edit`), `"Attachments"` modal button (with count badge), and `"Delete"` (`#edit`).
+8. Hotkeys & App-wide polish: `ESC` Quick Jump (`TransactionQuickJump`) works even when focus is on `document.body`, closes open `Select`s on `ESC`/jump, and `Select` supports keyboard `Enter` selection with focus restoration; all inputs/buttons use `rounded-sm`; `AppTabs` keeps the active `UserCard` submenu highlighted on `#show`/`#edit`; `PageCard` sizes to content instead of stretching to the viewport.
 
 ---
 
