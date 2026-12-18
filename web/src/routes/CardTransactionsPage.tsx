@@ -266,6 +266,28 @@ export function CardTransactionsPage({
       (view === "show" || view === "edit" || (view === "new" && initialParams.duplicateFrom !== undefined)) &&
       detailTargetId !== undefined,
   });
+  const lineItemIdsForExchanges = (showLineItemsQuery.data?.line_items ?? [])
+    .filter((item) => item.entity_id !== null)
+    .map((item) => item.id);
+  const showLineItemExchangesQuery = useQuery({
+    queryKey: [
+      "line_item_entity_transactions",
+      detailTargetId,
+      lineItemIdsForExchanges.join(","),
+    ],
+    queryFn: async () => {
+      const pairs = await Promise.all(
+        lineItemIdsForExchanges.map(async (liId) => {
+          const res = await listEntityTransactions("LineItem", liId);
+          return [liId, res.entity_transactions] as const;
+        }),
+      );
+      return Object.fromEntries(pairs);
+    },
+    enabled:
+      (view === "edit" || (view === "new" && initialParams.duplicateFrom !== undefined)) &&
+      lineItemIdsForExchanges.length > 0,
+  });
 
   useEffect(() => {
     if (view === "new" && initialParams.duplicateFrom === undefined) {
@@ -298,19 +320,43 @@ export function CardTransactionsPage({
       (view === "edit" || (view === "new" && initialParams.duplicateFrom !== undefined)) &&
       items.length > 0
     ) {
+      const etByLineItem = showLineItemExchangesQuery.data ?? {};
       setSplitMode(true);
       setDraftLineItems(
-        items.map((item, idx) => ({
-          key: `li-${item.id}-${idx}`,
-          description: item.description,
-          item_kind: item.item_kind === "discount" ? "discount" : "product",
-          price: item.price,
-          category_id: item.category_id !== null ? String(item.category_id) : "",
-          entity_id: item.entity_id !== null ? String(item.entity_id) : "",
-        })),
+        items.map((item, idx) => {
+          const et = etByLineItem[item.id]?.[0];
+          return {
+            key: `li-${item.id}-${idx}`,
+            description: item.description,
+            item_kind: item.item_kind === "discount" ? "discount" : "product",
+            price: item.price,
+            category_id: item.category_id !== null ? String(item.category_id) : "",
+            entity_id: item.entity_id !== null ? String(item.entity_id) : "",
+            exchange:
+              et && (et.exchanges.length > 0 || et.price_to_be_returned !== 0)
+                ? {
+                    entity_id: et.entity_id,
+                    price: et.price,
+                    price_to_be_returned: et.price_to_be_returned,
+                    loan_return_percentage: et.loan_return_percentage,
+                    exchanges: et.exchanges.map((ex) => ({
+                      bound_type: ex.bound_type === "card_bound" ? "card_bound" : "standalone",
+                      exchange_type:
+                        ex.exchange_type === "non_monetary" ? "non_monetary" : "monetary",
+                      price: ex.price,
+                      date: ex.date.split("T")[0] || ex.date,
+                      month: ex.month,
+                      year: ex.year,
+                      paid: Boolean(ex.cash_transaction_paid),
+                      locked: Boolean(ex.cash_transaction_paid),
+                    })),
+                  }
+                : undefined,
+          };
+        }),
       );
     }
-  }, [showLineItemsQuery.data, view, initialParams.duplicateFrom]);
+  }, [showLineItemsQuery.data, showLineItemExchangesQuery.data, view, initialParams.duplicateFrom]);
 
   useEffect(() => {
     const ets = showExchangesQuery.data?.entity_transactions ?? [];
@@ -325,6 +371,7 @@ export function CardTransactionsPage({
             entity_id: et.entity_id,
             price: et.price,
             price_to_be_returned: et.price_to_be_returned,
+            loan_return_percentage: et.loan_return_percentage,
             exchanges: et.exchanges.map((ex) => ({
               bound_type: ex.bound_type === "card_bound" ? "card_bound" : "standalone",
               exchange_type: ex.exchange_type === "non_monetary" ? "non_monetary" : "monetary",
@@ -332,6 +379,8 @@ export function CardTransactionsPage({
               date: ex.date.split("T")[0] || ex.date,
               month: ex.month,
               year: ex.year,
+              paid: Boolean(ex.cash_transaction_paid),
+              locked: Boolean(ex.cash_transaction_paid),
             })),
           };
         }
@@ -546,13 +595,33 @@ export function CardTransactionsPage({
         await replaceLineItemsApi({
           transactable_type: "CardTransaction",
           transactable_id: txId,
-          items: draftLineItems.map((item) => ({
-            description: item.description.trim() || (isPt ? "Item" : "Item"),
-            item_kind: item.item_kind,
-            price: item.price,
-            category_id: item.category_id ? Number(item.category_id) : null,
-            entity_id: item.entity_id ? Number(item.entity_id) : null,
-          })),
+          items: draftLineItems.map((item) => {
+            const hasExchange =
+              Boolean(item.exchange) &&
+              ((item.exchange?.exchanges.length ?? 0) > 0 ||
+                (item.exchange?.price_to_be_returned ?? 0) !== 0);
+            return {
+              description: item.description.trim() || (isPt ? "Item" : "Item"),
+              item_kind: item.item_kind,
+              price: item.price,
+              category_id: item.category_id ? Number(item.category_id) : null,
+              entity_id: item.entity_id ? Number(item.entity_id) : null,
+              ...(hasExchange && item.exchange
+                ? {
+                    price_to_be_returned: item.exchange.price_to_be_returned,
+                    exchanges: item.exchange.exchanges.map((row) => ({
+                      bound_type: row.bound_type,
+                      exchange_type: row.exchange_type,
+                      price: row.price,
+                      date: row.date,
+                      month: row.month,
+                      year: row.year,
+                    })),
+                    historical_correction_confirmation: confirmPaidHistory,
+                  }
+                : {}),
+            };
+          }),
         });
       }
 
@@ -566,7 +635,14 @@ export function CardTransactionsPage({
               entity_id: entId,
               price: ex.price,
               price_to_be_returned: ex.price_to_be_returned,
-              exchanges: ex.exchanges,
+              exchanges: ex.exchanges.map((row) => ({
+                bound_type: row.bound_type,
+                exchange_type: row.exchange_type,
+                price: row.price,
+                date: row.date,
+                month: row.month,
+                year: row.year,
+              })),
               historical_correction_confirmation: confirmPaidHistory,
             });
           }
@@ -1025,6 +1101,18 @@ export function CardTransactionsPage({
               onChangeDraftExchanges={setDraftExchanges}
               defaultDate={date}
               isCardTransaction
+              isNonCreditCard={isFormNonCredit}
+              parentInstallmentsCount={isFormNonCredit ? 1 : Number(installmentsCount) || 1}
+              onEnsureExchangeCategory={() => {
+                const exCat = categories.find(
+                  (c) => c.built_in && c.category_name.toUpperCase() === "EXCHANGE",
+                );
+                if (exCat && !formCategoryIds.includes(String(exCat.id))) {
+                  setFormCategoryIds((prev) =>
+                    prev.includes(String(exCat.id)) ? prev : [...prev, String(exCat.id)],
+                  );
+                }
+              }}
             />
 
             {/* Row 5: Installments Section */}

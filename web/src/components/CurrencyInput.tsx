@@ -16,6 +16,8 @@ export function CurrencyInput({
   focusTrigger = 0,
   hideLabel = false,
   compactSign = false,
+  disabled = false,
+  inputClassName,
   endAdornment,
 }: {
   id: string;
@@ -28,6 +30,8 @@ export function CurrencyInput({
   focusTrigger?: number;
   hideLabel?: boolean;
   compactSign?: boolean;
+  disabled?: boolean;
+  inputClassName?: string;
   endAdornment?: ReactNode;
 }) {
   const { locale } = useAuth();
@@ -94,14 +98,16 @@ export function CurrencyInput({
         {!signLocked && (
           <button
             type="button"
+            disabled={disabled}
             aria-label={isExpense ? t.expenseSign : t.incomeSign}
             title={isExpense ? t.expenseSign : t.incomeSign}
             onClick={() => {
+              if (disabled) return;
               const nextMode = !isExpense;
               setIsExpense(nextMode);
               applyAtmCents(currentAbsCents(), nextMode);
             }}
-            className={`h-10 shrink-0 cursor-pointer border font-semibold transition-colors ${
+            className={`h-10 shrink-0 cursor-pointer border font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
               compactSign
                 ? "w-8 rounded-l-lg rounded-r-none border-r-0 px-0 font-mono text-base font-bold"
                 : "rounded-lg px-3 text-xs"
@@ -123,6 +129,7 @@ export function CurrencyInput({
               id={id}
               aria-label={hideLabel ? label : undefined}
               inputMode="numeric"
+              disabled={disabled}
               value={text}
             onFocus={(e) => e.currentTarget.select()}
             onKeyDown={(e) => {
@@ -191,7 +198,7 @@ export function CurrencyInput({
               const nextAbs = digits ? Number.parseInt(digits, 10) : 0;
               applyAtmCents(nextAbs, nextMode);
             }}
-            className={`pl-9 font-mono ${compactSign && !signLocked ? "rounded-l-none" : ""} ${endAdornment ? "rounded-r-none" : ""}`}
+            className={`pl-9 font-mono ${compactSign && !signLocked ? "rounded-l-none" : ""} ${endAdornment ? "rounded-r-none" : ""} ${inputClassName ?? ""}`}
           />
           </div>
           {endAdornment}

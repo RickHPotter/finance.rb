@@ -1,8 +1,13 @@
-import { Plus, Settings2, Trash2, User, X } from "lucide-react";
+import { Plus, Settings2, Trash2, User, Users, X } from "lucide-react";
 import { useState } from "react";
 import { CurrencyInput } from "@/components/CurrencyInput";
-import { DatetimePickerInput } from "@/components/DatetimePickerInput";
 import { ModalDialog } from "@/components/ModalDialog";
+import {
+  EntityExchangeModal,
+  type DraftEntityExchange,
+  type DraftExchangeRow,
+  type EntityExchangeGroup,
+} from "@/components/transaction-form/EntityExchangeModal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,10 +17,9 @@ import { formatCents, todayIsoDate } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import type { CategoryDto } from "@/types/generated/CategoryDto";
 import type { EntityDto } from "@/types/generated/EntityDto";
-import type { ExchangeBoundType } from "@/types/generated/ExchangeBoundType";
-import type { ExchangeInputDto } from "@/types/generated/ExchangeInputDto";
-import type { ExchangeType } from "@/types/generated/ExchangeType";
 import type { LineItemKind } from "@/types/generated/LineItemKind";
+
+export type { DraftEntityExchange, DraftExchangeRow };
 
 export interface DraftLineItem {
   key: string;
@@ -24,13 +28,7 @@ export interface DraftLineItem {
   price: number;
   category_id: string;
   entity_id: string;
-}
-
-export interface DraftEntityExchange {
-  entity_id: number;
-  price: number;
-  price_to_be_returned: number;
-  exchanges: ExchangeInputDto[];
+  exchange?: DraftEntityExchange;
 }
 
 export function TransactionAllocationsAndSplit({
@@ -52,6 +50,9 @@ export function TransactionAllocationsAndSplit({
   onChangeDraftExchanges,
   defaultDate,
   isCardTransaction = true,
+  isNonCreditCard = false,
+  parentInstallmentsCount = 1,
+  onEnsureExchangeCategory,
 }: {
   splitMode: boolean;
   onSplitModeChange: (next: boolean) => void;
@@ -71,6 +72,9 @@ export function TransactionAllocationsAndSplit({
   onChangeDraftExchanges: (next: Record<number, DraftEntityExchange>) => void;
   defaultDate?: string;
   isCardTransaction?: boolean;
+  isNonCreditCard?: boolean;
+  parentInstallmentsCount?: number;
+  onEnsureExchangeCategory?: () => void;
 }) {
   const { locale } = useAuth();
   const isPt = locale === "pt-BR";
@@ -80,52 +84,34 @@ export function TransactionAllocationsAndSplit({
   const [bulkCatId, setBulkCatId] = useState("");
   const [bulkEntId, setBulkEntId] = useState("");
 
-  const [exchangeEntityId, setExchangeEntityId] = useState<number | null>(null);
-  const [modalPrice, setModalPrice] = useState(0);
-  const [modalReturnPrice, setModalReturnPrice] = useState(0);
-  const [modalExchanges, setModalExchanges] = useState<ExchangeInputDto[]>([]);
+  const [exchangeModalState, setExchangeModalState] = useState<{
+    mode: "single" | "split";
+    entityId: number;
+    focusedGroupKey?: string;
+  } | null>(null);
 
   const categoryById = new Map(categories.map((c) => [String(c.id), c]));
   const entityById = new Map(entities.map((e) => [String(e.id), e]));
+  const exchangeCategory = categories.find(
+    (c) => c.built_in && c.category_name.toUpperCase() === "EXCHANGE",
+  );
 
   const allocatedSum = draftLineItems.reduce((sum, item) => sum + item.price, 0);
   const difference = parentPriceCents - allocatedSum;
   const isBalanced = draftLineItems.length >= 2 && difference === 0;
 
-  const openEntityModal = (entityId: number) => {
-    const existing = draftExchanges[entityId];
-    setExchangeEntityId(entityId);
-    setModalPrice(existing?.price ?? parentPriceCents);
-    setModalReturnPrice(existing?.price_to_be_returned ?? Math.abs(parentPriceCents));
-    setModalExchanges(existing?.exchanges ?? []);
+  const openSingleEntityModal = (entityId: number) => {
+    setExchangeModalState({ mode: "single", entityId });
   };
 
-  const addEmptyExchangeRow = () => {
-    const defaultBound: ExchangeBoundType = isCardTransaction ? "card_bound" : "standalone";
-    const defaultExType: ExchangeType = "monetary";
-    setModalExchanges((prev) => [
-      ...prev,
-      {
-        bound_type: defaultBound,
-        exchange_type: defaultExType,
-        price: modalReturnPrice || Math.abs(parentPriceCents),
-        date: (defaultDate ?? todayIsoDate()).split("T")[0] || todayIsoDate(),
-      },
-    ]);
-  };
-
-  const saveEntityModal = () => {
-    if (exchangeEntityId === null) return;
-    onChangeDraftExchanges({
-      ...draftExchanges,
-      [exchangeEntityId]: {
-        entity_id: exchangeEntityId,
-        price: modalPrice,
-        price_to_be_returned: modalReturnPrice,
-        exchanges: modalExchanges,
-      },
+  const openSplitEntityModal = (item: DraftLineItem) => {
+    const entId = Number(item.entity_id);
+    if (!Number.isFinite(entId) || entId <= 0) return;
+    setExchangeModalState({
+      mode: "split",
+      entityId: entId,
+      focusedGroupKey: item.key,
     });
-    setExchangeEntityId(null);
   };
 
   const addLineItem = (kind: LineItemKind) => {
@@ -152,7 +138,46 @@ export function TransactionAllocationsAndSplit({
   };
 
   const activeExchangeEntity =
-    exchangeEntityId !== null ? entityById.get(String(exchangeEntityId)) : undefined;
+    exchangeModalState !== null
+      ? entityById.get(String(exchangeModalState.entityId))
+      : undefined;
+
+  const modalGroups: EntityExchangeGroup[] = (() => {
+    if (!exchangeModalState) return [];
+    if (exchangeModalState.mode === "single") {
+      const existing = draftExchanges[exchangeModalState.entityId];
+      return [
+        {
+          key: "parent",
+          targetTotalCents: parentPriceCents,
+          initial: existing ?? {
+            entity_id: exchangeModalState.entityId,
+            price: parentPriceCents,
+            price_to_be_returned: 0,
+            exchanges: [],
+          },
+        },
+      ];
+    }
+
+    return draftLineItems
+      .filter(
+        (item) =>
+          item.item_kind !== "discount" &&
+          Number(item.entity_id) === exchangeModalState.entityId,
+      )
+      .map((item, idx) => ({
+        key: item.key,
+        title: item.description.trim() || `${isPt ? "Item" : "Item"} ${idx + 1}`,
+        targetTotalCents: item.price,
+        initial: item.exchange ?? {
+          entity_id: exchangeModalState.entityId,
+          price: item.price,
+          price_to_be_returned: 0,
+          exchanges: [],
+        },
+      }));
+  })();
 
   return (
     <div className="space-y-2.5">
@@ -264,7 +289,7 @@ export function TransactionAllocationsAndSplit({
                     >
                       <button
                         type="button"
-                        onClick={() => openEntityModal(ent.id)}
+                        onClick={() => openSingleEntityModal(ent.id)}
                         className="inline-flex cursor-pointer items-center gap-2 px-2 py-1.5 hover:text-sky-600 dark:hover:text-sky-300"
                       >
                         {ent.avatar_name ? (
@@ -367,93 +392,151 @@ export function TransactionAllocationsAndSplit({
           </div>
 
           <div className="divide-y divide-border p-3">
-            {draftLineItems.map((item, idx) => (
-              <div
-                key={item.key}
-                className="grid gap-3 py-2.5 first:pt-0 last:pb-0 md:grid-cols-12 md:items-end"
-              >
-                <div className="space-y-1 md:col-span-4">
-                  <Label htmlFor={`li-desc-${idx}`}>
-                    {item.item_kind === "discount"
-                      ? isPt
-                        ? "Desconto"
-                        : "Discount"
-                      : isPt
-                        ? `Item ${idx + 1}`
-                        : `Item ${idx + 1}`}
-                  </Label>
-                  <Input
-                    id={`li-desc-${idx}`}
-                    value={item.description}
-                    placeholder={isPt ? "Descrição do item" : "Item description"}
-                    onChange={(e) => {
-                      const next = [...draftLineItems];
-                      next[idx] = { ...item, description: e.target.value };
-                      onChangeDraftLineItems(next);
-                    }}
-                  />
+            {draftLineItems.map((item, idx) => {
+              const isDiscount = item.item_kind === "discount";
+              const lineExCount = item.exchange?.exchanges.length ?? 0;
+              return (
+                <div
+                  key={item.key}
+                  className="grid gap-2 py-2.5 first:pt-0 last:pb-0 md:grid-cols-12 md:items-center"
+                >
+                  <div className="md:col-span-3">
+                    <Input
+                      id={`li-desc-${idx}`}
+                      aria-label={
+                        isDiscount
+                          ? isPt
+                            ? "Desconto"
+                            : "Discount"
+                          : isPt
+                            ? `Descrição do item ${idx + 1}`
+                            : `Item ${idx + 1} description`
+                      }
+                      value={item.description}
+                      placeholder={
+                        isDiscount
+                          ? isPt
+                            ? "Desconto"
+                            : "Discount"
+                          : isPt
+                            ? `Item ${idx + 1}`
+                            : `Item ${idx + 1}`
+                      }
+                      onChange={(e) => {
+                        const next = [...draftLineItems];
+                        next[idx] = { ...item, description: e.target.value };
+                        onChangeDraftLineItems(next);
+                      }}
+                    />
+                  </div>
+                  <div className="md:col-span-3">
+                    <CurrencyInput
+                      id={`li-price-${idx}`}
+                      label={isPt ? "Valor" : "Price"}
+                      hideLabel
+                      compactSign
+                      valueCents={item.price}
+                      onChangeCents={(val) => {
+                        const next = [...draftLineItems];
+                        next[idx] = { ...item, price: val };
+                        onChangeDraftLineItems(next);
+                      }}
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    {isDiscount ? (
+                      <div className="flex h-10 items-center rounded-lg border border-border bg-muted/40 px-3 text-xs font-semibold text-muted-foreground">
+                        DISCOUNT
+                      </div>
+                    ) : (
+                      <Select
+                        id={`li-cat-${idx}`}
+                        ariaLabel={isPt ? `Categoria do item ${idx + 1}` : `Item ${idx + 1} category`}
+                        placeholder={isPt ? "Categoria" : "Category"}
+                        value={item.category_id}
+                        onValueChange={(val) => {
+                          const next = [...draftLineItems];
+                          next[idx] = { ...item, category_id: val };
+                          onChangeDraftLineItems(next);
+                        }}
+                        searchable
+                        options={[
+                          { value: "", label: isPt ? "Nenhuma" : "None" },
+                          ...categoryOptions,
+                        ]}
+                      />
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 md:col-span-3">
+                    {isDiscount ? (
+                      <div className="h-10 flex-1" />
+                    ) : (
+                      <>
+                        <div className="min-w-0 flex-1">
+                          <Select
+                            id={`li-ent-${idx}`}
+                            ariaLabel={
+                              isPt ? `Entidade do item ${idx + 1}` : `Item ${idx + 1} entity`
+                            }
+                            placeholder={isPt ? "Entidade" : "Entity"}
+                            value={item.entity_id}
+                            onValueChange={(val) => {
+                              const next = [...draftLineItems];
+                              next[idx] = {
+                                ...item,
+                                entity_id: val,
+                                exchange:
+                                  val && val === item.entity_id ? item.exchange : undefined,
+                              };
+                              onChangeDraftLineItems(next);
+                            }}
+                            searchable
+                            options={[
+                              { value: "", label: isPt ? "Nenhuma" : "None" },
+                              ...entityOptions,
+                            ]}
+                          />
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={!item.entity_id}
+                          aria-label={
+                            isPt
+                              ? `Detalhes do item ${idx + 1}`
+                              : `Item ${idx + 1} entity details`
+                          }
+                          onClick={() => openSplitEntityModal(item)}
+                          className="h-10 shrink-0 gap-1 px-2.5 text-xs"
+                        >
+                          <Users className="h-3.5 w-3.5 text-muted-foreground" />
+                          <span>{isPt ? "Detalhes" : "Details"}</span>
+                          {lineExCount > 0 && (
+                            <span className="rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                              {lineExCount}
+                            </span>
+                          )}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                  <div className="flex justify-end md:col-span-1">
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      aria-label={`Remove line item ${idx + 1}`}
+                      onClick={() =>
+                        onChangeDraftLineItems(draftLineItems.filter((_, i) => i !== idx))
+                      }
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
                 </div>
-                <div className="md:col-span-3">
-                  <CurrencyInput
-                    id={`li-price-${idx}`}
-                    label={isPt ? "Valor" : "Price"}
-                    valueCents={item.price}
-                    onChangeCents={(val) => {
-                      const next = [...draftLineItems];
-                      next[idx] = { ...item, price: val };
-                      onChangeDraftLineItems(next);
-                    }}
-                  />
-                </div>
-                <div className="space-y-1 md:col-span-2">
-                  <Label htmlFor={`li-cat-${idx}`}>{isPt ? "Categoria" : "Category"}</Label>
-                  <Select
-                    id={`li-cat-${idx}`}
-                    value={item.category_id}
-                    onValueChange={(val) => {
-                      const next = [...draftLineItems];
-                      next[idx] = { ...item, category_id: val };
-                      onChangeDraftLineItems(next);
-                    }}
-                    searchable
-                    options={[
-                      { value: "", label: isPt ? "Nenhuma" : "None" },
-                      ...categoryOptions,
-                    ]}
-                  />
-                </div>
-                <div className="space-y-1 md:col-span-2">
-                  <Label htmlFor={`li-ent-${idx}`}>{isPt ? "Entidade" : "Entity"}</Label>
-                  <Select
-                    id={`li-ent-${idx}`}
-                    value={item.entity_id}
-                    onValueChange={(val) => {
-                      const next = [...draftLineItems];
-                      next[idx] = { ...item, entity_id: val };
-                      onChangeDraftLineItems(next);
-                    }}
-                    searchable
-                    options={[
-                      { value: "", label: isPt ? "Nenhuma" : "None" },
-                      ...entityOptions,
-                    ]}
-                  />
-                </div>
-                <div className="flex justify-end md:col-span-1">
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="sm"
-                    aria-label={`Remove line item ${idx + 1}`}
-                    onClick={() =>
-                      onChangeDraftLineItems(draftLineItems.filter((_, i) => i !== idx))
-                    }
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -497,143 +580,51 @@ export function TransactionAllocationsAndSplit({
         </div>
       </ModalDialog>
 
-      <ModalDialog
-        open={exchangeEntityId !== null}
-        title={
-          activeExchangeEntity
-            ? `${isPt ? "Intercâmbio" : "Entity Exchange"} — ${activeExchangeEntity.entity_name}`
-            : isPt
-              ? "Intercâmbio"
-              : "Entity Exchange"
-        }
-        onClose={() => setExchangeEntityId(null)}
-      >
-        <div className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <CurrencyInput
-              id="et-modal-price"
-              label={isPt ? "Parcela da entidade" : "Entity share price"}
-              valueCents={modalPrice}
-              onChangeCents={setModalPrice}
-            />
-            <CurrencyInput
-              id="et-modal-return"
-              label={isPt ? "Valor a retornar" : "Price to be returned"}
-              valueCents={modalReturnPrice}
-              onChangeCents={setModalReturnPrice}
-              forceIncome
-            />
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                {isPt ? "Retornos / Intercâmbios" : "Exchanges"}
-              </span>
-              <Button type="button" variant="outline" size="sm" onClick={addEmptyExchangeRow}>
-                <Plus className="h-3.5 w-3.5" />
-                <span>{isPt ? "Adicionar retorno" : "Add exchange"}</span>
-              </Button>
-            </div>
-            {modalExchanges.length === 0 ? (
-              <p className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-                {isPt ? "Nenhum retorno configurado." : "No exchanges configured yet."}
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {modalExchanges.map((ex, idx) => (
-                  <div
-                    key={idx}
-                    className="grid gap-2 rounded-lg border border-border bg-muted/20 p-2.5 sm:grid-cols-12 sm:items-end"
-                  >
-                    <div className="space-y-1 sm:col-span-3">
-                      <Label htmlFor={`ex-bound-${idx}`}>{isPt ? "Vínculo" : "Bound"}</Label>
-                      <Select
-                        id={`ex-bound-${idx}`}
-                        value={ex.bound_type}
-                        portal
-                        searchable={false}
-                        onValueChange={(val) => {
-                          const next = [...modalExchanges];
-                          next[idx] = { ...ex, bound_type: val as ExchangeBoundType };
-                          setModalExchanges(next);
-                        }}
-                        options={[
-                          { value: "standalone", label: "standalone" },
-                          ...(isCardTransaction ? [{ value: "card_bound", label: "card_bound" }] : []),
-                        ]}
-                      />
-                    </div>
-                    <div className="space-y-1 sm:col-span-3">
-                      <Label htmlFor={`ex-type-${idx}`}>{isPt ? "Tipo" : "Type"}</Label>
-                      <Select
-                        id={`ex-type-${idx}`}
-                        value={ex.exchange_type}
-                        portal
-                        searchable={false}
-                        onValueChange={(val) => {
-                          const next = [...modalExchanges];
-                          next[idx] = { ...ex, exchange_type: val as ExchangeType };
-                          setModalExchanges(next);
-                        }}
-                        options={[
-                          { value: "monetary", label: "monetary" },
-                          { value: "non_monetary", label: "non_monetary" },
-                        ]}
-                      />
-                    </div>
-                    <div className="sm:col-span-3">
-                      <CurrencyInput
-                        id={`ex-price-${idx}`}
-                        label={isPt ? "Valor" : "Price"}
-                        valueCents={ex.price}
-                        onChangeCents={(val) => {
-                          const next = [...modalExchanges];
-                          next[idx] = { ...ex, price: val };
-                          setModalExchanges(next);
-                        }}
-                      />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <DatetimePickerInput
-                        id={`ex-date-${idx}`}
-                        label={isPt ? "Data" : "Date"}
-                        value={ex.date}
-                        onChange={(val) => {
-                          const next = [...modalExchanges];
-                          next[idx] = { ...ex, date: val.split("T")[0] || val };
-                          setModalExchanges(next);
-                        }}
-                      />
-                    </div>
-                    <div className="flex justify-end sm:col-span-1">
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        size="sm"
-                        onClick={() =>
-                          setModalExchanges(modalExchanges.filter((_, i) => i !== idx))
-                        }
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setExchangeEntityId(null)}>
-              {isPt ? "Cancelar" : "Cancel"}
-            </Button>
-            <Button type="button" onClick={saveEntityModal}>
-              {isPt ? "Salvar intercâmbio" : "Save exchange"}
-            </Button>
-          </div>
-        </div>
-      </ModalDialog>
+      <EntityExchangeModal
+        open={exchangeModalState !== null}
+        mode={exchangeModalState?.mode ?? "single"}
+        entity={activeExchangeEntity}
+        groups={modalGroups}
+        focusedGroupKey={exchangeModalState?.focusedGroupKey}
+        parentInstallmentsCount={parentInstallmentsCount}
+        defaultDate={(defaultDate ?? todayIsoDate()).split("T")[0] || todayIsoDate()}
+        isCardTransaction={isCardTransaction}
+        isNonCreditCard={isNonCreditCard}
+        onClose={() => setExchangeModalState(null)}
+        onSave={(results) => {
+          if (!exchangeModalState) return;
+          if (exchangeModalState.mode === "single") {
+            const saved = results.parent;
+            if (saved) {
+              onChangeDraftExchanges({
+                ...draftExchanges,
+                [exchangeModalState.entityId]: saved,
+              });
+              if (saved.price_to_be_returned !== 0 || saved.exchanges.length > 0) {
+                onEnsureExchangeCategory?.();
+              }
+            }
+          } else {
+            onChangeDraftLineItems(
+              draftLineItems.map((item) => {
+                const saved = results[item.key];
+                if (!saved) return item;
+                const hasExchange =
+                  saved.price_to_be_returned !== 0 || saved.exchanges.length > 0;
+                return {
+                  ...item,
+                  category_id:
+                    hasExchange && exchangeCategory
+                      ? String(exchangeCategory.id)
+                      : item.category_id,
+                  exchange: saved,
+                };
+              }),
+            );
+          }
+          setExchangeModalState(null);
+        }}
+      />
     </div>
   );
 }

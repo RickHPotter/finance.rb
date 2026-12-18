@@ -698,20 +698,40 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
     fireEvent.change(priceInput, { target: { value: "250000" } });
     expect(priceInput).toHaveValue("2,500.00");
 
-    // Clicking an entity chip opens the Entity Exchange modal
+    // Clicking an entity chip opens the unified Entity Exchange modal with full Rails-parity controls
     fireEvent.click(screen.getByRole("button", { name: "Bookshop" }));
     await waitFor(() => {
       expect(screen.getByRole("dialog", { name: /Entity Exchange/i })).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const dialog = screen.getByRole("dialog", { name: /Entity Exchange/i });
+    expect(within(dialog).getByRole("button", { name: "Auto" })).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Standalone")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Card-bound")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Quick-fill return price" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Half price (1/2)" }));
+    expect(within(dialog).getByLabelText("Exchanges count")).toHaveValue(1);
+    expect(within(dialog).getByRole("button", { name: "Lock exchange 1" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
-    // Switching to Split Purchase disables top-row Category & Entity selects
+    // Switching to Split Purchase disables top-row Category & Entity selects and renders label-free rows with Details modal
     fireEvent.click(screen.getByRole("button", { name: "Split Purchase" }));
     expect(document.getElementById("card-tx-category-add")).toBeDisabled();
     expect(document.getElementById("card-tx-entity-add")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Add Item" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add Discount" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Defaults" })).toBeInTheDocument();
+    expect(document.querySelector('label[for="li-desc-0"]')).not.toBeInTheDocument();
+
+    const detailsBtn = screen.getByRole("button", { name: "Item 1 entity details" });
+    expect(detailsBtn).toBeEnabled();
+    fireEvent.click(detailsBtn);
+    await waitFor(() => {
+      expect(screen.getByRole("dialog", { name: /Entity Exchange/i })).toBeInTheDocument();
+    });
+    const splitDialog = screen.getByRole("dialog", { name: /Entity Exchange/i });
+    expect(within(splitDialog).getByText("Items total:")).toBeInTheDocument();
+    expect(within(splitDialog).getAllByRole("button", { name: "Auto 100%" })).toHaveLength(2);
+    fireEvent.click(within(splitDialog).getByRole("button", { name: "Cancel" }));
 
     // Pressing Escape inside the form opens Quick Jump overlay and number/D keys jump or toggle
     const descInput = document.getElementById("card-tx-desc")!;

@@ -13,11 +13,13 @@ export function ModalDialog({
   open,
   title,
   onClose,
+  maxWidthClass = "max-w-2xl",
   children,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
+  maxWidthClass?: string;
   children: ReactNode;
 }) {
   const { locale } = useAuth();
@@ -82,7 +84,7 @@ export function ModalDialog({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="my-auto w-full max-w-2xl overflow-visible rounded-xl border border-border bg-card p-5 text-card-foreground shadow-2xl"
+        className={`my-auto w-full ${maxWidthClass} overflow-visible rounded-xl border border-border bg-card p-5 text-card-foreground shadow-2xl`}
       >
         <div className="mb-4 flex items-center justify-between border-b border-border pb-3">
           <h3 className="text-lg font-semibold">{title}</h3>
