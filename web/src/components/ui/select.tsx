@@ -38,16 +38,16 @@ function OptionVisualAdornment({ opt }: { opt: SelectOption }) {
 }
 
 const TRIGGER_BASE_CLASS =
-  "flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-300/90 bg-white px-3 py-2 text-left text-sm text-foreground shadow-xs transition-[border-color,box-shadow,background-color] hover:border-slate-400/90 focus-visible:border-sky-500/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/25 disabled:cursor-not-allowed disabled:bg-muted/60 disabled:opacity-60 dark:border-slate-700/90 dark:bg-slate-950/60 dark:text-slate-100 dark:hover:border-slate-600 dark:focus-visible:border-sky-400/80 dark:focus-visible:ring-sky-400/25";
+  "flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-sm border border-slate-300/90 bg-white px-3 py-2 text-left text-sm text-foreground shadow-xs transition-[border-color,box-shadow,background-color] hover:border-slate-400/90 focus-visible:border-sky-500/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/25 disabled:cursor-not-allowed disabled:bg-muted/60 disabled:opacity-60 dark:border-slate-700/90 dark:bg-slate-950/60 dark:text-slate-100 dark:hover:border-slate-600 dark:focus-visible:border-sky-400/80 dark:focus-visible:ring-sky-400/25";
 
 const TRIGGER_OPEN_CLASS =
   "border-sky-500/80 ring-2 ring-sky-500/20 dark:border-sky-400/80 dark:ring-sky-400/20";
 
 const MENU_PANEL_CLASS =
-  "absolute left-0 z-[70] min-w-full w-max max-w-xs overflow-hidden rounded-lg border border-border bg-card p-1.5 text-card-foreground shadow-xl ring-1 ring-black/5 dark:border-slate-700/80 dark:ring-white/5";
+  "absolute left-0 z-[70] min-w-full w-max max-w-xs overflow-hidden rounded-md border border-border bg-card p-1.5 text-card-foreground shadow-xl ring-1 ring-black/5 dark:border-slate-700/80 dark:ring-white/5";
 
 const OPTION_ROW_CLASS =
-  "flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50";
+  "flex w-full cursor-pointer items-center gap-2 rounded-sm px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50";
 
 function useDismissableMenu(
   open: boolean,
@@ -86,6 +86,7 @@ function useDismissableMenu(
 
     document.addEventListener("mousedown", handlePointerDown);
     document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("finance:close-selects", onClose);
     if (portal) {
       window.addEventListener("scroll", handleScrollOrResize, true);
       window.addEventListener("resize", handleScrollOrResize);
@@ -93,6 +94,7 @@ function useDismissableMenu(
     return () => {
       document.removeEventListener("mousedown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("finance:close-selects", onClose);
       if (portal) {
         window.removeEventListener("scroll", handleScrollOrResize, true);
         window.removeEventListener("resize", handleScrollOrResize);
@@ -197,6 +199,8 @@ export function Select({
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useDismissableMenu(
     open,
@@ -213,6 +217,21 @@ export function Select({
   const filteredOptions = useFilteredOptions(options, query);
   const selectedOption = options.find((opt) => opt.value === value);
 
+  useEffect(() => {
+    if (!open) return;
+    const firstEnabled = filteredOptions.findIndex((opt) => !opt.disabled);
+    setActiveIndex(firstEnabled >= 0 ? firstEnabled : 0);
+  }, [open, query, filteredOptions]);
+
+  const selectOption = (optValue: string) => {
+    onValueChange(optValue);
+    setOpen(false);
+    setQuery("");
+    if (typeof window !== "undefined") {
+      window.requestAnimationFrame(() => triggerRef.current?.focus());
+    }
+  };
+
   const toggleOpen = () => {
     if (disabled) return;
     setOpen((prev) => {
@@ -224,6 +243,7 @@ export function Select({
   return (
     <div ref={containerRef} className={cn("relative", className)}>
       <button
+        ref={triggerRef}
         id={id}
         type="button"
         role="combobox"
@@ -253,6 +273,39 @@ export function Select({
                 <Input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      if (filteredOptions.length === 0) return;
+                      for (let step = 1; step <= filteredOptions.length; step++) {
+                        const next = (activeIndex + step) % filteredOptions.length;
+                        if (!filteredOptions[next]?.disabled) {
+                          setActiveIndex(next);
+                          break;
+                        }
+                      }
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      if (filteredOptions.length === 0) return;
+                      for (let step = 1; step <= filteredOptions.length; step++) {
+                        const next =
+                          (activeIndex - step + filteredOptions.length) % filteredOptions.length;
+                        if (!filteredOptions[next]?.disabled) {
+                          setActiveIndex(next);
+                          break;
+                        }
+                      }
+                    } else if (e.key === "Enter") {
+                      e.preventDefault();
+                      const candidate =
+                        (filteredOptions[activeIndex] && !filteredOptions[activeIndex].disabled
+                          ? filteredOptions[activeIndex]
+                          : filteredOptions.find((opt) => !opt.disabled)) ?? null;
+                      if (candidate) {
+                        selectOption(candidate.value);
+                      }
+                    }
+                  }}
                   placeholder={searchPlaceholder}
                   className="h-8 text-xs"
                   autoFocus
@@ -263,8 +316,9 @@ export function Select({
               {filteredOptions.length === 0 ? (
                 <div className="px-2.5 py-2 text-xs text-muted-foreground">{emptyText}</div>
               ) : (
-                filteredOptions.map((opt) => {
+                filteredOptions.map((opt, idx) => {
                   const selected = opt.value === value;
+                  const keyboardHighlighted = showSearch && idx === activeIndex && !opt.disabled;
                   return (
                     <button
                       key={opt.value}
@@ -272,14 +326,11 @@ export function Select({
                       role="option"
                       aria-selected={selected}
                       disabled={opt.disabled}
-                      onClick={() => {
-                        onValueChange(opt.value);
-                        setOpen(false);
-                        setQuery("");
-                      }}
+                      onClick={() => selectOption(opt.value)}
                       className={cn(
                         OPTION_ROW_CLASS,
                         opt.indent && "pl-5",
+                        keyboardHighlighted && "bg-accent text-accent-foreground",
                         selected && "bg-sky-500/12 font-medium text-sky-700 dark:bg-sky-500/15 dark:text-sky-300",
                       )}
                     >
@@ -305,7 +356,7 @@ export function Select({
           portal,
           menuRef,
           portal
-            ? "fixed z-[110] w-max max-w-xs overflow-hidden rounded-lg border border-border bg-card p-1.5 text-card-foreground shadow-xl ring-1 ring-black/5 dark:border-slate-700/80 dark:ring-white/5"
+            ? "fixed z-[110] w-max max-w-xs overflow-hidden rounded-md border border-border bg-card p-1.5 text-card-foreground shadow-xl ring-1 ring-black/5 dark:border-slate-700/80 dark:ring-white/5"
             : cn(MENU_PANEL_CLASS, placement === "top" ? "bottom-full mb-1" : "top-full mt-1"),
           portalStyle,
         )}

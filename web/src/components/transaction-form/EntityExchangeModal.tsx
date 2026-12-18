@@ -635,7 +635,7 @@ export function EntityExchangeModal({
                       </Button>
 
                       {openQuickFill?.groupKey === group.key && openQuickFill.field === "price" && (
-                        <div className="absolute top-11 right-0 z-50 w-40 rounded-lg border border-border bg-white p-1 shadow-xl ring-1 ring-border dark:bg-slate-900">
+                        <div className="absolute top-11 right-0 z-50 w-40 rounded-md border border-border bg-white p-1 shadow-xl ring-1 ring-border dark:bg-slate-900">
                           {[
                             { divider: 1 as const, label: isPt ? "Valor total (1/1)" : "Full price (1/1)" },
                             { divider: 2 as const, label: isPt ? "Metade (1/2)" : "Half price (1/2)" },
@@ -701,7 +701,7 @@ export function EntityExchangeModal({
                       </Button>
 
                       {openQuickFill?.groupKey === group.key && openQuickFill.field === "return" && (
-                        <div className="absolute top-11 right-0 z-50 w-40 rounded-lg border border-border bg-white p-1 shadow-xl ring-1 ring-border dark:bg-slate-900">
+                        <div className="absolute top-11 right-0 z-50 w-40 rounded-md border border-border bg-white p-1 shadow-xl ring-1 ring-border dark:bg-slate-900">
                           {[
                             { divider: 1 as const, label: isPt ? "Valor total (1/1)" : "Full price (1/1)" },
                             { divider: 2 as const, label: isPt ? "Metade (1/2)" : "Half price (1/2)" },
@@ -875,7 +875,7 @@ export function EntityExchangeModal({
                             <label
                               key={opt.value}
                               className={cn(
-                                "inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors",
+                                "inline-flex cursor-pointer items-center gap-2 rounded-sm border px-3 py-2 text-xs font-medium transition-colors",
                                 selected
                                   ? "border-sky-500 bg-sky-500/10 text-sky-700 dark:text-sky-300"
                                   : "border-border bg-background text-muted-foreground hover:bg-muted/40",

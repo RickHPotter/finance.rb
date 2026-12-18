@@ -750,6 +750,7 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
     expect(within(splitDialog).getByText("Items total:")).toBeInTheDocument();
     expect(within(splitDialog).getAllByRole("button", { name: "Auto 100%" })).toHaveLength(2);
     fireEvent.click(within(splitDialog).getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Single Purchase" }));
 
     // Pressing Escape inside the form opens Quick Jump overlay and number/D keys jump or toggle
     const descInput = document.getElementById("card-tx-desc")!;
@@ -761,10 +762,45 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
     fireEvent.keyDown(document, { key: "2" });
     expect(document.activeElement).toBe(document.getElementById("card-tx-comment"));
 
+    // Quick Jump to Category select -> Enter selects -> ESC still works -> Jump to Entity closes Category
     fireEvent.keyDown(document.getElementById("card-tx-comment")!, { key: "Escape" });
     await waitFor(() => {
       expect(screen.getByText("Quick Jump")).toBeInTheDocument();
     });
+    fireEvent.keyDown(document, { key: "4" });
+    await waitFor(() => {
+      expect(screen.getByRole("listbox", { name: "Categories" })).toBeInTheDocument();
+    });
+    const catSearch = screen.getByPlaceholderText("Search...");
+    fireEvent.change(catSearch, { target: { value: "Books" } });
+    fireEvent.keyDown(catSearch, { key: "Enter" });
+    expect(screen.queryByRole("listbox", { name: "Categories" })).not.toBeInTheDocument();
+
+    // Even if focus is on document.body, ESC still opens Quick Jump, and jumping closes any open Select
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.getByText("Quick Jump")).toBeInTheDocument();
+    });
+    fireEvent.keyDown(document, { key: "4" });
+    await waitFor(() => {
+      expect(screen.getByRole("listbox", { name: "Categories" })).toBeInTheDocument();
+    });
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("listbox", { name: "Categories" })).not.toBeInTheDocument();
+      expect(screen.getByText("Quick Jump")).toBeInTheDocument();
+    });
+    fireEvent.keyDown(document, { key: "5" });
+    await waitFor(() => {
+      expect(screen.getByRole("listbox", { name: "Entities" })).toBeInTheDocument();
+    });
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("listbox", { name: "Entities" })).not.toBeInTheDocument();
+      expect(screen.getByText("Quick Jump")).toBeInTheDocument();
+    });
+
     const createMoreCheckbox = screen.getByLabelText("Create more") as HTMLInputElement;
     expect(createMoreCheckbox.checked).toBe(false);
     fireEvent.keyDown(document, { key: "d" });

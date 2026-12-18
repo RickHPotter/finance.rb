@@ -25,11 +25,8 @@ export function TransactionQuickJump({
       const formEl = formRef.current;
       if (!formEl) return;
 
-      const active = document.activeElement;
-      const inside =
-        formEl.contains(event.target as Node) ||
-        (active !== null && formEl.contains(active));
-      if (!armed && !inside) {
+      if (document.querySelector('[role="dialog"]')) {
+        if (armed) setArmed(false);
         return;
       }
 
@@ -37,7 +34,16 @@ export function TransactionQuickJump({
         if (fields.length === 0) return;
         event.preventDefault();
         event.stopPropagation();
+        window.dispatchEvent(new CustomEvent("finance:close-selects"));
         setArmed((prev) => !prev);
+        return;
+      }
+
+      const active = document.activeElement;
+      const inside =
+        formEl.contains(event.target as Node) ||
+        (active !== null && formEl.contains(active));
+      if (!armed && !inside) {
         return;
       }
 
@@ -56,6 +62,7 @@ export function TransactionQuickJump({
         const target = fields[idx];
         event.preventDefault();
         event.stopPropagation();
+        window.dispatchEvent(new CustomEvent("finance:close-selects"));
         setArmed(false);
         if (target) {
           target.focus();

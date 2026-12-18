@@ -109,8 +109,8 @@ export function CurrencyInput({
             }}
             className={`h-10 shrink-0 cursor-pointer border font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
               compactSign
-                ? "w-8 rounded-l-lg rounded-r-none border-r-0 px-0 font-mono text-base font-bold"
-                : "rounded-lg px-3 text-xs"
+                ? "w-8 rounded-l-sm rounded-r-none border-r-0 px-0 font-mono text-base font-bold"
+                : "rounded-sm px-3 text-xs"
             } ${
               isExpense
                 ? "border-red-500/60 bg-red-500/10 text-red-700 dark:text-red-300"

@@ -449,7 +449,7 @@ export function TransactionAllocationsAndSplit({
                   </div>
                   <div className="md:col-span-2">
                     {isDiscount ? (
-                      <div className="flex h-10 items-center rounded-lg border border-border bg-muted/40 px-3 text-xs font-semibold text-muted-foreground">
+                      <div className="flex h-10 items-center rounded-sm border border-border bg-muted/40 px-3 text-xs font-semibold text-muted-foreground">
                         DISCOUNT
                       </div>
                     ) : (

@@ -83,7 +83,7 @@ export function OutdoorInput({
       value={value}
       placeholder={effectivePlaceholder}
       className={cn(
-        "w-full rounded-lg border border-transparent bg-transparent px-4 py-3 text-center text-ellipsis text-2xl font-extrabold text-foreground sm:tracking-tight lg:text-3xl xl:text-4xl 2xl:text-5xl placeholder:text-slate-600 focus:border-transparent focus:outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-60 dark:border-transparent dark:bg-transparent dark:font-semibold dark:text-slate-100 dark:placeholder:text-slate-700",
+        "w-full rounded-sm border border-transparent bg-transparent px-4 py-3 text-center text-ellipsis text-2xl font-extrabold text-foreground sm:tracking-tight lg:text-3xl xl:text-4xl 2xl:text-5xl placeholder:text-slate-600 focus:border-transparent focus:outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-60 dark:border-transparent dark:bg-transparent dark:font-semibold dark:text-slate-100 dark:placeholder:text-slate-700",
         className,
       )}
       {...props}
@@ -260,7 +260,7 @@ export function AutoGrowTextarea({
         value={value}
         placeholder={effectivePlaceholder}
         className={cn(
-          "w-full resize-none overflow-hidden rounded-lg border border-slate-300/90 bg-white py-3 pr-4 pl-10 text-sm text-foreground shadow-sm transition-[border-color,box-shadow,background-color] placeholder:text-muted-foreground/80 hover:border-slate-400/90 focus-visible:border-sky-500/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/25 disabled:cursor-not-allowed disabled:bg-muted/60 disabled:opacity-60 dark:border-slate-700/90 dark:bg-slate-900/70 dark:text-slate-200 dark:italic dark:placeholder:text-slate-500 dark:hover:border-slate-600 dark:focus-visible:border-sky-400/80 dark:focus-visible:ring-sky-400/25",
+          "w-full resize-none overflow-hidden rounded-sm border border-slate-300/90 bg-white py-3 pr-4 pl-10 text-sm text-foreground shadow-sm transition-[border-color,box-shadow,background-color] placeholder:text-muted-foreground/80 hover:border-slate-400/90 focus-visible:border-sky-500/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/25 disabled:cursor-not-allowed disabled:bg-muted/60 disabled:opacity-60 dark:border-slate-700/90 dark:bg-slate-900/70 dark:text-slate-200 dark:italic dark:placeholder:text-slate-500 dark:hover:border-slate-600 dark:focus-visible:border-sky-400/80 dark:focus-visible:ring-sky-400/25",
           className,
         )}
         {...props}

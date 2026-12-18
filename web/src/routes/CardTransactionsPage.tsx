@@ -1050,7 +1050,7 @@ export function CardTransactionsPage({
                         setInstallmentPriceOverrides(snapshot);
                         setPriceCents(total);
                       }}
-                      className="inline-flex h-10 w-9 shrink-0 cursor-pointer items-center justify-center rounded-r-lg border border-l-0 border-slate-300/90 bg-white font-mono text-sm font-bold text-foreground transition-colors hover:bg-accent dark:border-slate-700/90 dark:bg-slate-950/60 dark:text-slate-200 dark:hover:bg-slate-800"
+                      className="inline-flex h-10 w-9 shrink-0 cursor-pointer items-center justify-center rounded-r-sm border border-l-0 border-slate-300/90 bg-white font-mono text-sm font-bold text-foreground transition-colors hover:bg-accent dark:border-slate-700/90 dark:bg-slate-950/60 dark:text-slate-200 dark:hover:bg-slate-800"
                     >
                       =
                     </button>
@@ -1058,7 +1058,7 @@ export function CardTransactionsPage({
                 />
               </div>
 
-              <div className="flex h-10 w-full items-stretch overflow-hidden rounded-lg border border-slate-300/90 bg-white shadow-xs transition-[border-color,box-shadow] focus-within:border-sky-500/80 focus-within:ring-2 focus-within:ring-sky-500/25 sm:w-40 lg:w-[8.75rem] lg:flex-none xl:w-[9.5rem] dark:border-slate-700/90 dark:bg-slate-950/60 dark:focus-within:border-sky-400/80 dark:focus-within:ring-sky-400/25">
+              <div className="flex h-10 w-full items-stretch overflow-hidden rounded-sm border border-slate-300/90 bg-white shadow-xs transition-[border-color,box-shadow] focus-within:border-sky-500/80 focus-within:ring-2 focus-within:ring-sky-500/25 sm:w-40 lg:w-[8.75rem] lg:flex-none xl:w-[9.5rem] dark:border-slate-700/90 dark:bg-slate-950/60 dark:focus-within:border-sky-400/80 dark:focus-within:ring-sky-400/25">
                 <input
                   id="card-tx-inst"
                   aria-label={t.installmentsLabel}
@@ -1180,7 +1180,7 @@ export function CardTransactionsPage({
                     </Button>
                     <SafeLink
                       to={backHref}
-                      className="inline-flex h-10 min-w-44 items-center justify-center rounded-lg border border-slate-300/90 bg-white px-4 py-2 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground sm:min-w-56 dark:border-slate-700/90 dark:bg-slate-900/60 dark:shadow-none dark:hover:border-slate-600 dark:hover:bg-slate-800"
+                      className="inline-flex h-10 min-w-44 items-center justify-center rounded-sm border border-slate-300/90 bg-white px-4 py-2 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground sm:min-w-56 dark:border-slate-700/90 dark:bg-slate-900/60 dark:shadow-none dark:hover:border-slate-600 dark:hover:bg-slate-800"
                     >
                       {isPt ? "Finalizar sem salvar" : "Finish Chain without Saving"}
                     </SafeLink>
@@ -1190,7 +1190,7 @@ export function CardTransactionsPage({
                   <>
                     <SafeLink
                       to={`/card-transactions/new?duplicate_from=${transactionId}&user_card_id=${activeFormCardId}`}
-                      className="inline-flex h-10 min-w-44 items-center justify-center gap-2 rounded-lg border border-orange-500/60 bg-orange-500/10 px-4 py-2 text-sm font-medium text-orange-800 transition-colors hover:bg-orange-500/20 sm:min-w-48 dark:text-orange-300"
+                      className="inline-flex h-10 min-w-44 items-center justify-center gap-2 rounded-sm border border-orange-500/60 bg-orange-500/10 px-4 py-2 text-sm font-medium text-orange-800 transition-colors hover:bg-orange-500/20 sm:min-w-48 dark:text-orange-300"
                     >
                       <Copy className="h-4 w-4" />
                       <span>{isPt ? "Duplicar" : "Duplicate"}</span>

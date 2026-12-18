@@ -1,6 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MultiSelect, Select } from "@/components/ui/select";
+
+afterEach(() => {
+  cleanup();
+});
 
 describe("Select & MultiSelect UI parity", () => {
   it("renders single Select trigger and updates selection via option click", () => {
@@ -80,5 +84,31 @@ describe("Select & MultiSelect UI parity", () => {
 
     fireEvent.click(screen.getByRole("option", { name: "Groceries" }));
     expect(onValueChange).toHaveBeenCalledWith("1");
+  });
+
+  it("supports keyboard Enter selection in searchable Select and restores focus to trigger", () => {
+    const onValueChange = vi.fn();
+    render(
+      <Select
+        ariaLabel="Category"
+        searchable
+        value=""
+        onValueChange={onValueChange}
+        options={[
+          { value: "1", label: "Groceries" },
+          { value: "2", label: "Assets" },
+        ]}
+      />,
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "Category" });
+    fireEvent.click(trigger);
+
+    const searchInput = screen.getByPlaceholderText("Search...");
+    fireEvent.change(searchInput, { target: { value: "Asset" } });
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+
+    expect(onValueChange).toHaveBeenCalledWith("2");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 });
