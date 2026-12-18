@@ -824,30 +824,9 @@ export function CardTransactionsPage({
               saveMutation.mutate({});
             }}
           >
-            {/* Row 1: Description in OutdoorInput */}
-            <OutdoorInput
-              id="card-tx-desc"
-              aria-label={t.descriptionLabel}
-              placeholder={t.descriptionLabel}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              autoFocus
-              autoComplete="off"
-              required
-            />
-
-            {/* Row 2: Comment in AutoGrowTextarea */}
-            <AutoGrowTextarea
-              id="card-tx-comment"
-              aria-label={isPt ? "Comentário" : "Comment"}
-              placeholder={isPt ? "Comentário opcional..." : "Optional comment..."}
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-            />
-
-            {/* Row 3: Card, Category, Entity, Date/Time, Price + =, Installments, Attachments */}
-            <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
-              <div className="w-full lg:w-[13%] lg:flex-none">
+            {/* Row 1: Borderless left block (UserCard + Date/Time) + Description in OutdoorInput */}
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+              <div className="flex w-full shrink-0 flex-col gap-2 lg:w-72 xl:w-80">
                 <Select
                   id="card-tx-card"
                   ariaLabel={t.cardLabel}
@@ -859,10 +838,43 @@ export function CardTransactionsPage({
                     label: `${c.name} (${c.card_kind})`,
                   }))}
                 />
+                <DatetimePickerInput
+                  id="card-tx-date"
+                  label={t.dateLabel}
+                  value={date}
+                  onChange={setDate}
+                  showTime
+                  hideLabel
+                  required
+                />
               </div>
+              <div className="min-w-0 flex-1">
+                <OutdoorInput
+                  id="card-tx-desc"
+                  aria-label={t.descriptionLabel}
+                  placeholder={t.descriptionLabel}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  autoFocus
+                  autoComplete="off"
+                  required
+                />
+              </div>
+            </div>
 
+            {/* Row 2: Comment in AutoGrowTextarea */}
+            <AutoGrowTextarea
+              id="card-tx-comment"
+              aria-label={isPt ? "Comentário" : "Comment"}
+              placeholder={isPt ? "Comentário opcional..." : "Optional comment..."}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+            />
+
+            {/* Row 3: Category, Entity, Price + =, Installments, Attachments */}
+            <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
               <div
-                className={`grid w-full grid-cols-2 gap-2 lg:min-w-0 lg:flex-1 ${
+                className={`grid w-full grid-cols-2 gap-2.5 lg:min-w-0 lg:flex-1 ${
                   splitMode ? "pointer-events-none opacity-50" : ""
                 }`}
               >
@@ -896,19 +908,7 @@ export function CardTransactionsPage({
                 />
               </div>
 
-              <div className="w-full lg:w-[19%] lg:flex-none">
-                <DatetimePickerInput
-                  id="card-tx-date"
-                  label={t.dateLabel}
-                  value={date}
-                  onChange={setDate}
-                  showTime
-                  hideLabel
-                  required
-                />
-              </div>
-
-              <div className="w-full lg:ml-2 lg:w-[17%] lg:flex-none">
+              <div className="w-full lg:w-56 lg:flex-none">
                 <CurrencyInput
                   id="card-tx-price"
                   label={t.amountLabel}
@@ -948,7 +948,7 @@ export function CardTransactionsPage({
                 />
               </div>
 
-              <div className="flex h-10 w-full items-stretch overflow-hidden rounded-lg border border-slate-300/90 bg-white shadow-xs transition-[border-color,box-shadow] focus-within:border-sky-500/80 focus-within:ring-2 focus-within:ring-sky-500/25 lg:w-[11%] lg:flex-none dark:border-slate-700/90 dark:bg-slate-950/60 dark:focus-within:border-sky-400/80 dark:focus-within:ring-sky-400/25">
+              <div className="flex h-10 w-full items-stretch overflow-hidden rounded-lg border border-slate-300/90 bg-white shadow-xs transition-[border-color,box-shadow] focus-within:border-sky-500/80 focus-within:ring-2 focus-within:ring-sky-500/25 lg:w-40 lg:flex-none dark:border-slate-700/90 dark:bg-slate-950/60 dark:focus-within:border-sky-400/80 dark:focus-within:ring-sky-400/25">
                 <input
                   id="card-tx-inst"
                   aria-label={t.installmentsLabel}
@@ -961,9 +961,9 @@ export function CardTransactionsPage({
                     setInstallmentsCount(e.target.value);
                     setInstallmentPriceOverrides({});
                   }}
-                  className="w-8 min-w-0 flex-1 bg-transparent px-1 text-center font-mono text-sm font-semibold text-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:text-slate-100"
+                  className="w-12 min-w-0 flex-1 bg-transparent px-2 text-center font-mono text-sm font-semibold text-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:text-slate-100"
                 />
-                <span className="flex shrink-0 items-center border-l border-border/70 bg-muted/40 px-2 text-xs font-medium text-muted-foreground select-none">
+                <span className="flex shrink-0 items-center border-l border-border/70 bg-muted/40 px-2.5 text-xs font-medium text-muted-foreground select-none">
                   {isPt ? "parcelas" : "installments"}
                 </span>
               </div>
