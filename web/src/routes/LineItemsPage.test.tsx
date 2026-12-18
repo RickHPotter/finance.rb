@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setAccessToken } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth-context";
@@ -16,6 +16,7 @@ function jsonResp(payload: unknown) {
 
 describe("LineItemsPage", () => {
   afterEach(() => {
+    cleanup();
     window.localStorage.clear();
     vi.restoreAllMocks();
   });
