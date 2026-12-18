@@ -1050,7 +1050,7 @@ pub(crate) fn compute_default_budget_month_years(min_year: i32, min_month: i32) 
     vec![first, next_y * 100 + next_m]
 }
 
-async fn fetch_budget_chips_for_ids(
+pub async fn fetch_budget_chips_for_ids(
     pool: &PgPool,
     budget_ids: &[i64],
 ) -> Result<

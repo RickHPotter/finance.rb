@@ -858,6 +858,16 @@ describe("Group A (#show) Dashboard Parity", () => {
                   parent_category_name: null,
                   parent_built_in: false,
                 },
+                {
+                  id: 11,
+                  category_name: "Tools",
+                  built_in: false,
+                  colour: "#16a34a",
+                  resolved_text_colour: "#ffffff",
+                  parent_category_id: null,
+                  parent_category_name: null,
+                  parent_built_in: false,
+                },
               ],
               entities: [
                 {
@@ -977,6 +987,7 @@ describe("Group A (#show) Dashboard Parity", () => {
       "Bought for workshop",
     );
     expect(screen.getByText("Home")).toBeInTheDocument();
+    expect(screen.getByText("+1")).toBeInTheDocument();
     expect(screen.getByText("Bob")).toBeInTheDocument();
     cleanup();
 

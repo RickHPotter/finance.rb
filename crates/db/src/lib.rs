@@ -34,7 +34,8 @@ pub use repos::budgets::{
     BudgetError, BudgetIndexFilter, BudgetIndexResult, BudgetMatchedTransactionRecord,
     BudgetRecord, BudgetWithAllocations, BulkBudgetAction, CategoryRecord, CreateBudgetInput,
     EntityRecord, UpdateBudgetInput, bulk_mutate_budgets, create_budgets, create_category_for_user,
-    create_entity_for_user, delete_budget, fetch_budget_matched_transactions, find_budget,
+    create_entity_for_user, delete_budget, fetch_budget_chips_for_ids,
+    fetch_budget_matched_transactions, find_budget,
     list_budgets, list_budgets_index, list_categories_for_user, list_entities_for_user,
     update_budget,
 };

@@ -4,8 +4,8 @@ use axum::http::StatusCode;
 use finance_db::{
     BudgetError, BudgetIndexFilter, BudgetMatchedTransactionRecord, BudgetWithAllocations,
     BulkBudgetAction, CreateBudgetInput, UpdateBudgetInput, bulk_mutate_budgets, create_budgets,
-    delete_budget, fetch_allocations_for_tx_ids, fetch_budget_matched_transactions, find_budget,
-    list_budgets_index, update_budget,
+    delete_budget, fetch_allocations_for_tx_ids, fetch_budget_chips_for_ids,
+    fetch_budget_matched_transactions, find_budget, list_budgets_index, update_budget,
 };
 use finance_domain::{Cents, ErrorCode};
 use serde::{Deserialize, Serialize};
@@ -315,9 +315,16 @@ pub async fn show(
     let found = find_budget(&state.db, active.user_id, active.id(), id)
         .await?
         .ok_or_else(|| ApiError::not_found("budget"))?;
+    let (cats_map, ents_map) = fetch_budget_chips_for_ids(&state.db, &[found.budget.id]).await?;
+    let cats = cats_map
+        .get(&found.budget.id)
+        .map_or_default(|v| v.iter().map(TxCategoryChipDto::from).collect());
+    let ents = ents_map
+        .get(&found.budget.id)
+        .map_or_default(|v| v.iter().map(TxEntityChipDto::from).collect());
     let matched =
         fetch_budget_matched_transactions(&state.db, active.user_id, active.id(), &found).await?;
-    let mut dto = BudgetDto::from(&found);
+    let mut dto = budget_dto_with_chips(&found, cats, ents);
     dto.matched_transactions = build_matched_dtos(&state.db, &matched).await?;
     Ok(Json(dto))
 }

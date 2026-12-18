@@ -773,22 +773,22 @@ export function BudgetsPage({
                 </p>
               ) : (
                 <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-                  <table className="w-full border-collapse text-sm">
+                  <table className="w-full table-fixed border-collapse text-sm">
                     <thead>
                       <tr className="bg-zinc-950 text-[11px] font-bold uppercase tracking-[0.16em] text-white dark:bg-zinc-900">
-                        <th className="w-24 px-3 py-2.5 text-left">{isPt ? "Tipo" : "Type"}</th>
-                        <th className="px-3 py-2.5 text-left">{isPt ? "Origem" : "Source"}</th>
-                        <th className="w-20 px-3 py-2.5 text-center">#</th>
+                        <th className="w-20 px-3 py-2.5 text-left">{isPt ? "Tipo" : "Type"}</th>
+                        <th className="w-28 px-3 py-2.5 text-left">{isPt ? "Origem" : "Source"}</th>
+                        <th className="w-16 px-3 py-2.5 text-center">#</th>
                         <th className="px-3 py-2.5 text-left">{t.descriptionLabel}</th>
-                        <th className="px-3 py-2.5 text-left">{t.dateLabel}</th>
-                        <th className="px-3 py-2.5 text-center">Status</th>
-                        <th className="px-3 py-2.5 text-center">
+                        <th className="w-24 px-3 py-2.5 text-left">{t.dateLabel}</th>
+                        <th className="w-24 px-3 py-2.5 text-center">Status</th>
+                        <th className="w-36 px-3 py-2.5 text-center">
                           {isPt ? "Categoria" : "Category"}
                         </th>
-                        <th className="px-3 py-2.5 text-center">
+                        <th className="w-36 px-3 py-2.5 text-center">
                           {isPt ? "Entidade" : "Entity"}
                         </th>
-                        <th className="px-3 py-2.5 text-right">{t.amountLabel}</th>
+                        <th className="w-28 px-3 py-2.5 text-right">{t.amountLabel}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/70">
@@ -797,6 +797,14 @@ export function BudgetsPage({
                           item.transactable_type === "CashTransaction"
                             ? `/cash/${item.transactable_id}`
                             : `/card-transactions/${item.transactable_id}`;
+                        const firstCat = item.categories[0];
+                        const extraCatsCount = item.categories.length - 1;
+                        const allCatTitles = item.categories
+                          .map((c) => translateCategoryName(c.category_name, c.built_in, locale))
+                          .join(", ");
+                        const firstEnt = item.entities[0];
+                        const extraEntsCount = item.entities.length - 1;
+                        const allEntTitles = item.entities.map((e) => e.entity_name).join(", ");
                         return (
                           <tr
                             key={`${item.transactable_type}-${item.transactable_id}-${item.installment_number}-${idx}`}
@@ -811,7 +819,7 @@ export function BudgetsPage({
                                   ? "Cartão"
                                   : "Card"}
                             </td>
-                            <td className="px-3 py-2 text-xs text-muted-foreground">
+                            <td className="truncate px-3 py-2 text-xs text-muted-foreground">
                               {item.source_name ?? "-"}
                             </td>
                             <td className="px-3 py-2 text-center font-mono text-xs font-semibold">
@@ -822,12 +830,12 @@ export function BudgetsPage({
                               <SafeLink
                                 to={href}
                                 title={item.comment ?? undefined}
-                                className="font-semibold text-sky-700 hover:underline dark:text-sky-400"
+                                className="block truncate font-semibold text-sky-700 hover:underline dark:text-sky-400"
                               >
                                 {item.description}
                               </SafeLink>
                               {item.line_item_description && (
-                                <div className="text-[11px] text-muted-foreground">
+                                <div className="truncate text-[11px] text-muted-foreground">
                                   {item.line_item_description}
                                 </div>
                               )}
@@ -847,53 +855,63 @@ export function BudgetsPage({
                               </span>
                             </td>
                             <td className="px-3 py-2 text-center text-xs">
-                              {item.categories.length === 0 ? (
+                              {!firstCat ? (
                                 <span className="text-muted-foreground">-</span>
                               ) : (
-                                <div className="flex flex-wrap items-center justify-center gap-1">
-                                  {item.categories.map((cat) => (
-                                    <span
-                                      key={cat.id}
-                                      className="inline-flex items-center rounded-full border border-current/20 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide whitespace-nowrap"
-                                      style={{
-                                        backgroundColor: cat.colour,
-                                        color: cat.resolved_text_colour,
-                                      }}
-                                    >
+                                <div
+                                  className="inline-flex max-w-full items-center justify-center gap-1"
+                                  title={allCatTitles}
+                                >
+                                  <span
+                                    className="inline-flex max-w-[6.5rem] items-center rounded-full border border-current/20 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide"
+                                    style={{
+                                      backgroundColor: firstCat.colour,
+                                      color: firstCat.resolved_text_colour,
+                                    }}
+                                  >
+                                    <span className="truncate">
                                       {translateCategoryName(
-                                        cat.category_name,
-                                        cat.built_in,
+                                        firstCat.category_name,
+                                        firstCat.built_in,
                                         locale,
                                       )}
                                     </span>
-                                  ))}
+                                  </span>
+                                  {extraCatsCount > 0 && (
+                                    <span className="inline-flex shrink-0 items-center rounded-full border border-border/70 bg-muted/60 px-2 py-0.5 text-[11px] font-semibold text-foreground">
+                                      +{extraCatsCount}
+                                    </span>
+                                  )}
                                 </div>
                               )}
                             </td>
                             <td className="px-3 py-2 text-center text-xs">
-                              {item.entities.length === 0 ? (
+                              {!firstEnt ? (
                                 <span className="text-muted-foreground">-</span>
                               ) : (
-                                <div className="flex flex-wrap items-center justify-center gap-1">
-                                  {item.entities.map((ent) => (
-                                    <span
-                                      key={ent.id}
-                                      className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/50 px-2.5 py-0.5 text-[11px] font-medium text-foreground whitespace-nowrap"
-                                    >
-                                      {ent.avatar_name ? (
-                                        <img
-                                          src={`/avatars/${ent.avatar_name}`}
-                                          alt=""
-                                          className="h-4 w-4 shrink-0 rounded-full border border-border bg-white object-cover"
-                                        />
-                                      ) : (
-                                        <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
-                                          <User className="h-2.5 w-2.5" aria-hidden="true" />
-                                        </span>
-                                      )}
-                                      <span>{ent.entity_name}</span>
+                                <div
+                                  className="inline-flex max-w-full items-center justify-center gap-1"
+                                  title={allEntTitles}
+                                >
+                                  <span className="inline-flex max-w-[6.5rem] items-center gap-1.5 rounded-full border border-border/60 bg-muted/50 px-2.5 py-0.5 text-[11px] font-medium text-foreground">
+                                    {firstEnt.avatar_name ? (
+                                      <img
+                                        src={`/avatars/${firstEnt.avatar_name}`}
+                                        alt=""
+                                        className="h-4 w-4 shrink-0 rounded-full border border-border bg-white object-cover"
+                                      />
+                                    ) : (
+                                      <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
+                                        <User className="h-2.5 w-2.5" aria-hidden="true" />
+                                      </span>
+                                    )}
+                                    <span className="truncate">{firstEnt.entity_name}</span>
+                                  </span>
+                                  {extraEntsCount > 0 && (
+                                    <span className="inline-flex shrink-0 items-center rounded-full border border-border/70 bg-muted/60 px-2 py-0.5 text-[11px] font-semibold text-foreground">
+                                      +{extraEntsCount}
                                     </span>
-                                  ))}
+                                  )}
                                 </div>
                               )}
                             </td>
