@@ -304,4 +304,124 @@ describe("BudgetsPage", () => {
       expect(screen.getByText("Budget deleted.")).toBeInTheDocument();
     });
   });
+
+  it("renders C2 parity #new and #edit form with auto description, adjust modal, and active toggle", async () => {
+    setAccessToken("test-token");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/auth/me")) {
+        return jsonResp({
+          user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
+          profile: {
+            display_name: "Alice",
+            first_name: "Alice",
+            last_name: null,
+            locale: "en",
+            timezone: "UTC",
+            sex: "not_specified",
+          },
+          preference: {
+            theme: "light",
+            landing_page: "budgets",
+            row_color_mode: "row_coloured",
+            default_card_transaction_date_order: "card_installment_date",
+            default_cash_transaction_date_order: "cash_installment_date",
+          },
+          active_context: null,
+        });
+      }
+      if (url.endsWith("/api/v1/budgets/3")) {
+        return jsonResp({
+          id: 3,
+          context_id: 1,
+          description: "[ Groceries ] && ( Market )",
+          month: 2,
+          year: 2027,
+          value: -50000,
+          starting_value: -50000,
+          remaining_value: -30000,
+          balance: null,
+          inclusive: true,
+          first_installment_only: false,
+          active: true,
+          category_ids: [1],
+          entity_ids: [2],
+          categories: [
+            {
+              id: 1,
+              category_name: "Groceries",
+              built_in: false,
+              colour: "#112233",
+              resolved_text_colour: "#FFFFFF",
+              parent_category_id: null,
+              parent_category_name: null,
+              parent_built_in: false,
+            },
+          ],
+          entities: [
+            {
+              id: 2,
+              entity_name: "Market",
+              avatar_name: null,
+              exchanges_count: 0,
+              price_to_be_returned: 0,
+              exchange_bound_type: null,
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/v1/categories")) {
+        return jsonResp({
+          categories: [
+            {
+              id: 1,
+              category_name: "Groceries",
+              built_in: false,
+              colour: "#112233",
+              resolved_text_colour: "#FFFFFF",
+              parent_category_id: null,
+              parent_category_name: null,
+              parent_built_in: false,
+            },
+          ],
+        });
+      }
+      return jsonResp({
+        entities: [
+          {
+            id: 2,
+            entity_name: "Market",
+            avatar_name: null,
+            exchanges_count: 0,
+            price_to_be_returned: 0,
+            exchange_bound_type: null,
+          },
+        ],
+      });
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <NotificationProvider>
+            <BudgetsPage view="edit" budgetId={3} />
+          </NotificationProvider>
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("[ Groceries ] && ( Market )")).toBeInTheDocument();
+    });
+    expect(screen.getByLabelText("Remaining Value")).toBeDisabled();
+    expect(screen.getByLabelText("Active")).toBeChecked();
+    expect(screen.getByRole("link", { name: "Duplicate" })).toHaveAttribute(
+      "href",
+      "/budgets/new?duplicate_from=3",
+    );
+
+    fireEvent.click(screen.getByTitle("Adjust value"));
+    expect(screen.getByText("Adjust Budget Value")).toBeInTheDocument();
+  });
 });

@@ -1,5 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CalendarDays, Copy, History, ListFilter, Pencil, Plus, Tags, Trash2, User, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Calculator,
+  CalendarDays,
+  Copy,
+  History,
+  ListFilter,
+  Pencil,
+  Plus,
+  Tags,
+  Trash2,
+  User,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AllocationMutationModal } from "@/components/AllocationMutationModal";
 import { BudgetTableRowPair, computeBudgetMetrics } from "@/components/BudgetPerformanceCard";
@@ -14,10 +27,13 @@ import {
 } from "@/components/CardTransactionWidgets";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { ConfirmDeleteDialog } from "@/components/DataResourceTable";
+import { FormActionRow, OutdoorInput } from "@/components/FormPrimitives";
 import { MobileFloatingNav } from "@/components/MobileFloatingNav";
+import { ModalDialog } from "@/components/ModalDialog";
 import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelector";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { ShowDashboardShell, ShowSectionCard, ShowStatCard } from "@/components/ShowDashboard";
+import { TransactionQuickJump, type QuickJumpField } from "@/components/transaction-form/TransactionQuickJump";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -85,12 +101,22 @@ export function BudgetsPage({
   const [newEntName, setNewEntName] = useState("");
   const [year, setYear] = useState(() => String(new Date().getFullYear()));
   const [month, setMonth] = useState(() => String(new Date().getMonth() + 1));
+  const [selectedNewMonths, setSelectedNewMonths] = useState<string[]>(() => {
+    const now = new Date();
+    return [`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`];
+  });
   const [valueCents, setValueCents] = useState(-50000);
+  const [initialValueCents, setInitialValueCents] = useState<number | null>(null);
   const [inclusive, setInclusive] = useState(true);
   const [firstOnly, setFirstOnly] = useState(false);
+  const [active, setActive] = useState(true);
   const [formCategoryIds, setFormCategoryIds] = useState<string[]>([]);
   const [formEntityIds, setFormEntityIds] = useState<string[]>([]);
+  const [adjustModalOpen, setAdjustModalOpen] = useState(false);
+  const [adjustDeltaCents, setAdjustDeltaCents] = useState(0);
+  const [valueFocusTrigger, setValueFocusTrigger] = useState(0);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const budgetFormRef = useRef<HTMLFormElement | null>(null);
 
   const categoriesQuery = useQuery({ queryKey: ["categories"], queryFn: listCategories });
   const entitiesQuery = useQuery({ queryKey: ["entities"], queryFn: listEntities });
@@ -108,9 +134,12 @@ export function BudgetsPage({
     if (view === "edit" || (view === "new" && duplicateFrom !== undefined)) {
       setYear(String(b.year));
       setMonth(String(b.month));
+      setSelectedNewMonths([`${b.year}-${String(b.month).padStart(2, "0")}`]);
       setValueCents(b.value);
+      setInitialValueCents(b.value);
       setInclusive(b.inclusive);
       setFirstOnly(b.first_installment_only);
+      setActive(b.active);
       setFormCategoryIds(b.category_ids.map(String));
       setFormEntityIds(b.entity_ids.map(String));
     }
@@ -226,9 +255,12 @@ export function BudgetsPage({
 
   const catMutation = useMutation({
     mutationFn: () => createCategoryApi({ category_name: newCatName.trim() }),
-    onSuccess: async () => {
+    onSuccess: async (created) => {
       setErrorText(null);
       setNewCatName("");
+      if (created?.id !== undefined) {
+        setFormCategoryIds((prev) => (prev.includes(String(created.id)) ? prev : [...prev, String(created.id)]));
+      }
       await queryClient.invalidateQueries({ queryKey: ["categories"] });
     },
     onError: handleApiError,
@@ -236,9 +268,12 @@ export function BudgetsPage({
 
   const entMutation = useMutation({
     mutationFn: () => createEntityApi({ entity_name: newEntName.trim() }),
-    onSuccess: async () => {
+    onSuccess: async (created) => {
       setErrorText(null);
       setNewEntName("");
+      if (created?.id !== undefined) {
+        setFormEntityIds((prev) => (prev.includes(String(created.id)) ? prev : [...prev, String(created.id)]));
+      }
       await queryClient.invalidateQueries({ queryKey: ["entities"] });
     },
     onError: handleApiError,
@@ -255,13 +290,26 @@ export function BudgetsPage({
           value: Number(valueCents),
           inclusive,
           first_installment_only: firstOnly,
+          active,
           category_ids: parsedCats,
           entity_ids: parsedEnts,
         });
       }
+      const parsedMonthYears = selectedNewMonths
+        .map((item) => {
+          const [yStr, mStr] = item.split("-");
+          const yNum = Number(yStr);
+          const mNum = Number(mStr);
+          return Number.isFinite(yNum) && Number.isFinite(mNum) && mNum >= 1 && mNum <= 12
+            ? { year: yNum, month: mNum }
+            : null;
+        })
+        .filter((x): x is { year: number; month: number } => x !== null);
+      const primary = parsedMonthYears[0] ?? { year: Number(year), month: Number(month) };
       return createBudgetsApi({
-        year: Number(year),
-        month: Number(month),
+        year: primary.year,
+        month: primary.month,
+        month_years: parsedMonthYears.length > 0 ? parsedMonthYears : undefined,
         value: Number(valueCents),
         inclusive,
         first_installment_only: firstOnly,
@@ -351,33 +399,128 @@ export function BudgetsPage({
   // --- Dedicated #new / #edit view ---
   if (view === "new" || view === "edit") {
     const isEdit = view === "edit";
+    const selectedCategories = formCategoryIds
+      .map((id) => categories.find((c) => String(c.id) === id))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
+    const selectedEntities = formEntityIds
+      .map((id) => entities.find((e) => String(e.id) === id))
+      .filter((e): e is NonNullable<typeof e> => Boolean(e));
+
+    const catPart =
+      selectedCategories.length > 0
+        ? `[ ${selectedCategories.map((c) => translateCategoryName(c.category_name, c.built_in, locale)).join(", ")} ]`
+        : "";
+    const entPart =
+      selectedEntities.length > 0
+        ? `( ${selectedEntities.map((e) => e.entity_name).join(", ")} )`
+        : "";
+    const autoDescription =
+      catPart && entPart
+        ? `${catPart} ${inclusive ? "&&" : "||"} ${entPart}`
+        : catPart || entPart || detailQuery.data?.description || "";
+
+    const monthYearOptions: SelectOption[] = (() => {
+      const now = new Date();
+      const baseYear = now.getFullYear();
+      const baseMonth = now.getMonth() + 1;
+      const items: SelectOption[] = [];
+      for (const y of [baseYear, baseYear + 1]) {
+        for (let m = 1; m <= 12; m += 1) {
+          if (y === baseYear && m < baseMonth) continue;
+          const key = `${y}-${String(m).padStart(2, "0")}`;
+          const label = new Intl.DateTimeFormat(intlLocale, {
+            month: "long",
+            year: "numeric",
+          }).format(new Date(y, m - 1, 1));
+          items.push({ value: key, label: `${label} (${key})` });
+        }
+      }
+      for (const chosen of selectedNewMonths) {
+        if (!items.some((opt) => opt.value === chosen)) {
+          const [yStr, mStr] = chosen.split("-");
+          const yNum = Number(yStr);
+          const mNum = Number(mStr);
+          const label =
+            Number.isFinite(yNum) && Number.isFinite(mNum) && mNum >= 1 && mNum <= 12
+              ? new Intl.DateTimeFormat(intlLocale, {
+                  month: "long",
+                  year: "numeric",
+                }).format(new Date(yNum, mNum - 1, 1))
+              : chosen;
+          items.unshift({ value: chosen, label: `${label} (${chosen})` });
+        }
+      }
+      return items;
+    })();
+
+    const editMonthValue = `${year}-${String(Math.max(1, Math.min(12, Number(month) || 1))).padStart(2, "0")}`;
+    const projectedRemainingCents = isEdit
+      ? (detailQuery.data?.remaining_value ?? valueCents) + (valueCents - (initialValueCents ?? valueCents))
+      : valueCents;
+
+    const focusTriggerButton = (id: string) => {
+      const el = document.getElementById(id);
+      if (el instanceof HTMLElement) {
+        el.focus();
+        el.click();
+      }
+    };
+
+    const quickJumpFields: QuickJumpField[] = [
+      {
+        key: "1",
+        label: isPt ? "Período" : "Period",
+        focus: () => {
+          if (isEdit) document.getElementById("b-month-year")?.focus();
+          else focusTriggerButton("b-month-years");
+        },
+      },
+      {
+        key: "2",
+        label: t.amountLabel,
+        focus: () => setValueFocusTrigger((n) => n + 1),
+      },
+      {
+        key: "3",
+        label: t.subCategories,
+        focus: () => focusTriggerButton("b-categories"),
+      },
+      {
+        key: "4",
+        label: t.subEntities,
+        focus: () => focusTriggerButton("b-entities"),
+      },
+    ];
+
     return (
       <FormScreenShell
-        title={
-          isEdit
-            ? `${t.editLabel}: ${detailQuery.data?.description ?? `#${budgetId}`}`
-            : duplicateFrom
-              ? isPt
-                ? "Duplicar Orçamento"
-                : "Duplicate Budget"
-              : t.createBudget
-        }
+        mode={isEdit ? "edit" : duplicateFrom ? "duplicate" : "new"}
         backTo="/budgets"
         errorText={errorText}
       >
-        <div className="space-y-6">
+        <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="flex gap-2">
               <Input
                 placeholder={t.addCategory}
                 value={newCatName}
+                className="rounded-sm"
                 onChange={(e) => setNewCatName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && newCatName.trim()) {
+                    e.preventDefault();
+                    catMutation.mutate();
+                  }
+                }}
               />
               <Button
                 type="button"
                 variant="outline"
+                className="rounded-sm shrink-0"
+                disabled={catMutation.isPending || !newCatName.trim()}
                 onClick={() => newCatName.trim() && catMutation.mutate()}
               >
+                <Plus className="mr-1 h-4 w-4" />
                 {t.addCategory}
               </Button>
             </div>
@@ -385,112 +528,348 @@ export function BudgetsPage({
               <Input
                 placeholder={t.addEntity}
                 value={newEntName}
+                className="rounded-sm"
                 onChange={(e) => setNewEntName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && newEntName.trim()) {
+                    e.preventDefault();
+                    entMutation.mutate();
+                  }
+                }}
               />
               <Button
                 type="button"
                 variant="outline"
+                className="rounded-sm shrink-0"
+                disabled={entMutation.isPending || !newEntName.trim()}
                 onClick={() => newEntName.trim() && entMutation.mutate()}
               >
+                <Plus className="mr-1 h-4 w-4" />
                 {t.addEntity}
               </Button>
             </div>
           </div>
 
           <form
-            className="grid gap-4 sm:grid-cols-4"
+            ref={budgetFormRef}
+            className="space-y-4"
             onSubmit={(e: FormEvent) => {
               e.preventDefault();
               saveMutation.mutate();
             }}
           >
-            <div className="space-y-1">
-              <Label htmlFor="b-year">{isPt ? "Ano" : "Year"}</Label>
-              <Input
-                id="b-year"
-                type="number"
-                value={year}
-                onChange={(e) => setYear(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="b-month">{isPt ? "Mês" : "Month"}</Label>
-              <Input
-                id="b-month"
-                type="number"
-                min={1}
-                max={12}
-                value={month}
-                onChange={(e) => setMonth(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1 sm:col-span-2">
-              <CurrencyInput
-                id="b-val"
-                label={t.amountLabel}
-                valueCents={valueCents}
-                onChangeCents={setValueCents}
-                forceExpense
-              />
+            <OutdoorInput
+              aria-label={t.descriptionLabel}
+              value={autoDescription}
+              readOnly
+              blinkPlaceholder={false}
+              placeholder={
+                isPt
+                  ? "Descrição gerada automaticamente por categorias e entidades..."
+                  : "Auto-generated from selected categories and entities..."
+              }
+            />
+
+            <div className="grid items-end gap-3 sm:grid-cols-12">
+              <div className="space-y-1 sm:col-span-4">
+                <Label htmlFor={isEdit ? "b-month-year" : "b-month-years"}>
+                  {isPt ? "Mês / Ano" : "Month / Year"}
+                </Label>
+                {isEdit ? (
+                  <Input
+                    id="b-month-year"
+                    type="month"
+                    className="rounded-sm font-mono"
+                    value={editMonthValue}
+                    onChange={(e) => {
+                      const [yStr, mStr] = e.target.value.split("-");
+                      if (yStr && mStr) {
+                        setYear(yStr);
+                        setMonth(String(Number(mStr)));
+                      }
+                    }}
+                  />
+                ) : (
+                  <MultiSelect
+                    id="b-month-years"
+                    ariaLabel={isPt ? "Meses" : "Month / Year"}
+                    placeholder={isPt ? "Selecionar meses..." : "Select months..."}
+                    values={selectedNewMonths}
+                    onValuesChange={(next) => {
+                      setSelectedNewMonths(next);
+                      if (next[0]) {
+                        const [yStr, mStr] = next[0].split("-");
+                        if (yStr && mStr) {
+                          setYear(yStr);
+                          setMonth(String(Number(mStr)));
+                        }
+                      }
+                    }}
+                    options={monthYearOptions}
+                    searchable
+                    triggerClassName="rounded-sm"
+                    selectAllLabel={t.allMonths}
+                    searchPlaceholder={t.searchPlaceholder}
+                    emptyText={isPt ? "Sem opções" : "No options"}
+                    selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
+                  />
+                )}
+              </div>
+
+              <div className="sm:col-span-4">
+                <CurrencyInput
+                  id="b-val"
+                  label={t.amountLabel}
+                  valueCents={valueCents}
+                  onChangeCents={setValueCents}
+                  forceExpense
+                  compactSign
+                  focusTrigger={valueFocusTrigger}
+                  inputClassName="rounded-sm"
+                  endAdornment={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-9 w-9 shrink-0 rounded-l-none rounded-r-sm border-l-0 px-0"
+                      title={isPt ? "Ajustar valor" : "Adjust value"}
+                      onClick={() => {
+                        setAdjustDeltaCents(0);
+                        setAdjustModalOpen(true);
+                      }}
+                    >
+                      <Calculator className="h-4 w-4" />
+                    </Button>
+                  }
+                />
+              </div>
+
+              <div className="sm:col-span-4">
+                <CurrencyInput
+                  id="b-remaining"
+                  label={isPt ? "Valor Restante" : "Remaining Value"}
+                  valueCents={projectedRemainingCents}
+                  onChangeCents={() => {}}
+                  disabled
+                  forceExpense
+                  compactSign
+                  inputClassName="rounded-sm bg-muted/60 text-muted-foreground"
+                />
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 text-sm sm:col-span-4">
-              <label className="flex items-center gap-2">
+            <div className="grid gap-3 rounded-sm border border-border/70 bg-muted/20 p-3 sm:grid-cols-3">
+              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
                 <input
                   type="checkbox"
+                  className="h-4 w-4 rounded-sm border-border accent-primary"
                   checked={inclusive}
                   onChange={(e) => setInclusive(e.target.checked)}
                 />
                 <span>{t.inclusiveLabel}</span>
               </label>
-              <label className="flex items-center gap-2">
+              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
                 <input
                   type="checkbox"
+                  className="h-4 w-4 rounded-sm border-border accent-primary"
                   checked={firstOnly}
                   onChange={(e) => setFirstOnly(e.target.checked)}
                 />
                 <span>{t.firstInstallmentOnlyLabel}</span>
               </label>
+              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 rounded-sm border-border accent-primary"
+                  checked={isEdit ? active : true}
+                  disabled={!isEdit}
+                  onChange={(e) => setActive(e.target.checked)}
+                />
+                <span>{isPt ? "Ativo" : "Active"}</span>
+              </label>
             </div>
 
-            <div className="space-y-1 sm:col-span-2">
-              <Label htmlFor="b-categories">{t.subCategories}</Label>
-              <MultiSelect
-                id="b-categories"
-                ariaLabel={t.subCategories}
-                placeholder={isPt ? "Categorias..." : "Categories..."}
-                values={formCategoryIds}
-                onValuesChange={setFormCategoryIds}
-                options={categoryOptions}
-                selectAllLabel={t.allMonths}
-                searchPlaceholder={t.searchPlaceholder}
-                emptyText={isPt ? "Sem opções" : "No options"}
-                selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
+            <div className="grid items-stretch gap-4 md:grid-cols-2">
+              <div className="flex flex-col gap-2 rounded-sm border border-border bg-card p-3">
+                <Label htmlFor="b-categories">{t.subCategories}</Label>
+                <MultiSelect
+                  id="b-categories"
+                  ariaLabel={t.subCategories}
+                  placeholder={isPt ? "Categorias..." : "Categories..."}
+                  values={formCategoryIds}
+                  onValuesChange={setFormCategoryIds}
+                  options={categoryOptions}
+                  searchable
+                  triggerClassName="rounded-sm"
+                  selectAllLabel={t.allMonths}
+                  searchPlaceholder={t.searchPlaceholder}
+                  emptyText={isPt ? "Sem opções" : "No options"}
+                  selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
+                />
+                <div className="flex min-h-10 flex-wrap gap-1.5 pt-1">
+                  {selectedCategories.length === 0 ? (
+                    <span className="text-xs text-muted-foreground">
+                      {isPt ? "Nenhuma categoria selecionada." : "No categories selected."}
+                    </span>
+                  ) : (
+                    selectedCategories.map((cat) => (
+                      <span
+                        key={cat.id}
+                        className="inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-xs font-semibold"
+                        style={{
+                          backgroundColor: cat.colour || "#e2e8f0",
+                          color: cat.resolved_text_colour || "#0f172a",
+                        }}
+                      >
+                        <Tags className="h-3 w-3" />
+                        <span>{translateCategoryName(cat.category_name, cat.built_in, locale)}</span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${cat.category_name}`}
+                          className="ml-0.5 rounded-sm opacity-80 hover:opacity-100"
+                          onClick={() =>
+                            setFormCategoryIds((prev) => prev.filter((id) => id !== String(cat.id)))
+                          }
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 rounded-sm border border-border bg-card p-3">
+                <Label htmlFor="b-entities">{t.subEntities}</Label>
+                <MultiSelect
+                  id="b-entities"
+                  ariaLabel={t.subEntities}
+                  placeholder={isPt ? "Entidades..." : "Entities..."}
+                  values={formEntityIds}
+                  onValuesChange={setFormEntityIds}
+                  options={entityOptions}
+                  searchable
+                  triggerClassName="rounded-sm"
+                  selectAllLabel={t.allMonths}
+                  searchPlaceholder={t.searchPlaceholder}
+                  emptyText={isPt ? "Sem opções" : "No options"}
+                  selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
+                />
+                <div className="flex min-h-10 flex-wrap gap-1.5 pt-1">
+                  {selectedEntities.length === 0 ? (
+                    <span className="text-xs text-muted-foreground">
+                      {isPt ? "Nenhuma entidade selecionada." : "No entities selected."}
+                    </span>
+                  ) : (
+                    selectedEntities.map((ent) => (
+                      <span
+                        key={ent.id}
+                        className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-muted/60 px-2 py-0.5 text-xs font-semibold text-foreground"
+                      >
+                        {ent.avatar_name ? (
+                          <img
+                            src={`/avatars/${ent.avatar_name}`}
+                            alt=""
+                            className="h-4 w-4 rounded-full border border-border bg-white object-cover"
+                          />
+                        ) : (
+                          <User className="h-3 w-3 text-muted-foreground" />
+                        )}
+                        <span>{ent.entity_name}</span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${ent.entity_name}`}
+                          className="ml-0.5 rounded-sm opacity-70 hover:opacity-100"
+                          onClick={() =>
+                            setFormEntityIds((prev) => prev.filter((id) => id !== String(ent.id)))
+                          }
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <FormActionRow
+              submitting={saveMutation.isPending}
+              deleting={deleteMutation.isPending}
+              submitLabel={isEdit ? t.saveChanges : t.createBudget}
+              onDelete={isEdit ? () => setShowDeleteOpen(true) : undefined}
+              extraActions={
+                isEdit && budgetId !== undefined ? (
+                  <SafeLink
+                    to={`/budgets/new?duplicate_from=${budgetId}`}
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-sm border border-border bg-background px-4 text-sm font-semibold hover:bg-accent"
+                  >
+                    <Copy className="h-4 w-4" />
+                    <span>{isPt ? "Duplicar" : "Duplicate"}</span>
+                  </SafeLink>
+                ) : undefined
+              }
+            />
+          </form>
+
+          <TransactionQuickJump formRef={budgetFormRef} fields={quickJumpFields} />
+
+          <ModalDialog
+            open={adjustModalOpen}
+            title={isPt ? "Ajustar Valor do Orçamento" : "Adjust Budget Value"}
+            onClose={() => setAdjustModalOpen(false)}
+            maxWidthClass="max-w-md"
+          >
+            <div className="space-y-3 py-1">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>{isPt ? "Valor atual" : "Current value"}</span>
+                <span className="font-mono font-semibold text-foreground">
+                  {formatCents(valueCents, intlLocale)}
+                </span>
+              </div>
+              <CurrencyInput
+                id="b-adjust-delta"
+                label={isPt ? "Ajuste (+/-)" : "Adjustment (+/-)"}
+                valueCents={adjustDeltaCents}
+                onChangeCents={setAdjustDeltaCents}
+                compactSign
+                autoFocus
+                inputClassName="rounded-sm"
               />
+              <div className="flex items-center justify-between rounded-sm border border-border bg-muted/30 px-3 py-2 text-sm">
+                <span className="font-medium">{isPt ? "Novo valor" : "New value"}</span>
+                <span className="font-mono font-bold text-foreground">
+                  {formatCents(valueCents + adjustDeltaCents, intlLocale)}
+                </span>
+              </div>
             </div>
-
-            <div className="space-y-1 sm:col-span-2">
-              <Label htmlFor="b-entities">{t.subEntities}</Label>
-              <MultiSelect
-                id="b-entities"
-                ariaLabel={t.subEntities}
-                placeholder={isPt ? "Entidades..." : "Entities..."}
-                values={formEntityIds}
-                onValuesChange={setFormEntityIds}
-                options={entityOptions}
-                selectAllLabel={t.allMonths}
-                searchPlaceholder={t.searchPlaceholder}
-                emptyText={isPt ? "Sem opções" : "No options"}
-                selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
-              />
-            </div>
-
-            <div className="flex justify-end sm:col-span-4">
-              <Button type="submit" disabled={saveMutation.isPending}>
-                {isEdit ? t.saveChanges : t.createBudget}
+            <div className="mt-4 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setAdjustModalOpen(false)}
+              >
+                {isPt ? "Cancelar" : "Cancel"}
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  setValueCents((prev) => prev + adjustDeltaCents);
+                  setAdjustModalOpen(false);
+                }}
+              >
+                {isPt ? "Aplicar Ajuste" : "Apply Adjustment"}
               </Button>
             </div>
-          </form>
+          </ModalDialog>
+
+          <ConfirmDeleteDialog
+            open={isEdit && showDeleteOpen}
+            targetName={detailQuery.data?.description ?? `#${budgetId}`}
+            pending={deleteMutation.isPending}
+            onClose={() => setShowDeleteOpen(false)}
+            onConfirm={() => budgetId !== undefined && deleteMutation.mutate(budgetId)}
+          />
         </div>
       </FormScreenShell>
     );
