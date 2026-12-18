@@ -12,7 +12,16 @@ import {
   PointElement,
   Tooltip,
 } from "chart.js";
-import { ChevronLeft, ChevronRight, ExternalLink, FileText, Minus, Paperclip, Plus } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  FileText,
+  Minus,
+  Paperclip,
+  Plus,
+  User,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { SafeLink } from "@/components/ScreenChrome";
 import { Button } from "@/components/ui/button";
@@ -893,7 +902,11 @@ export function TransactionLineItemsSection({
                   <td className="px-3 py-2 text-center text-xs">
                     {item.category_name ? (
                       <span
-                        className="inline-flex items-center rounded-md border border-black/15 px-2 py-0.5 text-xs font-semibold"
+                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wide whitespace-nowrap ${
+                          item.category_colour
+                            ? "border-current/20"
+                            : "border-border/70 bg-muted/60 text-foreground"
+                        }`}
                         style={
                           item.category_colour
                             ? {
@@ -915,13 +928,17 @@ export function TransactionLineItemsSection({
                   </td>
                   <td className="px-3 py-2 text-center text-xs">
                     {item.entity_name ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2 py-0.5 text-xs font-semibold text-foreground">
-                        {item.entity_avatar_name && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/50 px-2.5 py-0.5 text-[11px] font-medium text-foreground whitespace-nowrap">
+                        {item.entity_avatar_name ? (
                           <img
                             src={`/avatars/${item.entity_avatar_name}`}
                             alt=""
-                            className="h-4 w-4 rounded-full border border-border bg-white object-cover"
+                            className="h-4 w-4 shrink-0 rounded-full border border-border bg-white object-cover"
                           />
+                        ) : (
+                          <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
+                            <User className="h-2.5 w-2.5" aria-hidden="true" />
+                          </span>
                         )}
                         <span>{item.entity_name}</span>
                       </span>
