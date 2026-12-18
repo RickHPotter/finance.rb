@@ -776,11 +776,14 @@ async fn fetch_exchanges_for_et(
 ) -> Result<Vec<ExchangeRecord>, DbError> {
     sqlx::query_as::<_, ExchangeRecord>(
         "SELECT e.id, e.entity_transaction_id, e.cash_transaction_id, \
-                ct.paid AS cash_transaction_paid, \
+                COALESCE(ci.paid, ct.paid) AS cash_transaction_paid, \
                 e.bound_type, e.exchange_type, \
                 e.number, e.starting_price, e.price, e.exchanges_count, e.date, e.month, e.year \
          FROM exchanges e \
          LEFT JOIN cash_transactions ct ON ct.id = e.cash_transaction_id \
+         LEFT JOIN installments ci ON ci.installment_type = 'CashInstallment' \
+           AND ci.cash_transaction_id = e.cash_transaction_id \
+           AND ci.number = e.number \
          WHERE e.entity_transaction_id = $1 ORDER BY e.number ASC, e.id ASC",
     )
     .bind(entity_transaction_id)
@@ -795,11 +798,14 @@ pub(crate) async fn fetch_exchanges_for_et_tx(
 ) -> Result<Vec<ExchangeRecord>, DbError> {
     sqlx::query_as::<_, ExchangeRecord>(
         "SELECT e.id, e.entity_transaction_id, e.cash_transaction_id, \
-                ct.paid AS cash_transaction_paid, \
+                COALESCE(ci.paid, ct.paid) AS cash_transaction_paid, \
                 e.bound_type, e.exchange_type, \
                 e.number, e.starting_price, e.price, e.exchanges_count, e.date, e.month, e.year \
          FROM exchanges e \
          LEFT JOIN cash_transactions ct ON ct.id = e.cash_transaction_id \
+         LEFT JOIN installments ci ON ci.installment_type = 'CashInstallment' \
+           AND ci.cash_transaction_id = e.cash_transaction_id \
+           AND ci.number = e.number \
          WHERE e.entity_transaction_id = $1 ORDER BY e.number ASC, e.id ASC",
     )
     .bind(entity_transaction_id)

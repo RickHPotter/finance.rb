@@ -1556,6 +1556,48 @@ struct CashTransactionLinkKeysRow {
     reference_transactable_id: Option<i64>,
 }
 
+#[derive(Debug, Clone, FromRow)]
+struct ExchangeSourceRow {
+    transactable_type: String,
+    transactable_id: i64,
+}
+
+async fn resolve_typed_reference(
+    pool: &PgPool,
+    context_id: i64,
+    ref_type: &str,
+    ref_id: i64,
+) -> Result<Option<crate::repos::card_transactions::TypedLinkedRecordRef>, DbError> {
+    use crate::repos::card_transactions::{LinkedRecordRef, TypedLinkedRecordRef};
+
+    let ref_sql = match ref_type {
+        "CashTransaction" => {
+            Some("SELECT id, description FROM cash_transactions WHERE id = $1 AND context_id = $2")
+        }
+        "CardTransaction" => {
+            Some("SELECT id, description FROM card_transactions WHERE id = $1 AND context_id = $2")
+        }
+        "Budget" => Some("SELECT id, description FROM budgets WHERE id = $1 AND context_id = $2"),
+        _ => None,
+    };
+    let Some(sql) = ref_sql else {
+        return Ok(None);
+    };
+    let Some(found) = sqlx::query_as::<_, LinkedRecordRef>(sql)
+        .bind(ref_id)
+        .bind(context_id)
+        .fetch_optional(pool)
+        .await?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(TypedLinkedRecordRef {
+        record_type: ref_type.to_owned(),
+        id: found.id,
+        description: found.description,
+    }))
+}
+
 pub async fn fetch_cash_transaction_links(
     pool: &PgPool,
     context_id: i64,
@@ -1587,30 +1629,30 @@ pub async fn fetch_cash_transaction_links(
             keys.reference_transactable_type.as_deref(),
             keys.reference_transactable_id,
         ) {
-            let ref_sql = match ref_type {
-                "CashTransaction" => {
-                    Some("SELECT id, description FROM cash_transactions WHERE id = $1 AND context_id = $2")
-                }
-                "CardTransaction" => {
-                    Some("SELECT id, description FROM card_transactions WHERE id = $1 AND context_id = $2")
-                }
-                "Budget" => Some("SELECT id, description FROM budgets WHERE id = $1 AND context_id = $2"),
-                _ => None,
-            };
-            if let Some(sql) = ref_sql
-                && let Some(found) = sqlx::query_as::<_, LinkedRecordRef>(sql)
-                    .bind(ref_id)
-                    .bind(context_id)
-                    .fetch_optional(pool)
-                    .await?
-            {
-                links.reference = Some(TypedLinkedRecordRef {
-                    record_type: ref_type.to_owned(),
-                    id: found.id,
-                    description: found.description,
-                });
-            }
+            links.reference =
+                resolve_typed_reference(pool, context_id, ref_type, ref_id).await?;
         }
+    }
+
+    if links.reference.is_none()
+        && let Some(src) = sqlx::query_as::<_, ExchangeSourceRow>(
+            "SELECT et.transactable_type, et.transactable_id \
+             FROM exchanges e \
+             JOIN entity_transactions et ON et.id = e.entity_transaction_id \
+             WHERE e.cash_transaction_id = $1 \
+             ORDER BY e.id ASC LIMIT 1",
+        )
+        .bind(cash_transaction_id)
+        .fetch_optional(pool)
+        .await?
+    {
+        links.reference = resolve_typed_reference(
+            pool,
+            context_id,
+            &src.transactable_type,
+            src.transactable_id,
+        )
+        .await?;
     }
 
     links.piggy_bank_return = sqlx::query_as::<_, LinkedRecordRef>(

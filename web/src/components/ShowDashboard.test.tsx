@@ -740,6 +740,12 @@ describe("Group A (#show) Dashboard Parity", () => {
       "href",
       "/subscriptions/8",
     );
+    const markUnpaidBtn = screen.getByRole("button", { name: "Mark as unpaid" });
+    expect(markUnpaidBtn).toBeInTheDocument();
+    fireEvent.click(markUnpaidBtn);
+    expect(screen.getByRole("dialog", { name: "Mark as unpaid" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(screen.getByRole("dialog", { name: "Confirm deletion" })).toBeInTheDocument();
   });

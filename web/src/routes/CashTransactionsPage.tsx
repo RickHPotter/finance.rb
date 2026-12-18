@@ -252,6 +252,12 @@ export function CashTransactionsPage({
   const shiftPressedRef = useShiftKeyHeld();
   const [deleteTarget, setDeleteTarget] = useState<CashInstallmentIndexItemDto | null>(null);
   const [showDeleteOpen, setShowDeleteOpen] = useState(false);
+  const [unpaidConfirmInst, setUnpaidConfirmInst] = useState<{
+    txId: number;
+    instId: number;
+    number: number;
+    total: number;
+  } | null>(null);
   const [deleteBudgetTarget, setDeleteBudgetTarget] = useState<BudgetDto | null>(null);
   const [allocationsOpen, setAllocationsOpen] = useState(false);
   const [payModalOpen, setPayModalOpen] = useState(false);
@@ -1231,12 +1237,21 @@ export function CashTransactionsPage({
                               <Button
                                 size="sm"
                                 variant={inst.paid ? "secondary" : "outline"}
-                                onClick={() =>
-                                  togglePaidMutation.mutate({
-                                    txId: tx.id,
-                                    instId: inst.id,
-                                  })
-                                }
+                                onClick={() => {
+                                  if (inst.paid) {
+                                    setUnpaidConfirmInst({
+                                      txId: tx.id,
+                                      instId: inst.id,
+                                      number: inst.number,
+                                      total: tx.cash_installments_count,
+                                    });
+                                  } else {
+                                    togglePaidMutation.mutate({
+                                      txId: tx.id,
+                                      instId: inst.id,
+                                    });
+                                  }
+                                }}
                               >
                                 {inst.paid ? t.markUnpaid : t.togglePaid}
                               </Button>
@@ -1545,6 +1560,45 @@ export function CashTransactionsPage({
             })
           }
         />
+        <ModalDialog
+          open={unpaidConfirmInst !== null}
+          onClose={() => setUnpaidConfirmInst(null)}
+          title={t.markUnpaid}
+          description={
+            unpaidConfirmInst
+              ? isPt
+                ? `Tem certeza que deseja marcar a parcela ${String(unpaidConfirmInst.number).padStart(2, "0")}/${String(unpaidConfirmInst.total).padStart(2, "0")} como não paga?`
+                : `Are you sure you want to mark installment ${String(unpaidConfirmInst.number).padStart(2, "0")}/${String(unpaidConfirmInst.total).padStart(2, "0")} as unpaid?`
+              : undefined
+          }
+          maxWidthClass="max-w-md"
+        >
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setUnpaidConfirmInst(null)}
+              disabled={togglePaidMutation.isPending}
+            >
+              {isPt ? "Cancelar" : "Cancel"}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              data-autofocus="true"
+              disabled={togglePaidMutation.isPending}
+              onClick={() => {
+                if (!unpaidConfirmInst) return;
+                togglePaidMutation.mutate(
+                  { txId: unpaidConfirmInst.txId, instId: unpaidConfirmInst.instId },
+                  { onSuccess: () => setUnpaidConfirmInst(null) },
+                );
+              }}
+            >
+              {t.markUnpaid}
+            </Button>
+          </div>
+        </ModalDialog>
       </div>
     );
   }
