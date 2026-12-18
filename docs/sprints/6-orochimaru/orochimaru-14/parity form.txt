@@ -43,11 +43,19 @@ A2 (DONE)
 5. Fifth row: `FormActionRow` with `"Save"` on `#new`/`#edit`, `"Edit References"` (`/cards/:id/references`) on `#edit` for credit cards, and `"Delete"` (with confirmation dialog) on `#edit`.
 6. Dedicated Edit References screen (`/cards/:id/references`) with Source/Target month inputs, `combine_into_target` / `reallocate_installments` radio cards, and Billing References table; accessible from `user_cards#index` row actions right after Edit.
 
-A3
-Check ruby on rails version and keep updating this after our small improvements.
+A3 (DONE)
+1. First row: category name in `OutdoorInput`.
+2. Second row: Parent Category (`Select`, disabled with hint if it already has subcategories).
+3. Third row: full Accessible Category Colours (`ColourPickerField`) — 40-colour palette + hex/native picker, Automatic vs. Manual text colour mode cards, live WCAG AA contrast bar with 1-click suggestion, Light & Dark theme preview canvases, and 5 interaction state previews.
+4. Fourth row: dedicated `ActiveStatusCard` switch row.
+5. Fifth row: `FormActionRow` with `"Save"` on `#new`/`#edit`, and `"Delete"` (with confirmation dialog) on `#edit`.
 
-A4
-Check ruby on rails version and keep updating this after our small improvements.
+A4 (DONE)
+1. First row: entity name in `OutdoorInput`.
+2. Second row: centered `AvatarPicker` (`web/src/components/AvatarPicker.tsx`) with 7 category tabs backed by `web/public/avatars/*`.
+3. Third row: dedicated `ActiveStatusCard` switch row.
+4. Fourth row: `FormActionRow` with `"Save"` on `#new`/`#edit`, and `"Delete"` (with confirmation dialog) on `#edit`.
+5. Fifth row: Flaticon avatar credits footer (Vitaly Gorbachev, Magnific, Maxim Kulikov, Bzzrincantation, Freepik).
 
 ---
 
