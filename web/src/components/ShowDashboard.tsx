@@ -12,12 +12,16 @@ import {
   PointElement,
   Tooltip,
 } from "chart.js";
-import { ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, FileText, Minus, Paperclip, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { SafeLink } from "@/components/ScreenChrome";
+import { Button } from "@/components/ui/button";
+import { fetchAttachmentBlob } from "@/lib/api";
 import { formatCents, formatShorterDate } from "@/lib/money";
+import type { AttachmentDto } from "@/types/generated/AttachmentDto";
 import type { CardInstallmentIndexItemDto } from "@/types/generated/CardInstallmentIndexItemDto";
 import type { CashInstallmentIndexItemDto } from "@/types/generated/CashInstallmentIndexItemDto";
+import type { LineItemDto } from "@/types/generated/LineItemDto";
 import type { ReferenceDto } from "@/types/generated/ReferenceDto";
 
 Chart.register(
@@ -91,10 +95,12 @@ export function ShowDashboardShell({
 }
 
 export function ShowSectionCard({
+  id,
   title,
   defaultOpen = true,
   children,
 }: {
+  id?: string;
   title: string;
   defaultOpen?: boolean;
   children: ReactNode;
@@ -102,7 +108,10 @@ export function ShowSectionCard({
   const [open, setOpen] = useState(defaultOpen);
 
   return (
-    <section className="rounded-2xl border border-border bg-muted/25 p-3 sm:rounded-3xl sm:p-4">
+    <section
+      id={id}
+      className="rounded-2xl border border-border bg-muted/25 p-3 sm:rounded-3xl sm:p-4"
+    >
       <button
         type="button"
         aria-expanded={open}
@@ -815,4 +824,232 @@ export function aggregateCardBreakdowns(
     map.set(id, existing);
   }
   return Array.from(map.values()).sort((a, b) => Math.abs(b.totalCents) - Math.abs(a.totalCents));
+}
+
+export function TransactionLineItemsSection({
+  lineItems,
+  intlLocale,
+  isPt,
+}: {
+  lineItems: LineItemDto[];
+  intlLocale: string;
+  isPt: boolean;
+}) {
+  if (lineItems.length === 0) return null;
+
+  const totalCents = lineItems.reduce((acc, item) => acc + item.price, 0);
+
+  return (
+    <ShowSectionCard
+      title={`${isPt ? "Detalhamento dos itens" : "Line Items Breakdown"} (${lineItems.length})`}
+    >
+      <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+        <table className="w-full border-collapse text-sm">
+          <thead>
+            <tr className="bg-zinc-950 text-[11px] font-bold uppercase tracking-[0.16em] text-white dark:bg-zinc-900">
+              <th className="w-12 px-3 py-2.5 text-center">#</th>
+              <th className="px-3 py-2.5 text-left">{isPt ? "Descrição" : "Description"}</th>
+              <th className="px-3 py-2.5 text-center">{isPt ? "Tipo" : "Kind"}</th>
+              <th className="px-3 py-2.5 text-center">{isPt ? "Categoria" : "Category"}</th>
+              <th className="px-3 py-2.5 text-center">{isPt ? "Entidade" : "Entity"}</th>
+              <th className="px-3 py-2.5 text-right">{isPt ? "Valor" : "Price"}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border/70">
+            {lineItems.map((item, idx) => {
+              const isDiscount = item.item_kind === "discount";
+              return (
+                <tr key={item.id} className="hover:bg-muted/30">
+                  <td className="px-3 py-2 text-center font-mono text-xs text-muted-foreground">
+                    {idx + 1}
+                  </td>
+                  <td className="px-3 py-2">
+                    <div className="font-semibold text-foreground">{item.description}</div>
+                    {item.comment && (
+                      <div className="text-xs text-muted-foreground">{item.comment}</div>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-center">
+                    <span
+                      className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                        isDiscount
+                          ? "bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200"
+                          : "bg-sky-100 text-sky-900 dark:bg-sky-950/60 dark:text-sky-200"
+                      }`}
+                    >
+                      {isDiscount
+                        ? isPt
+                          ? "Desconto"
+                          : "Discount"
+                        : isPt
+                          ? "Item"
+                          : "Product"}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 text-center text-xs">
+                    {item.category_id && item.category_name ? (
+                      <SafeLink
+                        to={`/categories/${item.category_id}`}
+                        className="font-medium text-sky-700 hover:underline dark:text-sky-400"
+                      >
+                        {item.category_name}
+                      </SafeLink>
+                    ) : (
+                      <span className="text-muted-foreground">-</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-center text-xs">
+                    {item.entity_id && item.entity_name ? (
+                      <SafeLink
+                        to={`/entities/${item.entity_id}`}
+                        className="font-medium text-sky-700 hover:underline dark:text-sky-400"
+                      >
+                        {item.entity_name}
+                      </SafeLink>
+                    ) : (
+                      <span className="text-muted-foreground">-</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-right font-mono font-bold">
+                    {formatCents(item.price, intlLocale)}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+          <tfoot>
+            <tr className="border-t border-border bg-muted/40 font-semibold">
+              <td colSpan={5} className="px-3 py-2 text-right text-xs uppercase tracking-wider">
+                {isPt ? "Total dos itens" : "Items total"}
+              </td>
+              <td className="px-3 py-2 text-right font-mono font-bold">
+                {formatCents(totalCents, intlLocale)}
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </ShowSectionCard>
+  );
+}
+
+function AttachmentItemCard({
+  attachment,
+  isPt,
+  onError,
+}: {
+  attachment: AttachmentDto;
+  isPt: boolean;
+  onError?: (err: unknown) => void;
+}) {
+  const [opening, setOpening] = useState(false);
+  const [thumbUrl, setThumbUrl] = useState<string | null>(null);
+  const isImage = Boolean(attachment.content_type?.startsWith("image/"));
+
+  useEffect(() => {
+    if (!isImage) {
+      setThumbUrl(null);
+      return;
+    }
+    let active = true;
+    let created: string | null = null;
+    void fetchAttachmentBlob(attachment.id)
+      .then((blob) => {
+        if (!active) return;
+        created = URL.createObjectURL(blob);
+        setThumbUrl(created);
+      })
+      .catch(() => {
+        if (active) setThumbUrl(null);
+      });
+    return () => {
+      active = false;
+      if (created) URL.revokeObjectURL(created);
+    };
+  }, [attachment.id, isImage]);
+
+  const handleOpen = async () => {
+    setOpening(true);
+    try {
+      const blob = await fetchAttachmentBlob(attachment.id);
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener,noreferrer");
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      onError?.(err);
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3">
+      <div className="flex min-w-0 items-center gap-3">
+        {thumbUrl ? (
+          <img
+            src={thumbUrl}
+            alt={attachment.filename}
+            className="h-10 w-10 shrink-0 rounded-lg border border-border object-cover"
+          />
+        ) : (
+          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
+            <FileText className="h-4 w-4" />
+          </span>
+        )}
+        <div className="min-w-0">
+          <div className="truncate text-sm font-semibold text-foreground">
+            {attachment.filename}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+            <span>{attachment.content_type ?? "application/octet-stream"}</span>
+            <span>·</span>
+            <span className="font-mono">{Math.max(1, Math.round(attachment.byte_size / 1024))} KB</span>
+          </div>
+        </div>
+      </div>
+
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={opening}
+        onClick={handleOpen}
+      >
+        <ExternalLink className="h-3.5 w-3.5" />
+        <span>{isPt ? "Abrir" : "Open"}</span>
+      </Button>
+    </div>
+  );
+}
+
+export function TransactionAttachmentsSection({
+  attachments,
+  isPt,
+  emptyLabel,
+  onError,
+}: {
+  attachments: AttachmentDto[];
+  isPt: boolean;
+  emptyLabel: string;
+  onError?: (err: unknown) => void;
+}) {
+  return (
+    <ShowSectionCard
+      id="attachments"
+      title={`${isPt ? "Anexos" : "Attachments"} (${attachments.length})`}
+    >
+      {attachments.length === 0 ? (
+        <div className="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground">
+          <Paperclip className="h-4 w-4" aria-hidden="true" />
+          <span>{emptyLabel}</span>
+        </div>
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2">
+          {attachments.map((att) => (
+            <AttachmentItemCard key={att.id} attachment={att} isPt={isPt} onError={onError} />
+          ))}
+        </div>
+      )}
+    </ShowSectionCard>
+  );
 }

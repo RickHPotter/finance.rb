@@ -37,10 +37,10 @@ Done (`ShowDashboardShell` with entity avatar, Details stats, Allocation Trend c
 ---
 
 BX
-Check ruby on rails version and keep updating this after our small improvements.
+Done (`ShowDashboardShell`, status/card/composite/exchanges badges, History/View in list/Edit/Duplicate/ConfirmDeleteDialog actions, Summary + Categories/Entities allocations, `TransactionLineItemsSection`, Installments & Invoices table, Exchanges section, `TransactionAttachmentsSection` with authenticated blob open, and Links section).
 
 BY
-Check ruby on rails version and keep updating this after our small improvements.
+Done (shared `CardTransactionsPage` `#show` dashboard).
 
 ---
 

@@ -10,6 +10,7 @@ import { setAccessToken } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth-context";
 import { NotificationProvider } from "@/lib/notifications";
 import { BankAccountsPage } from "@/routes/BankAccountsPage";
+import { CardTransactionsPage } from "@/routes/CardTransactionsPage";
 import { CategoriesPage } from "@/routes/CategoriesPage";
 import { EntitiesPage } from "@/routes/EntitiesPage";
 import { UserCardsPage } from "@/routes/UserCardsPage";
@@ -381,5 +382,208 @@ describe("Group A (#show) Dashboard Parity", () => {
     });
     expect(screen.getByText("Allocation Trend")).toBeInTheDocument();
     expect(await screen.findByText("Groceries")).toBeInTheDocument();
+  });
+
+  it("renders BX/BY CardTransactionsPage #show with Summary, Line Items, Installments, Exchanges, Attachments, and Delete confirmation", async () => {
+    setAccessToken("test-token");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/auth/me")) {
+        return jsonResp({
+          user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
+          profile: {
+            id: 1,
+            display_name: "Alice",
+            first_name: "Alice",
+            last_name: null,
+            locale: "en",
+            timezone: "UTC",
+            sex: "not_specified",
+          },
+          preference: null,
+          active_context: null,
+        });
+      }
+      if (url.endsWith("/api/v1/user_cards")) {
+        return jsonResp([
+          {
+            id: 5,
+            card_id: 1,
+            card_brand_name: "Mastercard",
+            name: "Nubank Violeta",
+            card_kind: "credit",
+            due_date_day: 10,
+            days_until_due_date: 7,
+            min_spend: null,
+            credit_limit: 500000,
+            user_bank_account_id: null,
+            active: true,
+            card_transactions_count: 1,
+            card_transactions_total: -12000,
+            current_closing_date: "2026-12-03",
+            current_due_date: "2026-12-10",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/categories")) return jsonResp({ categories: [] });
+      if (url.endsWith("/api/v1/entities")) return jsonResp({ entities: [] });
+      if (url.endsWith("/api/v1/subscriptions")) return jsonResp({ subscriptions: [] });
+      if (url.endsWith("/api/v1/card_transactions/21077")) {
+        return jsonResp({
+          transaction: {
+            id: 21077,
+            context_id: 1,
+            user_card_id: 5,
+            description: "Hardware Store",
+            comment: "Split receipt",
+            date: "2026-12-15T15:00",
+            month: 12,
+            year: 2026,
+            starting_price: -12000,
+            price: -12000,
+            paid: false,
+            card_installments_count: 2,
+          },
+          installments: [
+            {
+              id: 801,
+              cash_transaction_id: 901,
+              number: 1,
+              date: "2026-12-15",
+              month: 12,
+              year: 2026,
+              starting_price: -6000,
+              price: -6000,
+              paid: true,
+              card_installments_count: 2,
+            },
+            {
+              id: 802,
+              cash_transaction_id: 902,
+              number: 2,
+              date: "2027-01-15",
+              month: 1,
+              year: 2027,
+              starting_price: -6000,
+              price: -6000,
+              paid: false,
+              card_installments_count: 2,
+            },
+          ],
+          categories: [
+            {
+              id: 10,
+              category_name: "Home",
+              built_in: false,
+              colour: "#0ea5e9",
+              resolved_text_colour: "#ffffff",
+              parent_category_id: null,
+              parent_category_name: null,
+              parent_built_in: false,
+            },
+          ],
+          entities: [
+            {
+              id: 7,
+              entity_name: "Bob",
+              avatar_name: "people/1.png",
+              exchanges_count: 1,
+              price_to_be_returned: 3000,
+              exchange_bound_type: "card_bound",
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/v1/line_items")) {
+        return jsonResp({
+          line_items: [
+            {
+              id: 1,
+              transactable_type: "CardTransaction",
+              transactable_id: 21077,
+              description: "Drill Bit Set",
+              item_kind: "product",
+              price: -12000,
+              comment: null,
+              friend_notification_intent: null,
+              category_id: 10,
+              category_name: "Home",
+              entity_id: null,
+              entity_name: null,
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/v1/attachments")) {
+        return jsonResp({
+          attachments: [
+            {
+              id: 44,
+              blob_id: 88,
+              name: "receipts",
+              record_type: "CardTransaction",
+              record_id: 21077,
+              filename: "nota-fiscal.pdf",
+              content_type: "application/pdf",
+              byte_size: 4096,
+              checksum: null,
+              created_at: "2026-12-15T18:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/v1/entity_transactions")) {
+        return jsonResp({
+          entity_transactions: [
+            {
+              id: 55,
+              entity_id: 7,
+              transactable_type: "CardTransaction",
+              transactable_id: 21077,
+              is_payer: false,
+              status: "partial",
+              price: 3000,
+              price_to_be_returned: 3000,
+              exchanges_count: 1,
+              loan_return_percentage: 25,
+              exchanges: [
+                {
+                  id: 77,
+                  entity_transaction_id: 55,
+                  cash_transaction_id: 950,
+                  bound_type: "card_bound",
+                  exchange_type: "lend_request",
+                  number: 1,
+                  starting_price: 3000,
+                  price: 3000,
+                  date: "2026-12-15",
+                  month: 12,
+                  year: 2026,
+                },
+              ],
+            },
+          ],
+        });
+      }
+      return jsonResp({});
+    });
+
+    renderWithProviders(<CardTransactionsPage view="show" transactionId={21077} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Hardware Store" })).toBeInTheDocument();
+    });
+    expect(screen.getByText("Partially paid")).toBeInTheDocument();
+    expect(screen.getByText("Composite")).toBeInTheDocument();
+    expect(screen.getByText("Line Items Breakdown (1)")).toBeInTheDocument();
+    expect(screen.getByText("Drill Bit Set")).toBeInTheDocument();
+    expect(screen.getByText("Installments & Invoices")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "#901" })).toHaveAttribute("href", "/cash/901");
+    expect(screen.getByText("Attachments (1)")).toBeInTheDocument();
+    expect(screen.getByText("nota-fiscal.pdf")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Cash #950" })).toHaveAttribute("href", "/cash/950");
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(screen.getByRole("dialog", { name: "Confirm deletion" })).toBeInTheDocument();
   });
 });
