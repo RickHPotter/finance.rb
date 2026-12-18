@@ -285,14 +285,14 @@ export function TransactionInstallmentsSection({
             <div
               key={inst.key}
               className={cn(
-                "shrink-0 space-y-1.5 rounded-xl border bg-card p-2 shadow-xs transition-shadow hover:shadow-sm",
+                "shrink-0 space-y-1 rounded-md border bg-card p-1 shadow-xs transition-shadow hover:shadow-sm",
                 !expanded && "w-56",
                 inst.locked
                   ? "border-emerald-400/70 dark:border-emerald-500/50"
                   : "border-red-300/80 dark:border-red-500/40",
               )}
             >
-              <div className="flex items-center justify-between rounded-lg border border-border bg-muted/50 px-2 py-1 text-xs">
+              <div className="flex items-center justify-between rounded-sm border border-border bg-muted/50 px-1.5 py-1 text-xs">
                 <button
                   type="button"
                   disabled={inst.locked}
@@ -340,11 +340,11 @@ export function TransactionInstallmentsSection({
                 </button>
               </div>
 
-              <div className="space-y-1.5">
-                <div className="rounded-lg border border-border/70 bg-muted/25 px-2.5 py-1.5 font-mono text-xs text-muted-foreground">
+              <div className="space-y-1">
+                <div className="rounded-sm border border-border/70 bg-muted/25 px-2 py-1 font-mono text-xs text-muted-foreground">
                   {inst.date}
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1">
                   {onChangeItemPrice && !inst.locked ? (
                     <input
                       type="text"
@@ -358,12 +358,12 @@ export function TransactionInstallmentsSection({
                         const abs = digits ? Number.parseInt(digits, 10) : 0;
                         onChangeItemPrice(inst.key, neg ? -abs : abs);
                       }}
-                      className="h-9 min-w-0 flex-1 rounded-lg border border-border/80 bg-background px-2.5 py-1 font-mono text-xs font-semibold text-foreground focus-visible:border-sky-500/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/25"
+                      className="h-9 min-w-0 flex-1 rounded-sm border border-border/80 bg-background px-2 py-1 font-mono text-xs font-semibold text-foreground focus-visible:border-sky-500/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/25"
                     />
                   ) : (
                     <div
                       className={cn(
-                        "flex h-9 flex-1 items-center rounded-lg border border-border/80 px-2.5 font-mono text-xs font-semibold",
+                        "flex h-9 flex-1 items-center rounded-sm border border-border/80 px-2 font-mono text-xs font-semibold",
                         inst.locked ? "bg-muted/40 text-muted-foreground" : "bg-background text-foreground",
                       )}
                     >
@@ -380,7 +380,7 @@ export function TransactionInstallmentsSection({
                       }))
                     }
                     className={cn(
-                      "flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-colors",
+                      "flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-sm border transition-colors",
                       inst.locked
                         ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
                         : "border-red-500/50 bg-red-500/10 text-red-700 hover:bg-red-500/20 dark:text-red-300",

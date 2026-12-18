@@ -954,13 +954,13 @@ export function EntityExchangeModal({
                         <div
                           key={`${group.key}-ex-${idx}`}
                           className={cn(
-                            "space-y-1.5 rounded-xl border bg-card p-2 shadow-xs transition-shadow hover:shadow-sm",
+                            "space-y-1 rounded-md border bg-card p-1 shadow-xs transition-shadow hover:shadow-sm",
                             isLocked
                               ? "border-emerald-400/70 dark:border-emerald-500/50"
                               : "border-red-300/80 dark:border-red-500/40",
                           )}
                         >
-                          <div className="flex items-center justify-between rounded-lg border border-border bg-muted/50 px-2 py-1 text-xs">
+                          <div className="flex items-center justify-between rounded-sm border border-border bg-muted/50 px-1.5 py-1 text-xs">
                             <button
                               type="button"
                               disabled={isLocked}
@@ -1063,10 +1063,10 @@ export function EntityExchangeModal({
                                 ),
                               }));
                             }}
-                            className="h-9 font-mono text-xs"
+                            className="h-9 rounded-sm font-mono text-xs"
                           />
 
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1">
                             <div className="min-w-0 flex-1">
                               <CurrencyInput
                                 id={`et-${group.key}-ex-price-${idx}`}
@@ -1108,7 +1108,7 @@ export function EntityExchangeModal({
                                     : "Lock"
                               }
                               className={cn(
-                                "h-10 w-10 shrink-0 px-0",
+                                "h-10 w-10 shrink-0 rounded-sm px-0",
                                 isLocked
                                   ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
                                   : "border-red-500/50 bg-red-500/10 text-red-700 hover:bg-red-500/20 dark:text-red-300",
