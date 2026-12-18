@@ -83,7 +83,7 @@ export function OutdoorInput({
       value={value}
       placeholder={effectivePlaceholder}
       className={cn(
-        "w-full rounded-lg border border-transparent bg-transparent px-4 py-3 text-center text-ellipsis text-2xl font-extrabold text-foreground sm:tracking-tight lg:text-3xl xl:text-4xl 2xl:text-5xl placeholder:text-muted-foreground/50 focus:border-transparent focus:outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-60 dark:border-transparent dark:bg-transparent dark:font-semibold dark:text-slate-100 dark:placeholder:text-slate-600",
+        "w-full rounded-lg border border-transparent bg-transparent px-4 py-3 text-center text-ellipsis text-2xl font-extrabold text-foreground sm:tracking-tight lg:text-3xl xl:text-4xl 2xl:text-5xl placeholder:text-slate-600 focus:border-transparent focus:outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-60 dark:border-transparent dark:bg-transparent dark:font-semibold dark:text-slate-100 dark:placeholder:text-slate-700",
         className,
       )}
       {...props}

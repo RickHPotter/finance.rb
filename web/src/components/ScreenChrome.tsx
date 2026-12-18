@@ -103,7 +103,7 @@ export function FormScreenShell({
   return (
     <div className="w-full space-y-4">
       <Card className="w-full">
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-4">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/60 px-6 py-2.5">
           <div className="flex items-center gap-2.5">
             {mode ? (
               <FormModeBadge mode={mode} />
@@ -126,7 +126,7 @@ export function FormScreenShell({
             <span>{t.backLabel}</span>
           </SafeLink>
         </CardHeader>
-        <CardContent className="pt-5">{children}</CardContent>
+        <CardContent className="pt-4">{children}</CardContent>
       </Card>
     </div>
   );
