@@ -51,7 +51,7 @@ C2
 Done (`ShowDashboardShell`, Active/Inclusive/First Installment Only badges, History/View in list/Edit/Duplicate/ConfirmDeleteDialog actions, Summary + Categories/Entities allocations, Definition section, Consumption + Period Progress bars, and matched Transactions breakdown table).
 
 C3
-Done (`ShowDashboardShell`, Ordinary Investment vs Piggy Bank Valuation + Reference Month badges, History/View Projection or Piggy Bank Return/Edit/Duplicate/ConfirmDeleteDialog actions, Summary, and Linked Cash Projection / Piggy Bank Return section with Categories/Entities).
+Done (`ShowDashboardShell`, Ordinary Investment vs Piggy Bank Valuation + Investment Type + Reference Month badges, History/View Projection or Piggy Bank Return/Edit/Duplicate/ConfirmDeleteDialog actions, 4-stat Summary with sign-tinted amount, streamlined Linked Cash Projection / Piggy Bank Return card with valuation breakdown & pill allocations, and Month Entries sibling table).
 
 C4
 Done (`ShowDashboardShell`, status/kind badges, History/Edit/Lifecycle Pause-Resume-Finish/ConfirmDeleteDialog actions, Summary with Derived Total & linked transaction counts + Main Category/Categories/Entities allocations, Open Transactions table with due badges, and Paid History table).

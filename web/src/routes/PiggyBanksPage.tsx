@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CalendarDays, Copy, Eye, History, Pencil, Plus, Scale, Trash2, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, Copy, Eye, History, Pencil, Plus, Scale, Trash2, User, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   buildAvailableYears,
@@ -183,6 +183,27 @@ export function PiggyBanksPage({
     queryKey: ["cash_transaction", linkedCashId],
     queryFn: () => fetchCashTransaction(linkedCashId!),
     enabled: linkedCashId !== undefined,
+  });
+  const siblingInvestmentsQuery = useQuery({
+    queryKey: [
+      "investments",
+      "show-siblings",
+      detailQuery.data?.year,
+      detailQuery.data?.month,
+      detailQuery.data?.user_bank_account_id,
+      detailQuery.data?.investment_type_id,
+    ],
+    queryFn: () =>
+      listInvestments({
+        year: detailQuery.data!.year,
+        month: detailQuery.data!.month,
+        user_bank_account_ids: [detailQuery.data!.user_bank_account_id],
+        investment_type_ids: [detailQuery.data!.investment_type_id],
+      }),
+    enabled:
+      view === "show" &&
+      Boolean(detailQuery.data) &&
+      !detailQuery.data?.piggy_bank_return_cash_transaction_id,
   });
 
   const latestForPairQuery = useQuery({
@@ -622,6 +643,8 @@ export function PiggyBanksPage({
         )
       : "-";
     const linkedCash = linkedCashQuery.data;
+    const siblingEntries = siblingInvestmentsQuery.data?.investments ?? [];
+    const siblingTotalCents = siblingEntries.reduce((acc, item) => acc + item.price, 0);
 
     return (
       <div className="w-full space-y-4">
@@ -644,6 +667,9 @@ export function PiggyBanksPage({
                     : isPt
                       ? "Investimento Comum"
                       : "Ordinary Investment"}
+                </span>
+                <span className="rounded-full border border-sky-300 bg-sky-100 px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-sky-900 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-200">
+                  {inv.investment_type_name}
                 </span>
                 <span className="rounded-full border border-border bg-muted px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-foreground">
                   {monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1)}
@@ -708,10 +734,20 @@ export function PiggyBanksPage({
             }
           >
             <ShowSectionCard title={isPt ? "Resumo" : "Summary"}>
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <ShowStatCard
                   label={isValuation ? (isPt ? "Ajuste" : "Adjustment") : t.amountLabel}
-                  value={formatCents(inv.price, intlLocale)}
+                  value={
+                    <span
+                      className={
+                        inv.price >= 0
+                          ? "text-emerald-700 dark:text-emerald-300"
+                          : "text-rose-700 dark:text-rose-300"
+                      }
+                    >
+                      {formatCents(inv.price, intlLocale)}
+                    </span>
+                  }
                   emphasis
                 />
                 <ShowStatCard
@@ -730,10 +766,6 @@ export function PiggyBanksPage({
                   }
                 />
                 <ShowStatCard label={t.dateLabel} value={formatShorterDate(inv.date, locale)} />
-                <ShowStatCard
-                  label={isPt ? "Mês de Referência" : "Reference Month"}
-                  value={monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1)}
-                />
               </div>
             </ShowSectionCard>
 
@@ -754,32 +786,19 @@ export function PiggyBanksPage({
                 </p>
               ) : (
                 <div className="space-y-4">
-                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    <ShowStatCard
-                      label={t.descriptionLabel}
-                      value={
-                        <SafeLink
-                          to={`/cash/${linkedCash.transaction.id}`}
-                          className="text-sky-700 hover:underline dark:text-sky-400"
-                        >
-                          {linkedCash.transaction.description}
-                        </SafeLink>
-                      }
-                    />
-                    <ShowStatCard
-                      label={t.amountLabel}
-                      value={formatCents(linkedCash.transaction.price, intlLocale)}
-                      emphasis
-                    />
-                    <ShowStatCard
-                      label={t.dateLabel}
-                      value={formatShorterDate(linkedCash.transaction.date, locale)}
-                    />
-                    <ShowStatCard
-                      label="Status"
-                      value={
+                  <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0 space-y-1">
+                      <SafeLink
+                        to={`/cash/${linkedCash.transaction.id}`}
+                        className="block truncate text-sm font-bold text-sky-700 hover:underline dark:text-sky-400"
+                      >
+                        {linkedCash.transaction.description}
+                      </SafeLink>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <span>{formatShorterDate(linkedCash.transaction.date, locale)}</span>
+                        <span>·</span>
                         <span
-                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold ${
                             linkedCash.transaction.paid
                               ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
                               : "bg-rose-100 text-rose-900 dark:bg-rose-950/60 dark:text-rose-200"
@@ -787,9 +806,55 @@ export function PiggyBanksPage({
                         >
                           {linkedCash.transaction.paid ? t.paidBadge : t.unpaidBadge}
                         </span>
-                      }
-                    />
+                      </div>
+                    </div>
+                    <div className="shrink-0 font-mono text-base font-black text-foreground">
+                      {formatCents(linkedCash.transaction.price, intlLocale)}
+                    </div>
                   </div>
+
+                  {isValuation && linkedCash.piggy_bank_return_summary && (
+                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                      <ShowStatCard
+                        label={isPt ? "Principal" : "Baseline"}
+                        value={formatCents(
+                          linkedCash.piggy_bank_return_summary.baseline_cents,
+                          intlLocale,
+                        )}
+                      />
+                      <ShowStatCard
+                        label={
+                          isPt
+                            ? `Ajustes (${linkedCash.piggy_bank_return_summary.valuations.length})`
+                            : `Adjustments (${linkedCash.piggy_bank_return_summary.valuations.length})`
+                        }
+                        value={formatCents(
+                          linkedCash.piggy_bank_return_summary.adjustments_cents,
+                          intlLocale,
+                        )}
+                      />
+                      <ShowStatCard
+                        label={isPt ? "Retorno Pago" : "Paid Return"}
+                        value={formatCents(
+                          linkedCash.installments
+                            .filter((i) => i.paid)
+                            .reduce((acc, i) => acc + i.price, 0),
+                          intlLocale,
+                        )}
+                      />
+                      <ShowStatCard
+                        label={t.remainingLabel}
+                        value={formatCents(
+                          linkedCash.transaction.price -
+                            linkedCash.installments
+                              .filter((i) => i.paid)
+                              .reduce((acc, i) => acc + i.price, 0),
+                          intlLocale,
+                        )}
+                        emphasis
+                      />
+                    </div>
+                  )}
 
                   <div className="grid gap-3 border-t border-border pt-4 xl:grid-cols-2">
                     <div className="rounded-2xl border border-border bg-card px-4 py-3">
@@ -806,7 +871,7 @@ export function PiggyBanksPage({
                             <SafeLink
                               key={cat.id}
                               to={`/categories/${cat.id}`}
-                              className="inline-flex min-h-9 items-center rounded-md border border-black/15 px-2.5 py-1 text-xs font-semibold hover:opacity-85"
+                              className="inline-flex items-center rounded-full border border-current/20 px-2.5 py-1 text-xs font-semibold tracking-wide hover:opacity-85"
                               style={{
                                 backgroundColor: cat.colour,
                                 color: cat.resolved_text_colour,
@@ -833,14 +898,18 @@ export function PiggyBanksPage({
                             <SafeLink
                               key={ent.id}
                               to={`/entities/${ent.id}`}
-                              className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-semibold hover:bg-muted"
+                              className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/50 px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted"
                             >
-                              {ent.avatar_name && (
+                              {ent.avatar_name ? (
                                 <img
                                   src={`/avatars/${ent.avatar_name}`}
                                   alt=""
-                                  className="h-5 w-5 rounded-full border border-border bg-white object-cover"
+                                  className="h-4 w-4 shrink-0 rounded-full border border-border bg-white object-cover"
                                 />
+                              ) : (
+                                <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
+                                  <User className="h-2.5 w-2.5" aria-hidden="true" />
+                                </span>
                               )}
                               <span>{ent.entity_name}</span>
                             </SafeLink>
@@ -852,6 +921,70 @@ export function PiggyBanksPage({
                 </div>
               )}
             </ShowSectionCard>
+
+            {!isValuation && siblingEntries.length > 0 && (
+              <ShowSectionCard
+                title={`${isPt ? "Lançamentos do Mês" : "Month Entries"} (${siblingEntries.length})`}
+              >
+                <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+                  <table className="w-full border-collapse text-sm">
+                    <thead>
+                      <tr className="bg-zinc-950 text-[11px] font-bold uppercase tracking-[0.16em] text-white dark:bg-zinc-900">
+                        <th className="w-28 px-3 py-2.5 text-left">{t.dateLabel}</th>
+                        <th className="px-3 py-2.5 text-left">{t.descriptionLabel}</th>
+                        <th className="w-32 px-3 py-2.5 text-right">{t.amountLabel}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/70">
+                      {siblingEntries.map((entry) => {
+                        const isCurrent = entry.id === inv.id;
+                        return (
+                          <tr
+                            key={entry.id}
+                            className={isCurrent ? "bg-muted/40" : "hover:bg-muted/30"}
+                          >
+                            <td className="px-3 py-2 text-xs whitespace-nowrap">
+                              {formatShorterDate(entry.date, locale)}
+                            </td>
+                            <td className="px-3 py-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <SafeLink
+                                  to={`/piggy-banks/${entry.id}`}
+                                  className="font-semibold text-sky-700 hover:underline dark:text-sky-400"
+                                >
+                                  {entry.description || `#${entry.id}`}
+                                </SafeLink>
+                                {isCurrent && (
+                                  <span className="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200">
+                                    {isPt ? "Atual" : "Current"}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono font-bold whitespace-nowrap">
+                              {formatCents(entry.price, intlLocale)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t border-border bg-muted/40 font-semibold">
+                        <td
+                          colSpan={2}
+                          className="px-3 py-2 text-right text-xs uppercase tracking-wider"
+                        >
+                          Total
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono font-bold">
+                          {formatCents(siblingTotalCents, intlLocale)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </ShowSectionCard>
+            )}
           </ShowDashboardShell>
         ) : (
           <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">
