@@ -1192,31 +1192,44 @@ export function CashTransactionsPage({
                     defaultOpen
                   >
                     <div className="space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="grid flex-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                          <ShowStatCard
-                            label={isPt ? "Principal" : "Baseline"}
-                            value={formatCents(pb.baseline_cents, intlLocale)}
-                          />
-                          <ShowStatCard
-                            label={
-                              isPt
-                                ? `Ajustes (${pb.valuations.length})`
-                                : `Adjustments (${pb.valuations.length})`
-                            }
-                            value={formatCents(pb.adjustments_cents, intlLocale)}
-                          />
-                          <ShowStatCard
-                            label={isPt ? "Retorno Pago" : "Paid Return"}
-                            value={formatCents(paidReturnCents, intlLocale)}
-                          />
-                          <ShowStatCard
-                            label={t.remainingLabel}
-                            value={formatCents(remainingCents, intlLocale)}
-                            emphasis
-                          />
-                        </div>
-                        {hasUnpaidInstallment && (
+                      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                        <ShowStatCard
+                          label={isPt ? "Principal" : "Baseline"}
+                          value={formatCents(pb.baseline_cents, intlLocale)}
+                        />
+                        <ShowStatCard
+                          label={
+                            isPt
+                              ? `Ajustes (${pb.valuations.length})`
+                              : `Adjustments (${pb.valuations.length})`
+                          }
+                          value={formatCents(pb.adjustments_cents, intlLocale)}
+                        />
+                        <ShowStatCard
+                          label={isPt ? "Retorno Pago" : "Paid Return"}
+                          value={formatCents(paidReturnCents, intlLocale)}
+                        />
+                        <ShowStatCard
+                          label={t.remainingLabel}
+                          value={formatCents(remainingCents, intlLocale)}
+                          emphasis
+                        />
+                      </div>
+
+                      {hasUnpaidInstallment && (
+                        <div className="flex flex-col gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-foreground">
+                              {isPt
+                                ? "Conciliar rendimento líquido observado"
+                                : "Reconcile observed net balance"}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {isPt
+                                ? "Atualize o retorno projetado com base no saldo líquido real."
+                                : "Adjust the projected return to match the real net balance."}
+                            </p>
+                          </div>
                           <Button
                             type="button"
                             size="sm"
@@ -1228,8 +1241,8 @@ export function CashTransactionsPage({
                               {isPt ? "Conciliar Saldo" : "Reconcile Valuation"}
                             </span>
                           </Button>
-                        )}
-                      </div>
+                        </div>
+                      )}
 
                       {pb.valuations.length > 0 && (
                         <div className="max-h-56 overflow-y-auto rounded-2xl border border-border bg-card">
@@ -1541,47 +1554,49 @@ export function CashTransactionsPage({
                 </p>
               ) : (
                 <div className="space-y-3">
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {links.subscription && (
-                      <SafeLink
-                        to={`/subscriptions/${links.subscription.id}`}
-                        className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
-                      >
-                        <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
-                          {isPt ? "Assinatura" : "Subscription"}
-                        </div>
-                        <div className="mt-0.5 font-bold text-foreground">
-                          {links.subscription.description}
-                        </div>
-                      </SafeLink>
-                    )}
-                    {links.reference && (
-                      <SafeLink
-                        to={linkHrefForTyped(links.reference.record_type, links.reference.id)}
-                        className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
-                      >
-                        <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
-                          {isPt ? "Referência" : "Reference"}
-                        </div>
-                        <div className="mt-0.5 font-bold text-foreground">
-                          {links.reference.description}
-                        </div>
-                      </SafeLink>
-                    )}
-                    {links.piggy_bank_return && (
-                      <SafeLink
-                        to={`/cash/${links.piggy_bank_return.id}`}
-                        className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
-                      >
-                        <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
-                          {isPt ? "Retorno de Cofrinho" : "Piggy Bank Return"}
-                        </div>
-                        <div className="mt-0.5 font-bold text-foreground">
-                          {links.piggy_bank_return.description}
-                        </div>
-                      </SafeLink>
-                    )}
-                  </div>
+                  {(links.subscription || links.reference || links.piggy_bank_return) && (
+                    <div className="flex flex-col gap-2">
+                      {links.subscription && (
+                        <SafeLink
+                          to={`/subscriptions/${links.subscription.id}`}
+                          className="block w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                        >
+                          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                            {isPt ? "Assinatura" : "Subscription"}
+                          </div>
+                          <div className="mt-0.5 font-bold text-foreground">
+                            {links.subscription.description}
+                          </div>
+                        </SafeLink>
+                      )}
+                      {links.reference && (
+                        <SafeLink
+                          to={linkHrefForTyped(links.reference.record_type, links.reference.id)}
+                          className="block w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                        >
+                          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                            {isPt ? "Referência" : "Reference"}
+                          </div>
+                          <div className="mt-0.5 font-bold text-foreground">
+                            {links.reference.description}
+                          </div>
+                        </SafeLink>
+                      )}
+                      {links.piggy_bank_return && (
+                        <SafeLink
+                          to={`/cash/${links.piggy_bank_return.id}`}
+                          className="block w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                        >
+                          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                            {isPt ? "Retorno de Cofrinho" : "Piggy Bank Return"}
+                          </div>
+                          <div className="mt-0.5 font-bold text-foreground">
+                            {links.piggy_bank_return.description}
+                          </div>
+                        </SafeLink>
+                      )}
+                    </div>
+                  )}
 
                   {links.piggy_bank_contributions.length > 0 && (
                     <div className="space-y-2">
@@ -1590,12 +1605,12 @@ export function CashTransactionsPage({
                           ? `Aportes de Cofrinho (${links.piggy_bank_contributions.length})`
                           : `Piggy Bank Contributions (${links.piggy_bank_contributions.length})`}
                       </p>
-                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      <div className="flex flex-col gap-2">
                         {links.piggy_bank_contributions.map((c) => (
                           <SafeLink
                             key={c.id}
                             to={`/cash/${c.id}`}
-                            className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                            className="block w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
                           >
                             <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
                               {isPt ? "Aporte" : "Contribution"}
@@ -1614,12 +1629,12 @@ export function CashTransactionsPage({
                           ? `Dependentes de Referência (${links.descendants.length})`
                           : `Reference Descendants (${links.descendants.length})`}
                       </p>
-                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      <div className="flex flex-col gap-2">
                         {links.descendants.map((desc) => (
                           <SafeLink
                             key={`${desc.record_type}-${desc.id}`}
                             to={linkHrefForTyped(desc.record_type, desc.id)}
-                            className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                            className="block w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
                           >
                             <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
                               {linkLabelForTyped(desc.record_type)}

@@ -1265,47 +1265,49 @@ export function CardTransactionsPage({
                 </p>
               ) : (
                 <div className="space-y-3">
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {links.subscription && (
-                      <SafeLink
-                        to={`/subscriptions/${links.subscription.id}`}
-                        className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
-                      >
-                        <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
-                          {isPt ? "Assinatura" : "Subscription"}
-                        </div>
-                        <div className="mt-0.5 font-bold text-foreground">
-                          {links.subscription.description}
-                        </div>
-                      </SafeLink>
-                    )}
-                    {links.advance_cash_transaction && (
-                      <SafeLink
-                        to={`/cash/${links.advance_cash_transaction.id}`}
-                        className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
-                      >
-                        <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
-                          {isPt ? "Adiantamento em Caixa" : "Advance Cash Transaction"}
-                        </div>
-                        <div className="mt-0.5 font-bold text-foreground">
-                          {links.advance_cash_transaction.description}
-                        </div>
-                      </SafeLink>
-                    )}
-                    {links.reference && (
-                      <SafeLink
-                        to={linkHrefForTyped(links.reference.record_type, links.reference.id)}
-                        className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
-                      >
-                        <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
-                          {isPt ? "Referência" : "Reference"}
-                        </div>
-                        <div className="mt-0.5 font-bold text-foreground">
-                          {links.reference.description}
-                        </div>
-                      </SafeLink>
-                    )}
-                  </div>
+                  {(links.subscription || links.advance_cash_transaction || links.reference) && (
+                    <div className="flex flex-col gap-2">
+                      {links.subscription && (
+                        <SafeLink
+                          to={`/subscriptions/${links.subscription.id}`}
+                          className="block w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                        >
+                          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                            {isPt ? "Assinatura" : "Subscription"}
+                          </div>
+                          <div className="mt-0.5 font-bold text-foreground">
+                            {links.subscription.description}
+                          </div>
+                        </SafeLink>
+                      )}
+                      {links.advance_cash_transaction && (
+                        <SafeLink
+                          to={`/cash/${links.advance_cash_transaction.id}`}
+                          className="block w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                        >
+                          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                            {isPt ? "Adiantamento em Caixa" : "Advance Cash Transaction"}
+                          </div>
+                          <div className="mt-0.5 font-bold text-foreground">
+                            {links.advance_cash_transaction.description}
+                          </div>
+                        </SafeLink>
+                      )}
+                      {links.reference && (
+                        <SafeLink
+                          to={linkHrefForTyped(links.reference.record_type, links.reference.id)}
+                          className="block w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                        >
+                          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                            {isPt ? "Referência" : "Reference"}
+                          </div>
+                          <div className="mt-0.5 font-bold text-foreground">
+                            {links.reference.description}
+                          </div>
+                        </SafeLink>
+                      )}
+                    </div>
+                  )}
 
                   {links.descendants.length > 0 && (
                     <div className="space-y-2">
@@ -1314,12 +1316,12 @@ export function CardTransactionsPage({
                           ? `Dependentes de Referência (${links.descendants.length})`
                           : `Reference Descendants (${links.descendants.length})`}
                       </p>
-                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      <div className="flex flex-col gap-2">
                         {links.descendants.map((desc) => (
                           <SafeLink
                             key={`${desc.record_type}-${desc.id}`}
                             to={linkHrefForTyped(desc.record_type, desc.id)}
-                            className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                            className="block w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
                           >
                             <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
                               {linkLabelForTyped(desc.record_type)}
