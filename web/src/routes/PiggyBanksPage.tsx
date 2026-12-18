@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CalendarDays, Copy, Eye, History, Pencil, Plus, Scale, Trash2, User, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, Copy, Eye, History, Pencil, Plus, Scale, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   buildAvailableYears,
@@ -188,15 +188,12 @@ export function PiggyBanksPage({
     queryKey: [
       "investments",
       "show-siblings",
-      detailQuery.data?.year,
-      detailQuery.data?.month,
       detailQuery.data?.user_bank_account_id,
       detailQuery.data?.investment_type_id,
     ],
     queryFn: () =>
       listInvestments({
-        year: detailQuery.data!.year,
-        month: detailQuery.data!.month,
+        all_month_years: true,
         user_bank_account_ids: [detailQuery.data!.user_bank_account_id],
         investment_type_ids: [detailQuery.data!.investment_type_id],
       }),
@@ -643,8 +640,29 @@ export function PiggyBanksPage({
         )
       : "-";
     const linkedCash = linkedCashQuery.data;
-    const siblingEntries = siblingInvestmentsQuery.data?.investments ?? [];
-    const siblingTotalCents = siblingEntries.reduce((acc, item) => acc + item.price, 0);
+    const siblingGroups = (() => {
+      const entries = siblingInvestmentsQuery.data?.investments ?? [];
+      const byMonth = new Map<
+        number,
+        { monthYear: number; year: number; month: number; items: InvestmentDto[] }
+      >();
+      for (const entry of entries) {
+        const key = entry.year * 100 + entry.month;
+        let group = byMonth.get(key);
+        if (!group) {
+          group = { monthYear: key, year: entry.year, month: entry.month, items: [] };
+          byMonth.set(key, group);
+        }
+        group.items.push(entry);
+      }
+      return Array.from(byMonth.values())
+        .sort((a, b) => b.monthYear - a.monthYear)
+        .map((g) => ({
+          ...g,
+          items: g.items.sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id),
+          totalCents: g.items.reduce((acc, item) => acc + item.price, 0),
+        }));
+    })();
 
     return (
       <div className="w-full space-y-4">
@@ -871,7 +889,7 @@ export function PiggyBanksPage({
                             <SafeLink
                               key={cat.id}
                               to={`/categories/${cat.id}`}
-                              className="inline-flex items-center rounded-full border border-current/20 px-2.5 py-1 text-xs font-semibold tracking-wide hover:opacity-85"
+                              className="inline-flex min-h-9 items-center rounded-md border border-black/15 px-2.5 py-1 text-xs font-semibold hover:opacity-85"
                               style={{
                                 backgroundColor: cat.colour,
                                 color: cat.resolved_text_colour,
@@ -898,18 +916,14 @@ export function PiggyBanksPage({
                             <SafeLink
                               key={ent.id}
                               to={`/entities/${ent.id}`}
-                              className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/50 px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted"
+                              className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-semibold hover:bg-muted"
                             >
-                              {ent.avatar_name ? (
+                              {ent.avatar_name && (
                                 <img
                                   src={`/avatars/${ent.avatar_name}`}
                                   alt=""
-                                  className="h-4 w-4 shrink-0 rounded-full border border-border bg-white object-cover"
+                                  className="h-5 w-5 rounded-full border border-border bg-white object-cover"
                                 />
-                              ) : (
-                                <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
-                                  <User className="h-2.5 w-2.5" aria-hidden="true" />
-                                </span>
                               )}
                               <span>{ent.entity_name}</span>
                             </SafeLink>
@@ -922,69 +936,80 @@ export function PiggyBanksPage({
               )}
             </ShowSectionCard>
 
-            {!isValuation && siblingEntries.length > 0 && (
-              <ShowSectionCard
-                title={`${isPt ? "Lançamentos do Mês" : "Month Entries"} (${siblingEntries.length})`}
-              >
-                <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-                  <table className="w-full border-collapse text-sm">
-                    <thead>
-                      <tr className="bg-zinc-950 text-[11px] font-bold uppercase tracking-[0.16em] text-white dark:bg-zinc-900">
-                        <th className="w-28 px-3 py-2.5 text-left">{t.dateLabel}</th>
-                        <th className="px-3 py-2.5 text-left">{t.descriptionLabel}</th>
-                        <th className="w-32 px-3 py-2.5 text-right">{t.amountLabel}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/70">
-                      {siblingEntries.map((entry) => {
-                        const isCurrent = entry.id === inv.id;
-                        return (
-                          <tr
-                            key={entry.id}
-                            className={isCurrent ? "bg-muted/40" : "hover:bg-muted/30"}
-                          >
-                            <td className="px-3 py-2 text-xs whitespace-nowrap">
-                              {formatShorterDate(entry.date, locale)}
+            {!isValuation &&
+              siblingGroups.map((group, idx) => {
+                const groupLabelRaw = new Intl.DateTimeFormat(intlLocale, {
+                  month: "long",
+                  year: "numeric",
+                }).format(new Date(group.year, group.month - 1, 1));
+                const groupLabel =
+                  groupLabelRaw.charAt(0).toUpperCase() + groupLabelRaw.slice(1);
+                return (
+                  <ShowSectionCard
+                    key={group.monthYear}
+                    title={`${groupLabel} (${group.items.length})`}
+                    defaultOpen={idx === 0}
+                  >
+                    <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+                      <table className="w-full border-collapse text-sm">
+                        <thead>
+                          <tr className="bg-zinc-950 text-[11px] font-bold uppercase tracking-[0.16em] text-white dark:bg-zinc-900">
+                            <th className="w-28 px-3 py-2.5 text-left">{t.dateLabel}</th>
+                            <th className="px-3 py-2.5 text-left">{t.descriptionLabel}</th>
+                            <th className="w-32 px-3 py-2.5 text-right">{t.amountLabel}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/70">
+                          {group.items.map((entry) => {
+                            const isViewed = entry.id === inv.id;
+                            return (
+                              <tr
+                                key={entry.id}
+                                className={isViewed ? "bg-muted/40" : "hover:bg-muted/30"}
+                              >
+                                <td className="px-3 py-2 text-xs whitespace-nowrap">
+                                  {formatShorterDate(entry.date, locale)}
+                                </td>
+                                <td className="px-3 py-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <SafeLink
+                                      to={`/piggy-banks/${entry.id}`}
+                                      className="font-semibold text-sky-700 hover:underline dark:text-sky-400"
+                                    >
+                                      {entry.description || `#${entry.id}`}
+                                    </SafeLink>
+                                    {isViewed && (
+                                      <span className="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200">
+                                        {isPt ? "Este lançamento" : "This entry"}
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono font-bold whitespace-nowrap">
+                                  {formatCents(entry.price, intlLocale)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                        <tfoot>
+                          <tr className="border-t border-border bg-muted/40 font-semibold">
+                            <td
+                              colSpan={2}
+                              className="px-3 py-2 text-right text-xs uppercase tracking-wider"
+                            >
+                              Total
                             </td>
-                            <td className="px-3 py-2">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <SafeLink
-                                  to={`/piggy-banks/${entry.id}`}
-                                  className="font-semibold text-sky-700 hover:underline dark:text-sky-400"
-                                >
-                                  {entry.description || `#${entry.id}`}
-                                </SafeLink>
-                                {isCurrent && (
-                                  <span className="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200">
-                                    {isPt ? "Atual" : "Current"}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td className="px-3 py-2 text-right font-mono font-bold whitespace-nowrap">
-                              {formatCents(entry.price, intlLocale)}
+                            <td className="px-3 py-2 text-right font-mono font-bold">
+                              {formatCents(group.totalCents, intlLocale)}
                             </td>
                           </tr>
-                        );
-                      })}
-                    </tbody>
-                    <tfoot>
-                      <tr className="border-t border-border bg-muted/40 font-semibold">
-                        <td
-                          colSpan={2}
-                          className="px-3 py-2 text-right text-xs uppercase tracking-wider"
-                        >
-                          Total
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono font-bold">
-                          {formatCents(siblingTotalCents, intlLocale)}
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              </ShowSectionCard>
-            )}
+                        </tfoot>
+                      </table>
+                    </div>
+                  </ShowSectionCard>
+                );
+              })}
           </ShowDashboardShell>
         ) : (
           <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">
