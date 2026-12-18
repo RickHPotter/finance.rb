@@ -1,0 +1,82 @@
+A1. Data - Accounts
+A2. Data - Cards
+A3. Data - Categories
+A4. Data - Entities
+
+BX. Card - <User-Card>
+BY. Card - Search
+
+C1. Cash - Cash Transactions (PIX)
+C2. Cash - Budgets
+C3. Cash - Investments
+C4. Cash - Subscriptions
+
+D1. Hub - Balance
+D2. Hub - Contexts
+D3. Hub - HealthCheck
+D4. Hub - Audit
+
+E1. Profile - Me
+E2. Profile - Friendships
+E3. Profile - Conversations
+
+---
+
+A1
+Check ruby on rails version and keep updating this after our small improvements.
+
+A2
+Check ruby on rails version and keep updating this after our small improvements.
+
+A3
+Check ruby on rails version and keep updating this after our small improvements.
+
+A4
+Check ruby on rails version and keep updating this after our small improvements.
+
+---
+
+BX
+Check ruby on rails version and keep updating this after our small improvements.
+
+BY
+Check ruby on rails version and keep updating this after our small improvements.
+
+---
+
+C1
+Check ruby on rails version and keep updating this after our small improvements.
+
+C2
+Check ruby on rails version and keep updating this after our small improvements.
+
+C3
+Check ruby on rails version and keep updating this after our small improvements.
+
+C4
+Check ruby on rails version and keep updating this after our small improvements.
+
+---
+
+D1
+Check ruby on rails version and keep updating this after our small improvements.
+
+D2
+Check ruby on rails version and keep updating this after our small improvements.
+
+D3
+Check ruby on rails version and keep updating this after our small improvements.
+
+D4
+Check ruby on rails version and keep updating this after our small improvements.
+
+---
+
+E1
+Check ruby on rails version and keep updating this after our small improvements.
+
+E2
+Check ruby on rails version and keep updating this after our small improvements.
+
+E3
+Check ruby on rails version and keep updating this after our small improvements.
