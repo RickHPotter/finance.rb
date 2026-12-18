@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PayInAdvanceModal } from "@/components/CardTransactionWidgets";
@@ -114,5 +114,42 @@ describe("ModalDialog autofocus & PayInAdvanceModal +6h guard", () => {
       "Advance payment date cannot be more than 6 hours in the future.",
     );
     expect(screen.getByRole("button", { name: "Confirm advance payment" })).toBeDisabled();
+  });
+
+  it("syncs default HH:MM time when submitting PayInAdvanceModal without touching date/time", async () => {
+    const onSubmit = vi.fn();
+    renderWithProviders(
+      <PayInAdvanceModal
+        windowInfo={{
+          year: 2026,
+          month: 12,
+          month_year: 202612,
+          available: true,
+          min_date: "2026-12-01",
+          max_date: "2026-12-31",
+          default_date: "2026-12-18",
+        }}
+        isPt={false}
+        pending={false}
+        onClose={() => {}}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    await waitFor(() => {
+      const dateInput = screen.getByLabelText("Payment date") as HTMLInputElement;
+      const timeInput = screen.getByLabelText("Time") as HTMLInputElement;
+      expect(dateInput.value).toBe("2026-12-18");
+      expect(timeInput.value).toMatch(/^\d{2}:\d{2}$/);
+    });
+
+    // Wait for DatetimePickerInput's mount effect to sync HH:MM back to parent state
+    await new Promise((r) => setTimeout(r, 0));
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm advance payment" }));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.stringMatching(/^2026-12-18T\d{2}:\d{2}$/),
+      10000,
+    );
   });
 });

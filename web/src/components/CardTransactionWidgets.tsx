@@ -1257,6 +1257,14 @@ function parseLocalDateTime(raw: string): Date | null {
   return Number.isNaN(dt.getTime()) ? null : dt;
 }
 
+function withDefaultTime(raw: string): string {
+  if (!raw || raw.includes("T")) return raw;
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  return `${raw}T${hh}:${mm}`;
+}
+
 export function PayInAdvanceModal({
   windowInfo,
   isPt,
@@ -1270,12 +1278,18 @@ export function PayInAdvanceModal({
   onClose: () => void;
   onSubmit: (date: string, priceCents: number) => void;
 }) {
-  const [date, setDate] = useState(windowInfo?.default_date ?? "");
+  const [date, setDate] = useState(() =>
+    windowInfo
+      ? withDefaultTime(windowInfo.default_date ?? windowInfo.max_date ?? windowInfo.min_date ?? "")
+      : "",
+  );
   const [priceCents, setPriceCents] = useState(10000);
 
   useEffect(() => {
     if (windowInfo) {
-      setDate(windowInfo.default_date ?? windowInfo.max_date ?? windowInfo.min_date ?? "");
+      setDate(
+        withDefaultTime(windowInfo.default_date ?? windowInfo.max_date ?? windowInfo.min_date ?? ""),
+      );
       setPriceCents(10000);
     }
   }, [windowInfo]);

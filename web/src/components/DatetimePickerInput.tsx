@@ -41,13 +41,22 @@ export function DatetimePickerInput({
   const isPt = locale === "pt-BR";
   const t = getTranslations(locale);
 
+  const [defaultTime] = useState(() => currentLocalTimeHHMM());
   const datePart = value.split("T")[0] ?? "";
-  const timePart = value.split("T")[1]?.slice(0, 5) || currentLocalTimeHHMM();
+  const explicitTime = value.split("T")[1]?.slice(0, 5) ?? "";
+  const hasExplicitTime = Boolean(explicitTime);
+  const timePart = explicitTime || defaultTime;
   const [timeDraft, setTimeDraft] = useState(timePart);
 
   useEffect(() => {
     setTimeDraft(timePart);
   }, [timePart]);
+
+  useEffect(() => {
+    if (showTime && datePart && !hasExplicitTime) {
+      onChange(`${datePart}T${timePart}`);
+    }
+  }, [showTime, datePart, hasExplicitTime, timePart, onChange]);
 
   return (
     <div className="space-y-1">
