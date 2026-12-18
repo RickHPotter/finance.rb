@@ -458,6 +458,7 @@ export function TransactionAllocationsAndSplit({
                         ariaLabel={isPt ? `Categoria do item ${idx + 1}` : `Item ${idx + 1} category`}
                         placeholder={isPt ? "Categoria" : "Category"}
                         value={item.category_id}
+                        portal
                         onValueChange={(val) => {
                           const next = [...draftLineItems];
                           next[idx] = { ...item, category_id: val };
@@ -484,6 +485,7 @@ export function TransactionAllocationsAndSplit({
                             }
                             placeholder={isPt ? "Entidade" : "Entity"}
                             value={item.entity_id}
+                            portal
                             onValueChange={(val) => {
                               const next = [...draftLineItems];
                               next[idx] = {
