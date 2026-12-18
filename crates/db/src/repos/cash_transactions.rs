@@ -1540,6 +1540,132 @@ pub async fn list_cash_installment_index(
     })
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct CashTransactionLinksRecord {
+    pub subscription: Option<crate::repos::card_transactions::LinkedRecordRef>,
+    pub reference: Option<crate::repos::card_transactions::TypedLinkedRecordRef>,
+    pub piggy_bank_return: Option<crate::repos::card_transactions::LinkedRecordRef>,
+    pub piggy_bank_contributions: Vec<crate::repos::card_transactions::LinkedRecordRef>,
+    pub descendants: Vec<crate::repos::card_transactions::TypedLinkedRecordRef>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+struct CashTransactionLinkKeysRow {
+    subscription_id: Option<i64>,
+    reference_transactable_type: Option<String>,
+    reference_transactable_id: Option<i64>,
+}
+
+pub async fn fetch_cash_transaction_links(
+    pool: &PgPool,
+    context_id: i64,
+    cash_transaction_id: i64,
+) -> Result<CashTransactionLinksRecord, DbError> {
+    use crate::repos::card_transactions::{LinkedRecordRef, TypedLinkedRecordRef};
+
+    let keys = sqlx::query_as::<_, CashTransactionLinkKeysRow>(
+        "SELECT subscription_id, reference_transactable_type, reference_transactable_id \
+         FROM cash_transactions WHERE id = $1 AND context_id = $2",
+    )
+    .bind(cash_transaction_id)
+    .bind(context_id)
+    .fetch_optional(pool)
+    .await?;
+
+    let mut links = CashTransactionLinksRecord::default();
+    if let Some(keys) = keys {
+        if let Some(sub_id) = keys.subscription_id {
+            links.subscription = sqlx::query_as::<_, LinkedRecordRef>(
+                "SELECT id, description FROM finance_subscriptions WHERE id = $1 AND context_id = $2",
+            )
+            .bind(sub_id)
+            .bind(context_id)
+            .fetch_optional(pool)
+            .await?;
+        }
+        if let (Some(ref_type), Some(ref_id)) = (
+            keys.reference_transactable_type.as_deref(),
+            keys.reference_transactable_id,
+        ) {
+            let ref_sql = match ref_type {
+                "CashTransaction" => {
+                    Some("SELECT id, description FROM cash_transactions WHERE id = $1 AND context_id = $2")
+                }
+                "CardTransaction" => {
+                    Some("SELECT id, description FROM card_transactions WHERE id = $1 AND context_id = $2")
+                }
+                "Budget" => Some("SELECT id, description FROM budgets WHERE id = $1 AND context_id = $2"),
+                _ => None,
+            };
+            if let Some(sql) = ref_sql
+                && let Some(found) = sqlx::query_as::<_, LinkedRecordRef>(sql)
+                    .bind(ref_id)
+                    .bind(context_id)
+                    .fetch_optional(pool)
+                    .await?
+            {
+                links.reference = Some(TypedLinkedRecordRef {
+                    record_type: ref_type.to_owned(),
+                    id: found.id,
+                    description: found.description,
+                });
+            }
+        }
+    }
+
+    links.piggy_bank_return = sqlx::query_as::<_, LinkedRecordRef>(
+        "SELECT ct.id, ct.description \
+         FROM piggy_banks pb \
+         JOIN cash_transactions ct ON ct.id = pb.return_cash_transaction_id \
+         WHERE pb.source_cash_transaction_id = $1 AND ct.context_id = $2 \
+         LIMIT 1",
+    )
+    .bind(cash_transaction_id)
+    .bind(context_id)
+    .fetch_optional(pool)
+    .await?;
+
+    links.piggy_bank_contributions = sqlx::query_as::<_, LinkedRecordRef>(
+        "SELECT ct.id, ct.description \
+         FROM piggy_banks pb \
+         JOIN cash_transactions ct ON ct.id = pb.source_cash_transaction_id \
+         WHERE pb.return_cash_transaction_id = $1 AND ct.context_id = $2 \
+         ORDER BY pb.created_at ASC, pb.id ASC",
+    )
+    .bind(cash_transaction_id)
+    .bind(context_id)
+    .fetch_all(pool)
+    .await?;
+
+    for table in ["card_transactions", "cash_transactions"] {
+        let record_type = if table == "card_transactions" {
+            "CardTransaction"
+        } else {
+            "CashTransaction"
+        };
+        let sql = format!(
+            "SELECT id, description FROM {table} \
+             WHERE context_id = $1 AND reference_transactable_type = 'CashTransaction' \
+               AND reference_transactable_id = $2 \
+             ORDER BY created_at ASC, id ASC"
+        );
+        for d in sqlx::query_as::<_, LinkedRecordRef>(&sql)
+            .bind(context_id)
+            .bind(cash_transaction_id)
+            .fetch_all(pool)
+            .await?
+        {
+            links.descendants.push(TypedLinkedRecordRef {
+                record_type: record_type.to_owned(),
+                id: d.id,
+                description: d.description,
+            });
+        }
+    }
+
+    Ok(links)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

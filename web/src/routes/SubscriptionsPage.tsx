@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDownLeft,
+  ArrowLeft,
   ArrowUpRight,
   CheckCircle2,
   Eye,
+  History,
   Pause,
   Pencil,
   Play,
@@ -23,6 +25,7 @@ import {
 } from "@/components/CardTransactionWidgets";
 import { ConfirmDeleteDialog } from "@/components/DataResourceTable";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
+import { ShowDashboardShell, ShowSectionCard, ShowStatCard } from "@/components/ShowDashboard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,8 +44,8 @@ import {
   updateSubscriptionApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { getTranslations, translateErrorKey } from "@/lib/i18n";
-import { formatCents } from "@/lib/money";
+import { getTranslations, translateCategoryName, translateErrorKey } from "@/lib/i18n";
+import { formatCents, formatShorterDate } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
 import type { SubscriptionDto } from "@/types/generated/SubscriptionDto";
 import type { SubscriptionKind } from "@/types/generated/SubscriptionKind";
@@ -154,6 +157,7 @@ export function SubscriptionsPage({
   const lastAnchorIdRef = useRef<number | null>(null);
   const shiftPressedRef = useShiftKeyHeld();
   const [deleteTarget, setDeleteTarget] = useState<SubscriptionDto | null>(null);
+  const [showDeleteOpen, setShowDeleteOpen] = useState(false);
 
   // #new / #edit form state
   const [description, setDescription] = useState("");
@@ -324,6 +328,7 @@ export function SubscriptionsPage({
     mutationFn: (id: number) => deleteSubscriptionApi(id),
     onSuccess: async () => {
       setDeleteTarget(null);
+      setShowDeleteOpen(false);
       notifySuccess(isPt ? "Assinatura excluída." : "Subscription deleted.");
       await invalidateSubQueries();
       if (view === "show" || view === "edit") {
@@ -479,102 +484,372 @@ export function SubscriptionsPage({
   if (view === "show" && subscriptionId !== undefined) {
     const detail = detailQuery.data;
     const sub = detail?.subscription;
-    return (
-      <FormScreenShell
-        title={sub ? sub.description : `#${subscriptionId}`}
-        backTo="/subscriptions"
-        errorText={null}
-      >
-        {detail && sub ? (
-          <div className="space-y-5 text-sm">
-            <div className="flex flex-wrap items-center gap-2">
-              <SubscriptionStatusBadge status={sub.status} isPt={isPt} />
-              <SubscriptionKindBadge kind={sub.subscription_kind} isPt={isPt} />
-              <Badge variant="outline">{sub.main_category_name}</Badge>
-              <span className="ml-auto font-mono text-base font-bold">
-                {formatCents(sub.price, intlLocale)}
-              </span>
-            </div>
+    const attachedTxs = detail?.attached_transactions ?? [];
+    const derivedTotalCents =
+      attachedTxs.length > 0
+        ? attachedTxs.reduce((acc, item) => acc + item.price, 0)
+        : (sub?.price ?? 0);
+    const openTxs = attachedTxs.filter((tx) => !tx.paid);
+    const paidTxs = attachedTxs.filter((tx) => tx.paid);
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const txHref = (type: string, id: number) =>
+      type === "CashTransaction" ? `/cash/${id}` : `/card-transactions/${id}`;
+    const txTypeLabel = (type: string) =>
+      type === "CashTransaction"
+        ? isPt
+          ? "Caixa"
+          : "Cash"
+        : isPt
+          ? "Cartão"
+          : "Card";
 
+    const renderAttachedTable = (
+      rows: typeof attachedTxs,
+      emptyText: string,
+      isOpenSection: boolean,
+    ) => {
+      if (rows.length === 0) {
+        return <p className="py-4 text-center text-sm text-muted-foreground">{emptyText}</p>;
+      }
+      return (
+        <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="bg-zinc-950 text-[11px] font-bold uppercase tracking-[0.16em] text-white dark:bg-zinc-900">
+                <th className="w-24 px-3 py-2.5 text-left">{isPt ? "Tipo" : "Type"}</th>
+                <th className="px-3 py-2.5 text-left">{t.descriptionLabel}</th>
+                <th className="px-3 py-2.5 text-left">{t.dateLabel}</th>
+                <th className="px-3 py-2.5 text-right">{t.amountLabel}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/70">
+              {rows.map((tx) => {
+                const dueKey =
+                  tx.date < todayStr ? "overdue" : tx.date === todayStr ? "today" : "future";
+                const dueLabel =
+                  dueKey === "overdue"
+                    ? isPt
+                      ? "Atrasado"
+                      : "Overdue"
+                    : dueKey === "today"
+                      ? isPt
+                        ? "Hoje"
+                        : "Today"
+                      : isPt
+                        ? "Previsto"
+                        : "Upcoming";
+                const dueClass =
+                  dueKey === "overdue"
+                    ? "bg-rose-100 text-rose-900 dark:bg-rose-950/60 dark:text-rose-200"
+                    : dueKey === "today"
+                      ? "bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200"
+                      : "bg-sky-100 text-sky-900 dark:bg-sky-950/60 dark:text-sky-200";
+                return (
+                  <tr
+                    key={`${tx.transactable_type}-${tx.transactable_id}`}
+                    className="hover:bg-muted/30"
+                  >
+                    <td className="px-3 py-2.5 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      {txTypeLabel(tx.transactable_type)}
+                    </td>
+                    <td className="px-3 py-2.5 font-semibold">
+                      <SafeLink
+                        to={txHref(tx.transactable_type, tx.transactable_id)}
+                        className="text-sky-700 hover:underline dark:text-sky-400"
+                      >
+                        {tx.description}
+                      </SafeLink>
+                    </td>
+                    <td className="px-3 py-2.5 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>{formatShorterDate(tx.date, locale)}</span>
+                        {isOpenSection && (
+                          <span
+                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${dueClass}`}
+                          >
+                            {dueLabel}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5 text-right font-mono font-bold">
+                      {formatCents(tx.price, intlLocale)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      );
+    };
+
+    return (
+      <div className="w-full space-y-4">
+        {detail && sub ? (
+          <ShowDashboardShell
+            title={sub.description}
+            badges={
+              <>
+                <SubscriptionStatusBadge status={sub.status} isPt={isPt} />
+                <SubscriptionKindBadge kind={sub.subscription_kind} isPt={isPt} />
+              </>
+            }
+            actions={
+              <>
+                <SafeLink
+                  to="/subscriptions"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  {t.backLabel}
+                </SafeLink>
+                <SafeLink
+                  to={`/audits?item_type=Subscription&item_id=${sub.id}`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                >
+                  <History className="h-3.5 w-3.5" />
+                  {isPt ? "Histórico" : "History"}
+                </SafeLink>
+                <SafeLink
+                  to={`/subscriptions/${sub.id}/edit`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-sky-500 bg-sky-100 px-3 text-sm font-medium text-sky-900 hover:bg-sky-500 hover:text-white dark:bg-sky-950/60 dark:text-sky-200"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  {t.editLabel}
+                </SafeLink>
+                {sub.status === "active" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={transitionMutation.isPending}
+                    onClick={() => transitionMutation.mutate({ id: sub.id, event: "pause" })}
+                  >
+                    <Pause className="h-3.5 w-3.5" />
+                    {isPt ? "Pausar" : "Pause"}
+                  </Button>
+                )}
+                {sub.status === "paused" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={transitionMutation.isPending}
+                    onClick={() => transitionMutation.mutate({ id: sub.id, event: "resume" })}
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    {isPt ? "Retomar" : "Resume"}
+                  </Button>
+                )}
+                {sub.status !== "finished" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={transitionMutation.isPending}
+                    onClick={() => transitionMutation.mutate({ id: sub.id, event: "finish" })}
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {isPt ? "Finalizar" : "Finish"}
+                  </Button>
+                )}
+                {sub.can_be_destroyed && (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    onClick={() => setShowDeleteOpen(true)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {t.deleteItem}
+                  </Button>
+                )}
+              </>
+            }
+          >
             {sub.comment && (
-              <div className="rounded-md border border-border bg-muted/30 p-3 text-xs">
-                {sub.comment}
-              </div>
+              <p className="max-w-3xl text-sm leading-6 text-muted-foreground">{sub.comment}</p>
             )}
 
-            <div className="flex flex-wrap gap-4">
-              {(sub.categories?.length ?? 0) > 0 && (
-                <div>
-                  <div className="mb-1 text-xs text-muted-foreground">{t.subCategories}</div>
-                  <CategoryPopoverCell categories={sub.categories} />
-                </div>
-              )}
-              {(sub.entities?.length ?? 0) > 0 && (
-                <div>
-                  <div className="mb-1 text-xs text-muted-foreground">{t.subEntities}</div>
-                  <EntityPopoverCell entities={sub.entities} />
-                </div>
-              )}
-            </div>
+            <ShowSectionCard title={isPt ? "Resumo" : "Summary"}>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                <ShowStatCard
+                  label={isPt ? "Total Derivado" : "Derived Total"}
+                  value={formatCents(derivedTotalCents, intlLocale)}
+                  emphasis
+                />
+                <ShowStatCard
+                  label={isPt ? "Tipo" : "Kind"}
+                  value={
+                    sub.subscription_kind === "income"
+                      ? isPt
+                        ? "Receita"
+                        : "Income"
+                      : isPt
+                        ? "Despesa"
+                        : "Expense"
+                  }
+                />
+                <ShowStatCard
+                  label="Status"
+                  value={
+                    sub.status === "active"
+                      ? isPt
+                        ? "Ativa"
+                        : "Active"
+                      : sub.status === "paused"
+                        ? isPt
+                          ? "Pausada"
+                          : "Paused"
+                        : isPt
+                          ? "Finalizada"
+                          : "Finished"
+                  }
+                />
+                <ShowStatCard
+                  label={isPt ? "Transações em Caixa" : "Cash Transactions"}
+                  value={
+                    sub.cash_transactions_count > 0 ? (
+                      <SafeLink
+                        to="/cash?all_months=1"
+                        className="text-sky-700 hover:underline dark:text-sky-400"
+                      >
+                        {sub.cash_transactions_count}
+                      </SafeLink>
+                    ) : (
+                      0
+                    )
+                  }
+                />
+                <ShowStatCard
+                  label={isPt ? "Transações de Cartão" : "Card Transactions"}
+                  value={
+                    sub.card_transactions_count > 0 ? (
+                      <SafeLink
+                        to="/card-transactions?all_months=1"
+                        className="text-sky-700 hover:underline dark:text-sky-400"
+                      >
+                        {sub.card_transactions_count}
+                      </SafeLink>
+                    ) : (
+                      0
+                    )
+                  }
+                />
+              </div>
 
-            <div className="space-y-2">
-              <h4 className="text-xs font-semibold uppercase text-muted-foreground">
-                Attached Transactions ({detail.attached_transactions.length})
-              </h4>
-              {detail.attached_transactions.length === 0 ? (
-                <p className="text-xs text-muted-foreground">{t.noTransactions}</p>
-              ) : (
-                <ul className="divide-y divide-border rounded-md border border-border text-xs">
-                  {detail.attached_transactions.map((tx) => (
-                    <li
-                      key={`${tx.transactable_type}-${tx.transactable_id}`}
-                      className="flex items-center justify-between gap-2 p-2.5"
+              <div className="mt-4 grid gap-3 border-t border-border pt-4 xl:grid-cols-3">
+                <div className="rounded-2xl border border-border bg-card px-4 py-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                    {isPt ? "Categoria Principal" : "Main Category"}
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <SafeLink
+                      to={`/categories/${sub.main_category_id}`}
+                      className="inline-flex min-h-9 items-center rounded-md border border-black/15 px-2.5 py-1 text-xs font-semibold hover:opacity-85"
+                      style={{
+                        backgroundColor: sub.main_category_colour,
+                        color: sub.main_category_text_colour,
+                      }}
                     >
-                      <div>
-                        <span className="font-medium">{tx.description}</span>{" "}
-                        <span className="text-muted-foreground">
-                          ({tx.transactable_type} · {tx.date})
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Badge variant={tx.paid ? "secondary" : "outline"}>
-                          {tx.paid ? t.paidBadge : t.unpaidBadge}
-                        </Badge>
-                        <span className="font-mono font-semibold">
-                          {formatCents(tx.price, intlLocale)}
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+                      {sub.main_category_name}
+                    </SafeLink>
+                  </div>
+                </div>
 
-            <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-              <SafeLink
-                to={`/subscriptions/${sub.id}/edit`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                {t.editLabel}
-              </SafeLink>
-              {sub.can_be_destroyed && (
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => deleteMutation.mutate(sub.id)}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  {t.deleteItem}
-                </Button>
+                <div className="rounded-2xl border border-border bg-card px-4 py-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                    {t.subCategories}
+                  </p>
+                  {(sub.categories?.length ?? 0) === 0 ? (
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      {isPt ? "Nenhuma categoria." : "No categories."}
+                    </p>
+                  ) : (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {sub.categories.map((cat) => (
+                        <SafeLink
+                          key={cat.id}
+                          to={`/categories/${cat.id}`}
+                          className="inline-flex min-h-9 items-center rounded-md border border-black/15 px-2.5 py-1 text-xs font-semibold hover:opacity-85"
+                          style={{
+                            backgroundColor: cat.colour,
+                            color: cat.resolved_text_colour,
+                          }}
+                        >
+                          {translateCategoryName(cat.category_name, cat.built_in, locale)}
+                        </SafeLink>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-2xl border border-border bg-card px-4 py-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                    {t.subEntities}
+                  </p>
+                  {(sub.entities?.length ?? 0) === 0 ? (
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      {isPt ? "Nenhuma entidade." : "No entities."}
+                    </p>
+                  ) : (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {sub.entities.map((ent) => (
+                        <SafeLink
+                          key={ent.id}
+                          to={`/entities/${ent.id}`}
+                          className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-semibold hover:bg-muted"
+                        >
+                          {ent.avatar_name && (
+                            <img
+                              src={`/avatars/${ent.avatar_name}`}
+                              alt=""
+                              className="h-5 w-5 rounded-full border border-border bg-white object-cover"
+                            />
+                          )}
+                          <span>{ent.entity_name}</span>
+                        </SafeLink>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </ShowSectionCard>
+
+            <ShowSectionCard
+              title={`${isPt ? "Transações em Aberto" : "Open Transactions"} (${openTxs.length})`}
+            >
+              {renderAttachedTable(
+                openTxs,
+                isPt ? "Nenhuma transação em aberto." : "No open transactions.",
+                true,
               )}
-            </div>
-          </div>
+            </ShowSectionCard>
+
+            <ShowSectionCard
+              title={`${isPt ? "Histórico Pago" : "Paid History"} (${paidTxs.length})`}
+            >
+              {renderAttachedTable(
+                paidTxs,
+                isPt ? "Nenhuma transação paga." : "No paid transactions.",
+                false,
+              )}
+            </ShowSectionCard>
+          </ShowDashboardShell>
         ) : (
-          <p className="text-sm text-muted-foreground">Loading...</p>
+          <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">
+            Loading...
+          </div>
         )}
-      </FormScreenShell>
+        <ConfirmDeleteDialog
+          open={showDeleteOpen && Boolean(sub)}
+          targetName={sub?.description ?? null}
+          pending={deleteMutation.isPending}
+          onClose={() => setShowDeleteOpen(false)}
+          onConfirm={() => sub && deleteMutation.mutate(sub.id)}
+        />
+      </div>
     );
   }
 

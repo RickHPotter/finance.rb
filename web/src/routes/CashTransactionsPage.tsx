@@ -1,9 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowLeft,
   ArrowUpDown,
   CalendarDays,
   Copy,
   Filter,
+  History,
+  ListFilter,
   Paperclip,
   Pencil,
   Plus,
@@ -37,6 +40,13 @@ import { MobileFloatingNav } from "@/components/MobileFloatingNav";
 import { ModalDialog } from "@/components/ModalDialog";
 import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelector";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
+import {
+  ShowDashboardShell,
+  ShowSectionCard,
+  ShowStatCard,
+  TransactionAttachmentsSection,
+  TransactionLineItemsSection,
+} from "@/components/ShowDashboard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -54,6 +64,7 @@ import {
   listCashInstallmentIndex,
   listCategories,
   listEntities,
+  listEntityTransactions,
   listLineItems,
   listSubscriptions,
   listUserBankAccounts,
@@ -63,7 +74,7 @@ import {
   updateCashTransactionApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { getErrorToastDetails, getTranslations } from "@/lib/i18n";
+import { getErrorToastDetails, getTranslations, translateCategoryName } from "@/lib/i18n";
 import {
   formatCents,
   formatShorterDate,
@@ -240,6 +251,7 @@ export function CashTransactionsPage({
   const lastAnchorInstallmentIdRef = useRef<number | null>(null);
   const shiftPressedRef = useShiftKeyHeld();
   const [deleteTarget, setDeleteTarget] = useState<CashInstallmentIndexItemDto | null>(null);
+  const [showDeleteOpen, setShowDeleteOpen] = useState(false);
   const [deleteBudgetTarget, setDeleteBudgetTarget] = useState<BudgetDto | null>(null);
   const [allocationsOpen, setAllocationsOpen] = useState(false);
   const [payModalOpen, setPayModalOpen] = useState(false);
@@ -319,6 +331,11 @@ export function CashTransactionsPage({
   const showAttachmentsQuery = useQuery({
     queryKey: ["attachments", "CashTransaction", transactionId],
     queryFn: () => listAttachments("CashTransaction", transactionId!),
+    enabled: view === "show" && transactionId !== undefined,
+  });
+  const showExchangesQuery = useQuery({
+    queryKey: ["entity_transactions", "CashTransaction", transactionId],
+    queryFn: () => listEntityTransactions("CashTransaction", transactionId!),
     enabled: view === "show" && transactionId !== undefined,
   });
 
@@ -736,6 +753,7 @@ export function CashTransactionsPage({
     onSuccess: async () => {
       setErrorText(null);
       setDeleteTarget(null);
+      setShowDeleteOpen(false);
       notifySuccess(isPt ? "Transação excluída." : "Transaction deleted.");
       await invalidateCashQueries();
       if (view === "show" || view === "edit") {
@@ -924,184 +942,610 @@ export function CashTransactionsPage({
   // --- Dedicated #show screen ---
   if (view === "show" && transactionId !== undefined) {
     const detail = detailQuery.data;
-    const backHref =
-      detail?.transaction.user_bank_account_id
-        ? `/cash?user_bank_account_id=${detail.transaction.user_bank_account_id}`
-        : "/cash";
+    const tx = detail?.transaction;
+    const backHref = tx?.user_bank_account_id
+      ? `/cash?user_bank_account_id=${tx.user_bank_account_id}`
+      : "/cash";
+    const accountInfo = tx?.user_bank_account_id
+      ? accounts.find((a) => a.id === tx.user_bank_account_id)
+      : undefined;
+    const lineItems = showLineItemsQuery.data?.line_items ?? [];
+    const attachments = showAttachmentsQuery.data?.attachments ?? [];
+    const entityTxs = (showExchangesQuery.data?.entity_transactions ?? []).filter(
+      (et) => et.exchanges.length > 0 || et.price_to_be_returned !== 0,
+    );
+    const paidInstallmentsCount = (detail?.installments ?? []).filter((i) => i.paid).length;
+    const totalInstallmentsCount = detail?.installments.length ?? 0;
+    const isPartiallyPaid =
+      !tx?.paid && paidInstallmentsCount > 0 && paidInstallmentsCount < totalInstallmentsCount;
+    const isInvestmentTx = tx?.cash_transaction_type === "investment";
+    const links = detail?.links;
+    const hasAnyLinks = Boolean(
+      links &&
+        (links.subscription ||
+          links.reference ||
+          links.piggy_bank_return ||
+          links.piggy_bank_contributions.length > 0 ||
+          links.descendants.length > 0),
+    );
+    const linkHrefForTyped = (recordType: string, id: number) => {
+      if (recordType === "CashTransaction") return `/cash/${id}`;
+      if (recordType === "CardTransaction") return `/card-transactions/${id}`;
+      if (recordType === "Budget") return `/budgets/${id}`;
+      return `/cash/${id}`;
+    };
+    const linkLabelForTyped = (recordType: string) => {
+      if (recordType === "CashTransaction") return isPt ? "Transação em Caixa" : "Cash Transaction";
+      if (recordType === "CardTransaction") return isPt ? "Transação de Cartão" : "Card Transaction";
+      if (recordType === "Budget") return isPt ? "Orçamento" : "Budget";
+      return recordType;
+    };
+    const monthLabel = tx
+      ? new Intl.DateTimeFormat(intlLocale, { month: "long", year: "numeric" }).format(
+          new Date(tx.year, tx.month - 1, 1),
+        )
+      : "-";
 
     return (
-      <FormScreenShell
-        title={detail ? detail.transaction.description : `#${transactionId}`}
-        backTo={backHref}
-        errorText={errorText}
-      >
-        {detail ? (
-          <div className="space-y-5 text-sm">
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div>
-                <div className="text-xs text-muted-foreground">{t.amountLabel}</div>
-                <div className="font-mono text-base font-bold">
-                  {formatCents(detail.transaction.price, intlLocale)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{t.dateLabel}</div>
-                <div>{formatShorterDate(detail.transaction.date, locale)}</div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{t.installmentsLabel}</div>
-                <div>{detail.transaction.cash_installments_count}x</div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">Status</div>
-                <Badge variant={detail.transaction.paid ? "secondary" : "outline"}>
-                  {detail.transaction.paid ? t.paidBadge : t.unpaidBadge}
-                </Badge>
-              </div>
-            </div>
-
-            {detail.transaction.comment && (
-              <div className="rounded-md border border-border bg-muted/30 p-3 text-xs">
-                {detail.transaction.comment}
-              </div>
+      <div className="w-full space-y-4">
+        {detail && tx ? (
+          <ShowDashboardShell
+            title={tx.description}
+            badges={
+              <>
+                <span
+                  className={`rounded-full px-3 py-1 text-xs font-black uppercase tracking-[0.16em] ${
+                    tx.paid
+                      ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
+                      : isPartiallyPaid
+                        ? "bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200"
+                        : "bg-rose-100 text-rose-900 dark:bg-rose-950/60 dark:text-rose-200"
+                  }`}
+                >
+                  {tx.paid
+                    ? t.paidBadge
+                    : isPartiallyPaid
+                      ? isPt
+                        ? "Parcialmente pago"
+                        : "Partially paid"
+                      : t.unpaidBadge}
+                </span>
+                {tx.cash_transaction_type && tx.cash_transaction_type !== "ordinary" && (
+                  <span className="rounded-full bg-sky-100 px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-sky-900 dark:bg-sky-950/60 dark:text-sky-200">
+                    {tx.cash_transaction_type.replace(/_/g, " ")}
+                  </span>
+                )}
+                {lineItems.length > 0 && (
+                  <span className="rounded-full border border-amber-300 bg-amber-100 px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">
+                    {isPt ? "Composta" : "Composite"}
+                  </span>
+                )}
+                {entityTxs.length > 0 && (
+                  <span className="rounded-full border border-amber-300 bg-amber-100 px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">
+                    {isPt ? "Reembolso / Câmbio" : "Exchanges"}
+                  </span>
+                )}
+              </>
+            }
+            actions={
+              <>
+                <SafeLink
+                  to={backHref}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  {t.backLabel}
+                </SafeLink>
+                <SafeLink
+                  to={`/audits?item_type=CashTransaction&item_id=${tx.id}`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                >
+                  <History className="h-3.5 w-3.5" />
+                  {isPt ? "Histórico" : "History"}
+                </SafeLink>
+                <SafeLink
+                  to="/cash?all_months=1"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                >
+                  <ListFilter className="h-3.5 w-3.5" />
+                  {isPt ? "Ver na lista" : "View in list"}
+                </SafeLink>
+                <SafeLink
+                  to={`/cash/${tx.id}/edit`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-sky-500 bg-sky-100 px-3 text-sm font-medium text-sky-900 hover:bg-sky-500 hover:text-white dark:bg-sky-950/60 dark:text-sky-200"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  {t.editLabel}
+                </SafeLink>
+                <SafeLink
+                  to={`/cash/new?duplicate_from=${tx.id}`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-amber-500 bg-amber-100 px-3 text-sm font-medium text-amber-900 hover:bg-amber-500 hover:text-white dark:bg-amber-950/60 dark:text-amber-200"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  {isPt ? "Duplicar" : "Duplicate"}
+                </SafeLink>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => setShowDeleteOpen(true)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {t.deleteItem}
+                </Button>
+              </>
+            }
+          >
+            {tx.comment && (
+              <p className="max-w-3xl text-sm leading-6 text-muted-foreground">{tx.comment}</p>
             )}
 
-            <div className="flex flex-wrap gap-4">
-              <div>
-                <div className="mb-1 text-xs text-muted-foreground">{t.subCategories}</div>
-                <CategoryPopoverCell categories={detail.categories} />
-              </div>
-              <div>
-                <div className="mb-1 text-xs text-muted-foreground">{t.subEntities}</div>
-                <EntityPopoverCell
-                  entities={detail.entities}
-                  newTxBasePath="/cash/new"
+            <ShowSectionCard title={isPt ? "Resumo" : "Summary"}>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <ShowStatCard
+                  label={t.amountLabel}
+                  value={formatCents(tx.price, intlLocale)}
+                  emphasis
+                />
+                <ShowStatCard label={t.dateLabel} value={formatShorterDate(tx.date, locale)} />
+                <ShowStatCard
+                  label={isPt ? "Mês" : "Month"}
+                  value={monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1)}
+                />
+                <ShowStatCard
+                  label={t.bankAccountLabel}
+                  value={
+                    tx.user_bank_account_id ? (
+                      <SafeLink
+                        to={`/accounts/${tx.user_bank_account_id}`}
+                        className="text-sky-700 hover:underline dark:text-sky-400"
+                      >
+                        {accountInfo?.user_bank_account_name ?? `#${tx.user_bank_account_id}`}
+                      </SafeLink>
+                    ) : (
+                      "-"
+                    )
+                  }
                 />
               </div>
-            </div>
 
-            <div className="space-y-2 rounded-md border border-border p-3">
-              <div className="font-semibold">{t.installmentsLabel}</div>
-              <ul className="divide-y divide-border text-xs">
-                {detail.installments.map((inst) => (
-                  <li key={inst.id} className="flex items-center justify-between gap-2 py-2">
-                    <span>
-                      #{inst.number}/{detail.transaction.cash_installments_count} ·{" "}
-                      {formatShorterDate(inst.date, locale)} ·{" "}
-                      {String(inst.month).padStart(2, "0")}/{inst.year} ·{" "}
-                      <span className="font-mono font-semibold">
-                        {formatCents(inst.price, intlLocale)}
-                      </span>
-                      {inst.balance !== null && (
-                        <span className="ml-2 text-muted-foreground">
-                          ({formatCents(inst.balance, intlLocale)})
-                        </span>
-                      )}
-                    </span>
-                    <Button
-                      size="sm"
-                      variant={inst.paid ? "secondary" : "outline"}
-                      onClick={() =>
-                        togglePaidMutation.mutate({
-                          txId: detail.transaction.id,
-                          instId: inst.id,
-                        })
-                      }
-                    >
-                      {inst.paid ? t.paidBadge : t.togglePaid}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {showLineItemsQuery.data && showLineItemsQuery.data.line_items.length > 0 && (
-              <div className="space-y-2 rounded-md border border-border p-3">
-                <div className="font-semibold">
-                  {isPt ? "Detalhamento dos itens" : "Line Items Breakdown"} (
-                  {showLineItemsQuery.data.line_items.length})
+              <div className="mt-4 grid gap-3 border-t border-border pt-4 xl:grid-cols-2">
+                <div className="rounded-2xl border border-border bg-card px-4 py-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                    {t.subCategories}
+                  </p>
+                  {detail.categories.length === 0 ? (
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      {isPt ? "Nenhuma categoria." : "No categories."}
+                    </p>
+                  ) : (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {detail.categories.map((cat) => (
+                        <SafeLink
+                          key={cat.id}
+                          to={`/categories/${cat.id}`}
+                          className="inline-flex min-h-9 items-center rounded-md border border-black/15 px-2.5 py-1 text-xs font-semibold hover:opacity-85"
+                          style={{
+                            backgroundColor: cat.colour,
+                            color: cat.resolved_text_colour,
+                          }}
+                        >
+                          {translateCategoryName(cat.category_name, cat.built_in, locale)}
+                        </SafeLink>
+                      ))}
+                    </div>
+                  )}
                 </div>
-                <ul className="divide-y divide-border text-xs">
-                  {showLineItemsQuery.data.line_items.map((item) => (
-                    <li key={item.id} className="flex items-center justify-between gap-2 py-2">
-                      <div>
-                        <div className="font-medium">{item.description}</div>
-                        {item.comment && (
-                          <div className="text-[11px] text-muted-foreground">{item.comment}</div>
+
+                <div className="rounded-2xl border border-border bg-card px-4 py-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                    {t.subEntities}
+                  </p>
+                  {detail.entities.length === 0 ? (
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      {isPt ? "Nenhuma entidade." : "No entities."}
+                    </p>
+                  ) : (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {detail.entities.map((ent) => (
+                        <SafeLink
+                          key={ent.id}
+                          to={`/entities/${ent.id}`}
+                          className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-semibold hover:bg-muted"
+                        >
+                          {ent.avatar_name && (
+                            <img
+                              src={`/avatars/${ent.avatar_name}`}
+                              alt=""
+                              className="h-5 w-5 rounded-full border border-border bg-white object-cover"
+                            />
+                          )}
+                          <span>{ent.entity_name}</span>
+                        </SafeLink>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </ShowSectionCard>
+
+            {lineItems.length > 0 && (
+              <TransactionLineItemsSection
+                lineItems={lineItems}
+                intlLocale={intlLocale}
+                isPt={isPt}
+                locale={locale}
+              />
+            )}
+
+            <ShowSectionCard title={t.installmentsLabel}>
+              <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+                <table className="w-full border-collapse text-sm">
+                  <thead>
+                    <tr className="bg-zinc-950 text-[11px] font-bold uppercase tracking-[0.16em] text-white dark:bg-zinc-900">
+                      <th className="w-20 px-3 py-2.5 text-center">#</th>
+                      <th className="px-3 py-2.5 text-left">
+                        {isPt ? "Mês Ref." : "Ref. Month"}
+                      </th>
+                      <th className="px-3 py-2.5 text-left">{t.dateLabel}</th>
+                      <th className="px-3 py-2.5 text-center">Status</th>
+                      <th className="px-3 py-2.5 text-right">{t.amountLabel}</th>
+                      <th className="px-3 py-2.5 text-right">{t.balanceLabel}</th>
+                      <th className="w-32 px-3 py-2.5 text-right" aria-label="Action" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/70">
+                    {detail.installments.map((inst) => {
+                      const canTogglePaid = !(isInvestmentTx && inst.paid);
+                      return (
+                        <tr key={inst.id} className="hover:bg-muted/30">
+                          <td className="px-3 py-2.5 text-center font-mono text-xs font-semibold">
+                            {String(inst.number).padStart(2, "0")}/
+                            {String(tx.cash_installments_count).padStart(2, "0")}
+                          </td>
+                          <td className="px-3 py-2.5 font-mono text-xs font-semibold">
+                            {String(inst.month).padStart(2, "0")}/{inst.year}
+                          </td>
+                          <td className="px-3 py-2.5 text-xs">
+                            {formatShorterDate(inst.date, locale)}
+                          </td>
+                          <td className="px-3 py-2.5 text-center">
+                            <span
+                              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                inst.paid
+                                  ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
+                                  : "bg-rose-100 text-rose-900 dark:bg-rose-950/60 dark:text-rose-200"
+                              }`}
+                            >
+                              {inst.paid ? t.paidBadge : t.unpaidBadge}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono font-bold">
+                            {formatCents(inst.price, intlLocale)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono text-xs text-muted-foreground">
+                            {inst.balance !== null ? formatCents(inst.balance, intlLocale) : "-"}
+                          </td>
+                          <td className="px-3 py-2.5 text-right">
+                            {canTogglePaid ? (
+                              <Button
+                                size="sm"
+                                variant={inst.paid ? "secondary" : "outline"}
+                                onClick={() =>
+                                  togglePaidMutation.mutate({
+                                    txId: tx.id,
+                                    instId: inst.id,
+                                  })
+                                }
+                              >
+                                {inst.paid ? t.markUnpaid : t.togglePaid}
+                              </Button>
+                            ) : null}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </ShowSectionCard>
+
+            <ShowSectionCard title={isPt ? "Reembolsos / Câmbios" : "Exchanges"}>
+              {entityTxs.length === 0 ? (
+                <p className="py-4 text-center text-sm text-muted-foreground">
+                  {isPt ? "Nenhum reembolso." : "No exchanges."}
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {entityTxs.map((et) => {
+                    const matchedEnt =
+                      detail.entities.find((e) => e.id === et.entity_id) ??
+                      entities.find((e) => e.id === et.entity_id);
+                    const entLabel = matchedEnt?.entity_name ?? `Entity #${et.entity_id}`;
+                    const hasExchanges = et.exchanges.length > 0;
+                    const allExchangesPaid = hasExchanges
+                      ? et.exchanges.every((ex) => ex.cash_transaction_paid === true)
+                      : et.status === "finished";
+                    const anyExchangePaid =
+                      hasExchanges && et.exchanges.some((ex) => ex.cash_transaction_paid === true);
+                    const primaryBound = et.exchanges[0]?.bound_type;
+                    return (
+                      <div
+                        key={et.id}
+                        className="rounded-2xl border border-border bg-card p-3.5 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {matchedEnt?.avatar_name && (
+                              <img
+                                src={`/avatars/${matchedEnt.avatar_name}`}
+                                alt=""
+                                className="h-6 w-6 rounded-full border border-border bg-white object-cover"
+                              />
+                            )}
+                            <SafeLink
+                              to={`/entities/${et.entity_id}`}
+                              className="text-sm font-bold hover:underline"
+                            >
+                              {entLabel}
+                            </SafeLink>
+                            <Badge variant="outline">
+                              {et.is_payer
+                                ? isPt
+                                  ? "Pagador"
+                                  : "Payer"
+                                : isPt
+                                  ? "Não pagador"
+                                  : "Non-Payer"}
+                            </Badge>
+                            {primaryBound && (
+                              <Badge variant="outline">
+                                {primaryBound === "card_bound"
+                                  ? isPt
+                                    ? "Vinculado ao cartão"
+                                    : "Card Bound"
+                                  : isPt
+                                    ? "Avulso"
+                                    : "Standalone"}
+                              </Badge>
+                            )}
+                            <span
+                              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                allExchangesPaid
+                                  ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
+                                  : anyExchangePaid
+                                    ? "bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200"
+                                    : "bg-rose-100 text-rose-900 dark:bg-rose-950/60 dark:text-rose-200"
+                              }`}
+                            >
+                              {allExchangesPaid
+                                ? t.paidBadge
+                                : anyExchangePaid
+                                  ? isPt
+                                    ? "Parcialmente pago"
+                                    : "Partially paid"
+                                  : isPt
+                                    ? "Pendente"
+                                    : "Pending"}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-3 font-mono">
+                            <span className="text-muted-foreground">
+                              {et.loan_return_percentage}%
+                            </span>
+                            <span className="font-bold">
+                              {formatCents(et.price_to_be_returned, intlLocale)}
+                            </span>
+                          </div>
+                        </div>
+
+                        {et.exchanges.length > 0 && (
+                          <div className="mt-3 overflow-x-auto rounded-2xl border border-border bg-card">
+                            <table className="w-full border-collapse text-sm">
+                              <thead>
+                                <tr className="bg-zinc-950 text-[11px] font-bold uppercase tracking-[0.16em] text-white dark:bg-zinc-900">
+                                  <th className="w-20 px-3 py-2 text-center">#</th>
+                                  <th className="px-3 py-2 text-left">
+                                    {isPt ? "Mês/Ano" : "Month/Year"}
+                                  </th>
+                                  <th className="px-3 py-2 text-left">{t.dateLabel}</th>
+                                  <th className="px-3 py-2 text-center">Status</th>
+                                  <th className="px-3 py-2 text-right">{t.amountLabel}</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-border/70">
+                                {et.exchanges.map((ex) => {
+                                  const exPaid = ex.cash_transaction_paid === true;
+                                  const numLabel = `${String(ex.number).padStart(2, "0")}/${String(et.exchanges_count || et.exchanges.length).padStart(2, "0")}`;
+                                  return (
+                                    <tr key={ex.id} className="hover:bg-muted/30">
+                                      <td className="px-3 py-2 text-center font-mono text-xs font-semibold">
+                                        {ex.cash_transaction_id ? (
+                                          <SafeLink
+                                            to={`/cash/${ex.cash_transaction_id}`}
+                                            className="text-sky-700 hover:underline dark:text-sky-400"
+                                          >
+                                            {numLabel}
+                                          </SafeLink>
+                                        ) : (
+                                          numLabel
+                                        )}
+                                      </td>
+                                      <td className="px-3 py-2 font-mono text-xs font-semibold">
+                                        {ex.cash_transaction_id ? (
+                                          <SafeLink
+                                            to={`/cash/${ex.cash_transaction_id}`}
+                                            className="hover:underline"
+                                          >
+                                            {String(ex.month).padStart(2, "0")}/{ex.year}
+                                          </SafeLink>
+                                        ) : (
+                                          `${String(ex.month).padStart(2, "0")}/${ex.year}`
+                                        )}
+                                      </td>
+                                      <td className="px-3 py-2 text-xs">
+                                        {formatShorterDate(ex.date, locale)}
+                                      </td>
+                                      <td className="px-3 py-2 text-center">
+                                        <span
+                                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                            exPaid
+                                              ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
+                                              : "bg-rose-100 text-rose-900 dark:bg-rose-950/60 dark:text-rose-200"
+                                          }`}
+                                        >
+                                          {exPaid
+                                            ? t.paidBadge
+                                            : isPt
+                                              ? "Pendente"
+                                              : "Pending"}
+                                        </span>
+                                      </td>
+                                      <td className="px-3 py-2 text-right font-mono font-bold">
+                                        {formatCents(ex.price, intlLocale)}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
                         )}
                       </div>
-                      <span className="font-mono font-semibold">
-                        {formatCents(item.price, intlLocale)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {showAttachmentsQuery.data && showAttachmentsQuery.data.attachments.length > 0 && (
-              <div id="attachments" className="space-y-2 rounded-md border border-border p-3">
-                <div className="flex items-center gap-1.5 font-semibold">
-                  <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>
-                    {isPt ? "Anexos" : "Attachments"} ({showAttachmentsQuery.data.attachments.length})
-                  </span>
+                    );
+                  })}
                 </div>
-                <ul className="divide-y divide-border text-xs">
-                  {showAttachmentsQuery.data.attachments.map((att) => (
-                    <li key={att.id} className="flex items-center justify-between gap-2 py-2">
-                      <a
-                        href={`/api/v1/attachments/${att.id}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-medium text-indigo-600 underline hover:opacity-80 dark:text-sky-400"
-                      >
-                        {att.filename}
-                      </a>
-                      <span className="font-mono text-[11px] text-muted-foreground">
-                        {Math.max(1, Math.round(att.byte_size / 1024))} KB
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+              )}
+            </ShowSectionCard>
 
-            <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-              <SafeLink
-                to={`/cash/${detail.transaction.id}/edit`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                {t.editLabel}
-              </SafeLink>
-              <SafeLink
-                to={`/cash/new?duplicate_from=${detail.transaction.id}`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
-              >
-                <Copy className="h-3.5 w-3.5" />
-                {isPt ? "Duplicar" : "Duplicate"}
-              </SafeLink>
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                onClick={() =>
-                  deleteMutation.mutate({
-                    id: detail.transaction.id,
-                    confirmHistory: detail.transaction.paid,
-                  })
-                }
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                {detail.transaction.paid ? t.confirmHistoryDelete : t.deleteItem}
-              </Button>
-            </div>
-          </div>
+            <TransactionAttachmentsSection
+              attachments={attachments}
+              isPt={isPt}
+              emptyLabel={isPt ? "Nenhum anexo." : "No attachments."}
+              onError={handleApiError}
+            />
+
+            <ShowSectionCard title="Links">
+              {!hasAnyLinks || !links ? (
+                <p className="py-4 text-center text-sm text-muted-foreground">
+                  {isPt ? "Sem vínculos." : "No links."}
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {links.subscription && (
+                      <SafeLink
+                        to={`/subscriptions/${links.subscription.id}`}
+                        className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                      >
+                        <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                          {isPt ? "Assinatura" : "Subscription"}
+                        </div>
+                        <div className="mt-0.5 font-bold text-foreground">
+                          {links.subscription.description}
+                        </div>
+                      </SafeLink>
+                    )}
+                    {links.reference && (
+                      <SafeLink
+                        to={linkHrefForTyped(links.reference.record_type, links.reference.id)}
+                        className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                      >
+                        <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                          {isPt ? "Referência" : "Reference"}
+                        </div>
+                        <div className="mt-0.5 font-bold text-foreground">
+                          {links.reference.description}
+                        </div>
+                      </SafeLink>
+                    )}
+                    {links.piggy_bank_return && (
+                      <SafeLink
+                        to={`/cash/${links.piggy_bank_return.id}`}
+                        className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                      >
+                        <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                          {isPt ? "Retorno de Cofrinho" : "Piggy Bank Return"}
+                        </div>
+                        <div className="mt-0.5 font-bold text-foreground">
+                          {links.piggy_bank_return.description}
+                        </div>
+                      </SafeLink>
+                    )}
+                  </div>
+
+                  {links.piggy_bank_contributions.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold text-muted-foreground">
+                        {isPt
+                          ? `Aportes de Cofrinho (${links.piggy_bank_contributions.length})`
+                          : `Piggy Bank Contributions (${links.piggy_bank_contributions.length})`}
+                      </p>
+                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {links.piggy_bank_contributions.map((c) => (
+                          <SafeLink
+                            key={c.id}
+                            to={`/cash/${c.id}`}
+                            className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                          >
+                            <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                              {isPt ? "Aporte" : "Contribution"}
+                            </div>
+                            <div className="mt-0.5 font-bold text-foreground">{c.description}</div>
+                          </SafeLink>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {links.descendants.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold text-muted-foreground">
+                        {isPt
+                          ? `Dependentes de Referência (${links.descendants.length})`
+                          : `Reference Descendants (${links.descendants.length})`}
+                      </p>
+                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {links.descendants.map((desc) => (
+                          <SafeLink
+                            key={`${desc.record_type}-${desc.id}`}
+                            to={linkHrefForTyped(desc.record_type, desc.id)}
+                            className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
+                          >
+                            <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                              {linkLabelForTyped(desc.record_type)}
+                            </div>
+                            <div className="mt-0.5 font-bold text-foreground">
+                              {desc.description}
+                            </div>
+                          </SafeLink>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </ShowSectionCard>
+          </ShowDashboardShell>
         ) : (
-          <p className="text-sm text-muted-foreground">Loading...</p>
+          <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">
+            Loading...
+          </div>
         )}
-      </FormScreenShell>
+        <ConfirmDeleteDialog
+          open={showDeleteOpen && Boolean(tx)}
+          targetName={tx?.description ?? null}
+          pending={deleteMutation.isPending}
+          onClose={() => setShowDeleteOpen(false)}
+          onConfirm={() =>
+            tx &&
+            deleteMutation.mutate({
+              id: tx.id,
+              confirmHistory: tx.paid,
+            })
+          }
+        />
+      </div>
     );
   }
 

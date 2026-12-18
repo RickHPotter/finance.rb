@@ -4,8 +4,9 @@ use axum::http::StatusCode;
 use chrono::{NaiveDate, NaiveDateTime};
 use finance_db::{
     CashInstallmentIndexFilter, CashInstallmentRecord, CashTransactionFilter,
-    CashTransactionRecord, CashTxError, CreateCashTransactionInput, UpdateCashTransactionInput,
-    create_cash_transaction, delete_cash_transaction, fetch_allocations_for_tx_ids,
+    CashTransactionLinksRecord, CashTransactionRecord, CashTxError, CreateCashTransactionInput,
+    UpdateCashTransactionInput, create_cash_transaction, delete_cash_transaction,
+    fetch_allocations_for_tx_ids, fetch_cash_transaction_links,
     find_cash_transaction_with_installments, list_cash_installment_index, list_cash_transactions,
     pay_multiple_cash_installments, toggle_cash_installment_paid,
     transfer_multiple_cash_installments, update_cash_transaction,
@@ -17,7 +18,8 @@ use ts_rs::TS;
 use crate::context::ActiveContext;
 use crate::error::ApiError;
 use crate::routes::card_transactions::{
-    MonthYearCountDto, TxCategoryChipDto, TxEntityChipDto, TxLineItemDto,
+    LinkedRecordRefDto, MonthYearCountDto, TxCategoryChipDto, TxEntityChipDto, TxLineItemDto,
+    TypedLinkedRecordRefDto,
 };
 use crate::state::AppState;
 
@@ -200,6 +202,36 @@ pub struct CashInstallmentIndexResponse {
     pub total_filtered_cents: Cents,
 }
 
+#[derive(Debug, Default, Serialize, TS)]
+#[ts(export)]
+pub struct CashTransactionLinksDto {
+    pub subscription: Option<LinkedRecordRefDto>,
+    pub reference: Option<TypedLinkedRecordRefDto>,
+    pub piggy_bank_return: Option<LinkedRecordRefDto>,
+    pub piggy_bank_contributions: Vec<LinkedRecordRefDto>,
+    pub descendants: Vec<TypedLinkedRecordRefDto>,
+}
+
+impl From<&CashTransactionLinksRecord> for CashTransactionLinksDto {
+    fn from(r: &CashTransactionLinksRecord) -> Self {
+        Self {
+            subscription: r.subscription.as_ref().map(LinkedRecordRefDto::from),
+            reference: r.reference.as_ref().map(TypedLinkedRecordRefDto::from),
+            piggy_bank_return: r.piggy_bank_return.as_ref().map(LinkedRecordRefDto::from),
+            piggy_bank_contributions: r
+                .piggy_bank_contributions
+                .iter()
+                .map(LinkedRecordRefDto::from)
+                .collect(),
+            descendants: r
+                .descendants
+                .iter()
+                .map(TypedLinkedRecordRefDto::from)
+                .collect(),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
 pub struct CashTransactionDetailResponse {
@@ -207,6 +239,7 @@ pub struct CashTransactionDetailResponse {
     pub installments: Vec<CashInstallmentDto>,
     pub categories: Vec<TxCategoryChipDto>,
     pub entities: Vec<TxEntityChipDto>,
+    pub links: CashTransactionLinksDto,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -465,6 +498,7 @@ async fn detail_response(
     installments: Vec<CashInstallmentRecord>,
 ) -> Result<CashTransactionDetailResponse, ApiError> {
     let (cats, ents) = fetch_allocations_for_tx_ids(&state.db, "CashTransaction", &[parent.id]).await?;
+    let links_record = fetch_cash_transaction_links(&state.db, parent.context_id, parent.id).await?;
     Ok(CashTransactionDetailResponse {
         categories: cats
             .get(&parent.id)
@@ -474,6 +508,7 @@ async fn detail_response(
             .map_or_else(Vec::new, |v| v.iter().map(TxEntityChipDto::from).collect()),
         transaction: CashTransactionDto::from(&parent),
         installments: installments.iter().map(CashInstallmentDto::from).collect(),
+        links: CashTransactionLinksDto::from(&links_record),
     })
 }
 

@@ -67,10 +67,11 @@ pub use repos::entities::{
 };
 pub use repos::cash_transactions::{
     CashInstallmentIndexFilter, CashInstallmentIndexResult, CashInstallmentIndexRow,
-    CashInstallmentRecord, CashTransactionFilter, CashTransactionRecord, CashTxError,
-    CreateCashTransactionInput, UpdateCashTransactionInput, create_cash_transaction,
-    delete_cash_transaction, find_cash_transaction_with_installments, list_cash_installment_index,
-    list_cash_transactions, pay_multiple_cash_installments, toggle_cash_installment_paid,
+    CashInstallmentRecord, CashTransactionFilter, CashTransactionLinksRecord,
+    CashTransactionRecord, CashTxError, CreateCashTransactionInput, UpdateCashTransactionInput,
+    create_cash_transaction, delete_cash_transaction, fetch_cash_transaction_links,
+    find_cash_transaction_with_installments, list_cash_installment_index, list_cash_transactions,
+    pay_multiple_cash_installments, toggle_cash_installment_paid,
     transfer_multiple_cash_installments, update_cash_transaction,
 };
 pub use repos::categories::{

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Copy, Pencil, Plus, Tags, Trash2, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, Copy, History, ListFilter, Pencil, Plus, Tags, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AllocationMutationModal } from "@/components/AllocationMutationModal";
 import { BudgetTableRowPair, computeBudgetMetrics } from "@/components/BudgetPerformanceCard";
@@ -19,6 +19,7 @@ import { ConfirmDeleteDialog } from "@/components/DataResourceTable";
 import { MobileFloatingNav } from "@/components/MobileFloatingNav";
 import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelector";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
+import { ShowDashboardShell, ShowSectionCard, ShowStatCard } from "@/components/ShowDashboard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -37,7 +38,7 @@ import {
   updateBudgetApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { getTranslations, translateErrorKey } from "@/lib/i18n";
+import { getTranslations, translateCategoryName, translateErrorKey } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
 import type { BudgetDto } from "@/types/generated/BudgetDto";
@@ -79,6 +80,7 @@ export function BudgetsPage({
   const shiftPressedRef = useShiftKeyHeld();
   const [allocationsOpen, setAllocationsOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<BudgetDto | null>(null);
+  const [showDeleteOpen, setShowDeleteOpen] = useState(false);
 
   // #new / #edit form state
   const [newCatName, setNewCatName] = useState("");
@@ -291,6 +293,7 @@ export function BudgetsPage({
     onSuccess: async () => {
       setErrorText(null);
       setDeleteTarget(null);
+      setShowDeleteOpen(false);
       notifySuccess(isPt ? "Orçamento excluído." : "Budget deleted.");
       await invalidateBudgetQueries();
       if (view === "show" || view === "edit") {
@@ -499,84 +502,249 @@ export function BudgetsPage({
   if (view === "show" && budgetId !== undefined) {
     const b = detailQuery.data;
     const metrics = b ? computeBudgetMetrics(b) : null;
+    const monthLabel = b
+      ? new Intl.DateTimeFormat(intlLocale, { month: "long", year: "numeric" }).format(
+          new Date(b.year, b.month - 1, 1),
+        )
+      : "-";
+    const barColorClass =
+      metrics && metrics.utilizationPct > 100
+        ? "bg-rose-500"
+        : metrics && metrics.utilizationPct >= 80
+          ? "bg-amber-500"
+          : "bg-emerald-500";
+
     return (
-      <FormScreenShell
-        title={b ? b.description : `#${budgetId}`}
-        backTo="/budgets"
-        errorText={errorText}
-      >
+      <div className="w-full space-y-4">
         {b && metrics ? (
-          <div className="space-y-5 text-sm">
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div>
-                <div className="text-xs text-muted-foreground">{t.budgetDefinitionLabel}</div>
-                <div className="font-mono text-base font-bold">
-                  {formatCents(b.value, intlLocale)}
-                </div>
+          <ShowDashboardShell
+            title={b.description}
+            badges={
+              <>
+                <span
+                  className={`rounded-full px-3 py-1 text-xs font-black uppercase tracking-[0.16em] ${
+                    b.active
+                      ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
+                      : "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  }`}
+                >
+                  {b.active ? (isPt ? "Ativo" : "Active") : isPt ? "Inativo" : "Inactive"}
+                </span>
+                <span
+                  className={`rounded-full border px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] ${
+                    b.inclusive
+                      ? "border-sky-300 bg-sky-100 text-sky-900 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-200"
+                      : "border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+                  }`}
+                >
+                  {b.inclusive ? (isPt ? "Inclusivo" : "Inclusive") : isPt ? "Exclusivo" : "Exclusive"}
+                </span>
+                <span className="rounded-full border border-amber-300 bg-amber-100 px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200">
+                  {b.first_installment_only
+                    ? isPt
+                      ? "Somente 1ª Parcela"
+                      : "First Installment Only"
+                    : isPt
+                      ? "Todas as Parcelas"
+                      : "All Installments"}
+                </span>
+              </>
+            }
+            actions={
+              <>
+                <SafeLink
+                  to="/budgets"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  {t.backLabel}
+                </SafeLink>
+                <SafeLink
+                  to={`/audits?item_type=Budget&item_id=${b.id}`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                >
+                  <History className="h-3.5 w-3.5" />
+                  {isPt ? "Histórico" : "History"}
+                </SafeLink>
+                <SafeLink
+                  to="/budgets"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                >
+                  <ListFilter className="h-3.5 w-3.5" />
+                  {isPt ? "Ver na lista" : "View in list"}
+                </SafeLink>
+                <SafeLink
+                  to={`/budgets/${b.id}/edit`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-sky-500 bg-sky-100 px-3 text-sm font-medium text-sky-900 hover:bg-sky-500 hover:text-white dark:bg-sky-950/60 dark:text-sky-200"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  {t.editLabel}
+                </SafeLink>
+                <SafeLink
+                  to={`/budgets/new?duplicate_from=${b.id}`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-amber-500 bg-amber-100 px-3 text-sm font-medium text-amber-900 hover:bg-amber-500 hover:text-white dark:bg-amber-950/60 dark:text-amber-200"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  {isPt ? "Duplicar" : "Duplicate"}
+                </SafeLink>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => setShowDeleteOpen(true)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {t.deleteItem}
+                </Button>
+              </>
+            }
+          >
+            <ShowSectionCard title={isPt ? "Resumo" : "Summary"}>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <ShowStatCard
+                  label={t.budgetDefinitionLabel}
+                  value={formatCents(b.value, intlLocale)}
+                  emphasis
+                />
+                <ShowStatCard
+                  label={t.budgetActualLabel}
+                  value={formatCents(-metrics.actualCents, intlLocale)}
+                />
+                <ShowStatCard
+                  label={t.remainingLabel}
+                  value={formatCents(metrics.remainingCents, intlLocale)}
+                />
+                <ShowStatCard
+                  label={isPt ? "Mês/Ano" : "Month/Year"}
+                  value={monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1)}
+                />
               </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{t.budgetActualLabel}</div>
-                <div className="font-mono text-base font-bold">
-                  {formatCents(-metrics.actualCents, intlLocale)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{t.remainingLabel}</div>
-                <div className="font-mono text-base font-bold">
-                  {formatCents(metrics.remainingCents, intlLocale)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{t.budgetUtilizationLabel}</div>
-                <div className="font-mono text-base font-bold">{metrics.utilizationPct}%</div>
-              </div>
-            </div>
 
-            <div className="flex flex-wrap gap-4">
-              {(b.categories?.length ?? 0) > 0 && (
-                <div>
-                  <div className="mb-1 text-xs text-muted-foreground">{t.subCategories}</div>
-                  <CategoryPopoverCell categories={b.categories} />
+              <div className="mt-4 grid gap-3 border-t border-border pt-4 xl:grid-cols-2">
+                <div className="rounded-2xl border border-border bg-card px-4 py-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                    {t.subCategories}
+                  </p>
+                  {(b.categories?.length ?? 0) === 0 ? (
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      {isPt ? "Nenhuma categoria." : "No categories."}
+                    </p>
+                  ) : (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {b.categories.map((cat) => (
+                        <SafeLink
+                          key={cat.id}
+                          to={`/categories/${cat.id}`}
+                          className="inline-flex min-h-9 items-center rounded-md border border-black/15 px-2.5 py-1 text-xs font-semibold hover:opacity-85"
+                          style={{
+                            backgroundColor: cat.colour,
+                            color: cat.resolved_text_colour,
+                          }}
+                        >
+                          {translateCategoryName(cat.category_name, cat.built_in, locale)}
+                        </SafeLink>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              )}
-              {(b.entities?.length ?? 0) > 0 && (
-                <div>
-                  <div className="mb-1 text-xs text-muted-foreground">{t.subEntities}</div>
-                  <EntityPopoverCell entities={b.entities} newTxBasePath="/budgets/new" />
-                </div>
-              )}
-            </div>
 
-            <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-              <SafeLink
-                to={`/budgets/${b.id}/edit`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                {t.editLabel}
-              </SafeLink>
-              <SafeLink
-                to={`/budgets/new?duplicate_from=${b.id}`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
-              >
-                <Copy className="h-3.5 w-3.5" />
-                {isPt ? "Duplicar" : "Duplicate"}
-              </SafeLink>
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                onClick={() => deleteMutation.mutate(b.id)}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                {t.deleteItem}
-              </Button>
-            </div>
-          </div>
+                <div className="rounded-2xl border border-border bg-card px-4 py-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                    {t.subEntities}
+                  </p>
+                  {(b.entities?.length ?? 0) === 0 ? (
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      {isPt ? "Nenhuma entidade." : "No entities."}
+                    </p>
+                  ) : (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {b.entities.map((ent) => (
+                        <SafeLink
+                          key={ent.id}
+                          to={`/entities/${ent.id}`}
+                          className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-semibold hover:bg-muted"
+                        >
+                          {ent.avatar_name && (
+                            <img
+                              src={`/avatars/${ent.avatar_name}`}
+                              alt=""
+                              className="h-5 w-5 rounded-full border border-border bg-white object-cover"
+                            />
+                          )}
+                          <span>{ent.entity_name}</span>
+                        </SafeLink>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </ShowSectionCard>
+
+            <ShowSectionCard title={isPt ? "Definição" : "Definition"}>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <ShowStatCard
+                  label={isPt ? "Ativo" : "Active"}
+                  value={b.active ? (isPt ? "Sim" : "Yes") : isPt ? "Não" : "No"}
+                />
+                <ShowStatCard
+                  label={isPt ? "Inclusivo" : "Inclusive"}
+                  value={b.inclusive ? (isPt ? "Sim" : "Yes") : isPt ? "Não" : "No"}
+                />
+                <ShowStatCard
+                  label={isPt ? "Somente 1ª Parcela" : "First Installment Only"}
+                  value={b.first_installment_only ? (isPt ? "Sim" : "Yes") : isPt ? "Não" : "No"}
+                />
+              </div>
+            </ShowSectionCard>
+
+            <ShowSectionCard title={isPt ? "Consumo" : "Consumption"}>
+              <div className="space-y-3 rounded-2xl border border-border bg-card p-4">
+                <div className="flex items-center justify-between text-xs font-semibold">
+                  <span className="text-muted-foreground">{t.budgetUtilizationLabel}</span>
+                  <span className="font-mono text-sm font-bold">{metrics.utilizationPct}%</span>
+                </div>
+                <div className="h-3 w-full overflow-hidden rounded-full bg-muted">
+                  <div
+                    className={`h-full rounded-full transition-all ${barColorClass}`}
+                    style={{ width: `${Math.min(100, Math.max(0, metrics.utilizationPct))}%` }}
+                  />
+                </div>
+                <div className="grid gap-2 pt-1 text-xs sm:grid-cols-3">
+                  <div>
+                    <span className="text-muted-foreground">{t.budgetDefinitionLabel}: </span>
+                    <span className="font-mono font-bold">
+                      {formatCents(b.value, intlLocale)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">{t.budgetActualLabel}: </span>
+                    <span className="font-mono font-bold">
+                      {formatCents(-metrics.actualCents, intlLocale)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">{t.remainingLabel}: </span>
+                    <span className="font-mono font-bold">
+                      {formatCents(metrics.remainingCents, intlLocale)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </ShowSectionCard>
+          </ShowDashboardShell>
         ) : (
-          <p className="text-sm text-muted-foreground">Loading...</p>
+          <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">
+            Loading...
+          </div>
         )}
-      </FormScreenShell>
+        <ConfirmDeleteDialog
+          open={showDeleteOpen && Boolean(b)}
+          targetName={b?.description ?? null}
+          pending={deleteMutation.isPending}
+          onClose={() => setShowDeleteOpen(false)}
+          onConfirm={() => b && deleteMutation.mutate(b.id)}
+        />
+      </div>
     );
   }
 

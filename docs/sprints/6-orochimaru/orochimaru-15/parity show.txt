@@ -45,16 +45,16 @@ Done (shared `CardTransactionsPage` `#show` dashboard).
 ---
 
 C1
-Check ruby on rails version and keep updating this after our small improvements.
+Done (`ShowDashboardShell`, status/type/composite/exchanges badges, History/View in list/Edit/Duplicate/ConfirmDeleteDialog actions, Summary + Categories/Entities allocations, `TransactionLineItemsSection`, Installments table with light green/red pill badges and `Mark as unpaid` hidden for paid investment txs, full-width Exchanges table with derived `cash_transaction_paid` status, `TransactionAttachmentsSection`, and Links section for Subscription/Reference/Piggy Bank Return/Contributions/Descendants).
 
 C2
-Check ruby on rails version and keep updating this after our small improvements.
+Done (`ShowDashboardShell`, Active/Inclusive/First Installment Only badges, History/View in list/Edit/Duplicate/ConfirmDeleteDialog actions, Summary + Categories/Entities allocations, Definition section, and Consumption progress bar).
 
 C3
-Check ruby on rails version and keep updating this after our small improvements.
+Done (`ShowDashboardShell`, Ordinary Investment vs Piggy Bank Valuation + Reference Month badges, History/View Projection or Piggy Bank Return/Edit/Duplicate/ConfirmDeleteDialog actions, Summary, and Linked Cash Projection / Piggy Bank Return section with Categories/Entities).
 
 C4
-Check ruby on rails version and keep updating this after our small improvements.
+Done (`ShowDashboardShell`, status/kind badges, History/Edit/Lifecycle Pause-Resume-Finish/ConfirmDeleteDialog actions, Summary with Derived Total & linked transaction counts + Main Category/Categories/Entities allocations, Open Transactions table with due badges, and Paid History table).
 
 ---
 

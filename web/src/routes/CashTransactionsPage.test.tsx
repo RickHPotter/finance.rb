@@ -524,6 +524,6 @@ describe("CashTransactionsPage", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Monthly Rent" })).toBeInTheDocument();
     });
-    expect(screen.getByText(/#1\/2/)).toBeInTheDocument();
+    expect(screen.getByText("01/02")).toBeInTheDocument();
   });
 });

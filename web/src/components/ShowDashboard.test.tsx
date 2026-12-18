@@ -10,9 +10,13 @@ import { setAccessToken } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth-context";
 import { NotificationProvider } from "@/lib/notifications";
 import { BankAccountsPage } from "@/routes/BankAccountsPage";
+import { BudgetsPage } from "@/routes/BudgetsPage";
 import { CardTransactionsPage } from "@/routes/CardTransactionsPage";
+import { CashTransactionsPage } from "@/routes/CashTransactionsPage";
 import { CategoriesPage } from "@/routes/CategoriesPage";
 import { EntitiesPage } from "@/routes/EntitiesPage";
+import { PiggyBanksPage } from "@/routes/PiggyBanksPage";
+import { SubscriptionsPage } from "@/routes/SubscriptionsPage";
 import { UserCardsPage } from "@/routes/UserCardsPage";
 
 function jsonResp(payload: unknown) {
@@ -646,5 +650,262 @@ describe("Group A (#show) Dashboard Parity", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(screen.getByRole("dialog", { name: "Confirm deletion" })).toBeInTheDocument();
+  });
+
+  it("renders C1 CashTransactionsPage #show with Summary, Installments, Exchanges, Links, and ConfirmDeleteDialog", async () => {
+    setAccessToken("test-token");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes("/api/v1/auth/me")) {
+        return jsonResp({ user: { id: 1, email: "test@example.com" }, preference: { locale: "en" } });
+      }
+      if (url.includes("/api/v1/user_bank_accounts")) {
+        return jsonResp({
+          accounts: [
+            {
+              id: 1,
+              user_bank_account_name: "Main Checking",
+              bank_id: 1,
+              bank_name: "Bank",
+              active: true,
+              starting_balance: 0,
+              balance: 250000,
+              credit: false,
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/v1/categories")) return jsonResp({ categories: [] });
+      if (url.includes("/api/v1/entities")) {
+        return jsonResp({
+          entities: [{ id: 7, entity_name: "Bob", avatar_name: "people/1.png", entity_type: "person" }],
+        });
+      }
+      if (url.includes("/api/v1/cash_transactions/10500")) {
+        return jsonResp({
+          transaction: {
+            id: 10500,
+            context_id: 1,
+            description: "PIX Transfer Rent",
+            comment: "December rent",
+            date: "2026-12-10",
+            month: 12,
+            year: 2026,
+            starting_price: -180000,
+            price: -180000,
+            paid: true,
+            cash_transaction_type: "ordinary",
+            cash_installments_count: 1,
+            user_card_id: null,
+            user_bank_account_id: 1,
+          },
+          installments: [
+            {
+              id: 601,
+              number: 1,
+              date: "2026-12-10",
+              month: 12,
+              year: 2026,
+              starting_price: -180000,
+              price: -180000,
+              balance: 250000,
+              paid: true,
+            },
+          ],
+          categories: [],
+          entities: [],
+          links: {
+            subscription: { id: 8, description: "Apartment Rent" },
+            reference: null,
+            piggy_bank_return: null,
+            piggy_bank_contributions: [],
+            descendants: [],
+          },
+        });
+      }
+      if (url.includes("/api/v1/line_items")) return jsonResp({ line_items: [] });
+      if (url.includes("/api/v1/attachments")) return jsonResp({ attachments: [] });
+      if (url.includes("/api/v1/entity_transactions")) return jsonResp({ entity_transactions: [] });
+      return jsonResp({});
+    });
+
+    renderWithProviders(<CashTransactionsPage view="show" transactionId={10500} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "PIX Transfer Rent" })).toBeInTheDocument();
+    });
+    expect(screen.getByText("No exchanges.")).toBeInTheDocument();
+    expect(screen.getByText("No attachments.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Apartment Rent/i })).toHaveAttribute(
+      "href",
+      "/subscriptions/8",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(screen.getByRole("dialog", { name: "Confirm deletion" })).toBeInTheDocument();
+  });
+
+  it("renders C2 BudgetsPage, C3 PiggyBanksPage, and C4 SubscriptionsPage #show dashboards", async () => {
+    setAccessToken("test-token");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes("/api/v1/auth/me")) {
+        return jsonResp({ user: { id: 1, email: "test@example.com" }, preference: { locale: "en" } });
+      }
+      if (url.includes("/api/v1/categories")) return jsonResp({ categories: [] });
+      if (url.includes("/api/v1/entities")) return jsonResp({ entities: [] });
+      if (url.includes("/api/v1/user_bank_accounts")) {
+        return jsonResp({
+          accounts: [
+            {
+              id: 2,
+              user_bank_account_name: "Piggy Savings",
+              bank_id: 1,
+              bank_name: "Bank",
+              active: true,
+              starting_balance: 0,
+              balance: 500000,
+              credit: false,
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/v1/investment_types")) {
+        return jsonResp({
+          investment_types: [{ id: 1, investment_type_name: "CDB", code: "cdb", built_in: true }],
+        });
+      }
+      if (url.includes("/api/v1/budgets/55")) {
+        return jsonResp({
+          id: 55,
+          context_id: 1,
+          description: "Groceries Monthly",
+          month: 12,
+          year: 2026,
+          value: -100000,
+          starting_value: -100000,
+          remaining_value: -55000,
+          balance: null,
+          inclusive: true,
+          first_installment_only: false,
+          active: true,
+          category_ids: [],
+          entity_ids: [],
+          categories: [],
+          entities: [],
+        });
+      }
+      if (url.includes("/api/v1/investments/77")) {
+        return jsonResp({
+          id: 77,
+          context_id: 1,
+          description: "CDB Yield Dec",
+          date: "2026-12-15",
+          month: 12,
+          year: 2026,
+          price: 15000,
+          user_bank_account_id: 2,
+          user_bank_account_name: "Piggy Savings",
+          investment_type_id: 1,
+          investment_type_name: "CDB",
+          investment_type_code: "cdb",
+          cash_transaction_id: 888,
+          piggy_bank_return_cash_transaction_id: null,
+          piggy_bank_id: null,
+          piggy_bank_return_price: null,
+          piggy_bank_iof_exempt_on: null,
+        });
+      }
+      if (url.includes("/api/v1/cash_transactions/888")) {
+        return jsonResp({
+          transaction: {
+            id: 888,
+            context_id: 1,
+            description: "CDB Projection",
+            comment: null,
+            date: "2026-12-15",
+            month: 12,
+            year: 2026,
+            starting_price: 15000,
+            price: 15000,
+            paid: true,
+            cash_transaction_type: "investment",
+            cash_installments_count: 1,
+            user_card_id: null,
+            user_bank_account_id: 2,
+          },
+          installments: [],
+          categories: [],
+          entities: [],
+          links: {
+            subscription: null,
+            reference: null,
+            piggy_bank_return: null,
+            piggy_bank_contributions: [],
+            descendants: [],
+          },
+        });
+      }
+      if (url.includes("/api/v1/subscriptions/19")) {
+        return jsonResp({
+          subscription: {
+            id: 19,
+            description: "Fiber Internet",
+            price: -12000,
+            comment: "Home ISP",
+            status: "active",
+            subscription_kind: "expense",
+            main_category_id: 10,
+            main_category_name: "Utilities",
+            main_category_colour: "#0ea5e9",
+            main_category_text_colour: "#ffffff",
+            cash_transactions_count: 1,
+            card_transactions_count: 0,
+            can_be_destroyed: false,
+            category_ids: [],
+            entity_ids: [],
+            categories: [],
+            entities: [],
+          },
+          attached_transactions: [
+            {
+              transactable_type: "CashTransaction",
+              transactable_id: 999,
+              description: "ISP Dec Bill",
+              date: "2026-12-20",
+              price: -12000,
+              paid: false,
+            },
+          ],
+        });
+      }
+      return jsonResp({});
+    });
+
+    renderWithProviders(<BudgetsPage view="show" budgetId={55} />);
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Groceries Monthly" })).toBeInTheDocument();
+    });
+    expect(screen.getByText("Definition")).toBeInTheDocument();
+    expect(screen.getByText("Consumption")).toBeInTheDocument();
+    cleanup();
+
+    renderWithProviders(<PiggyBanksPage view="show" investmentId={77} />);
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "CDB Yield Dec" })).toBeInTheDocument();
+    });
+    expect(screen.getByText("Ordinary Investment")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "CDB Projection" })).toHaveAttribute(
+      "href",
+      "/cash/888",
+    );
+    cleanup();
+
+    renderWithProviders(<SubscriptionsPage view="show" subscriptionId={19} />);
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Fiber Internet" })).toBeInTheDocument();
+    });
+    expect(screen.getByText("Open Transactions (1)")).toBeInTheDocument();
+    expect(screen.getByText("Paid History (0)")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "ISP Dec Bill" })).toHaveAttribute("href", "/cash/999");
   });
 });

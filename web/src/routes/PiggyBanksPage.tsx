@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Copy, Eye, Pencil, Plus, Scale, Trash2, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, Copy, Eye, History, Pencil, Plus, Scale, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   buildAvailableYears,
@@ -14,6 +14,7 @@ import { MobileFloatingNav } from "@/components/MobileFloatingNav";
 import { ModalDialog } from "@/components/ModalDialog";
 import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelector";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
+import { ShowDashboardShell, ShowSectionCard, ShowStatCard } from "@/components/ShowDashboard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,6 +27,7 @@ import {
   createPiggyBankApi,
   deleteInvestmentApi,
   deletePiggyBankApi,
+  fetchCashTransaction,
   fetchInvestment,
   listCashTransactions,
   listInvestments,
@@ -36,7 +38,7 @@ import {
   updateInvestmentApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { getTranslations, translateErrorKey } from "@/lib/i18n";
+import { getTranslations, translateCategoryName, translateErrorKey } from "@/lib/i18n";
 import { formatCents, formatShorterDate, todayIsoDate } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
 import type { InvestmentDto } from "@/types/generated/InvestmentDto";
@@ -120,6 +122,7 @@ export function PiggyBanksPage({
   const [selectedMonthYears, setSelectedMonthYears] = useState<number[]>([]);
   const [showMonthGrid, setShowMonthGrid] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<InvestmentDto | null>(null);
+  const [showDeleteOpen, setShowDeleteOpen] = useState(false);
 
   // Piggy Banks & Reconciliation modal state (moved out of inline #index)
   const [pbModalOpen, setPbModalOpen] = useState(false);
@@ -169,6 +172,17 @@ export function PiggyBanksPage({
     queryKey: ["investment", detailTargetId],
     queryFn: () => fetchInvestment(detailTargetId!),
     enabled: detailTargetId !== undefined,
+  });
+  const linkedCashId =
+    view === "show"
+      ? (detailQuery.data?.piggy_bank_return_cash_transaction_id ??
+          detailQuery.data?.cash_transaction_id ??
+          undefined)
+      : undefined;
+  const linkedCashQuery = useQuery({
+    queryKey: ["cash_transaction", linkedCashId],
+    queryFn: () => fetchCashTransaction(linkedCashId!),
+    enabled: linkedCashId !== undefined,
   });
 
   const latestForPairQuery = useQuery({
@@ -396,6 +410,7 @@ export function PiggyBanksPage({
     onSuccess: async () => {
       setErrorText(null);
       setDeleteTarget(null);
+      setShowDeleteOpen(false);
       notifySuccess(isPt ? "Investimento excluído." : "Investment deleted.");
       await invalidateInvestmentQueries();
       if (view === "show" || view === "edit") {
@@ -600,72 +615,257 @@ export function PiggyBanksPage({
   // --- Dedicated #show view ---
   if (view === "show" && investmentId !== undefined) {
     const inv = detailQuery.data;
-    return (
-      <FormScreenShell
-        title={inv?.description || `#${investmentId}`}
-        backTo="/piggy-banks"
-        errorText={errorText}
-      >
-        {inv ? (
-          <div className="space-y-5 text-sm">
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div>
-                <div className="text-xs text-muted-foreground">{t.amountLabel}</div>
-                <div className="font-mono text-base font-bold">
-                  {formatCents(inv.price, intlLocale)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{t.dateLabel}</div>
-                <div>{formatShorterDate(inv.date, locale)}</div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{t.bankAccountLabel}</div>
-                <SafeLink
-                  to={`/cash?user_bank_account_id=${inv.user_bank_account_id}`}
-                  className="font-medium text-emerald-700 underline dark:text-emerald-400"
-                >
-                  {inv.user_bank_account_name}
-                </SafeLink>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">
-                  {isPt ? "Tipo de Investimento" : "Investment Type"}
-                </div>
-                <Badge variant="secondary">{inv.investment_type_name}</Badge>
-              </div>
-            </div>
+    const isValuation = Boolean(inv?.piggy_bank_return_cash_transaction_id);
+    const monthLabel = inv
+      ? new Intl.DateTimeFormat(intlLocale, { month: "long", year: "numeric" }).format(
+          new Date(inv.year, inv.month - 1, 1),
+        )
+      : "-";
+    const linkedCash = linkedCashQuery.data;
 
-            <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-              <SafeLink
-                to={`/piggy-banks/${inv.id}/edit`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                {t.editLabel}
-              </SafeLink>
-              <SafeLink
-                to={`/piggy-banks/new?duplicate_from=${inv.id}`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
-              >
-                <Copy className="h-3.5 w-3.5" />
-                {isPt ? "Duplicar" : "Duplicate"}
-              </SafeLink>
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                onClick={() => deleteInvestmentMutation.mutate(inv.id)}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                {t.deleteItem}
-              </Button>
-            </div>
-          </div>
+    return (
+      <div className="w-full space-y-4">
+        {inv ? (
+          <ShowDashboardShell
+            title={inv.description || `#${investmentId}`}
+            badges={
+              <>
+                <span
+                  className={`rounded-full border px-3 py-1 text-xs font-black uppercase tracking-[0.16em] ${
+                    isValuation
+                      ? "border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
+                      : "border-emerald-300 bg-emerald-100 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-200"
+                  }`}
+                >
+                  {isValuation
+                    ? isPt
+                      ? "Avaliação de Cofrinho"
+                      : "Piggy Bank Valuation"
+                    : isPt
+                      ? "Investimento Comum"
+                      : "Ordinary Investment"}
+                </span>
+                <span className="rounded-full border border-border bg-muted px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-foreground">
+                  {monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1)}
+                </span>
+              </>
+            }
+            actions={
+              <>
+                <SafeLink
+                  to="/piggy-banks"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  {t.backLabel}
+                </SafeLink>
+                <SafeLink
+                  to={`/audits?item_type=Investment&item_id=${inv.id}`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                >
+                  <History className="h-3.5 w-3.5" />
+                  {isPt ? "Histórico" : "History"}
+                </SafeLink>
+                {linkedCashId !== undefined && (
+                  <SafeLink
+                    to={`/cash/${linkedCashId}`}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    {isValuation
+                      ? isPt
+                        ? "Ver Retorno do Cofrinho"
+                        : "View Piggy Bank Return"
+                      : isPt
+                        ? "Ver Projeção"
+                        : "View Projection"}
+                  </SafeLink>
+                )}
+                <SafeLink
+                  to={`/piggy-banks/${inv.id}/edit`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-sky-500 bg-sky-100 px-3 text-sm font-medium text-sky-900 hover:bg-sky-500 hover:text-white dark:bg-sky-950/60 dark:text-sky-200"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  {t.editLabel}
+                </SafeLink>
+                <SafeLink
+                  to={`/piggy-banks/new?duplicate_from=${inv.id}`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-amber-500 bg-amber-100 px-3 text-sm font-medium text-amber-900 hover:bg-amber-500 hover:text-white dark:bg-amber-950/60 dark:text-amber-200"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  {isPt ? "Duplicar" : "Duplicate"}
+                </SafeLink>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => setShowDeleteOpen(true)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {t.deleteItem}
+                </Button>
+              </>
+            }
+          >
+            <ShowSectionCard title={isPt ? "Resumo" : "Summary"}>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                <ShowStatCard
+                  label={isValuation ? (isPt ? "Ajuste" : "Adjustment") : t.amountLabel}
+                  value={formatCents(inv.price, intlLocale)}
+                  emphasis
+                />
+                <ShowStatCard
+                  label={isPt ? "Tipo de Investimento" : "Investment Type"}
+                  value={inv.investment_type_name}
+                />
+                <ShowStatCard
+                  label={t.bankAccountLabel}
+                  value={
+                    <SafeLink
+                      to={`/accounts/${inv.user_bank_account_id}`}
+                      className="text-sky-700 hover:underline dark:text-sky-400"
+                    >
+                      {inv.user_bank_account_name}
+                    </SafeLink>
+                  }
+                />
+                <ShowStatCard label={t.dateLabel} value={formatShorterDate(inv.date, locale)} />
+                <ShowStatCard
+                  label={isPt ? "Mês de Referência" : "Reference Month"}
+                  value={monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1)}
+                />
+              </div>
+            </ShowSectionCard>
+
+            <ShowSectionCard
+              title={
+                isValuation
+                  ? isPt
+                    ? "Retorno de Cofrinho Vinculado"
+                    : "Linked Piggy Bank Return"
+                  : isPt
+                    ? "Projeção em Caixa Vinculada"
+                    : "Linked Cash Projection"
+              }
+            >
+              {!linkedCash ? (
+                <p className="py-4 text-center text-sm text-muted-foreground">
+                  {isPt ? "Nenhuma projeção vinculada." : "No linked projection."}
+                </p>
+              ) : (
+                <div className="space-y-4">
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    <ShowStatCard
+                      label={t.descriptionLabel}
+                      value={
+                        <SafeLink
+                          to={`/cash/${linkedCash.transaction.id}`}
+                          className="text-sky-700 hover:underline dark:text-sky-400"
+                        >
+                          {linkedCash.transaction.description}
+                        </SafeLink>
+                      }
+                    />
+                    <ShowStatCard
+                      label={t.amountLabel}
+                      value={formatCents(linkedCash.transaction.price, intlLocale)}
+                      emphasis
+                    />
+                    <ShowStatCard
+                      label={t.dateLabel}
+                      value={formatShorterDate(linkedCash.transaction.date, locale)}
+                    />
+                    <ShowStatCard
+                      label="Status"
+                      value={
+                        <span
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                            linkedCash.transaction.paid
+                              ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
+                              : "bg-rose-100 text-rose-900 dark:bg-rose-950/60 dark:text-rose-200"
+                          }`}
+                        >
+                          {linkedCash.transaction.paid ? t.paidBadge : t.unpaidBadge}
+                        </span>
+                      }
+                    />
+                  </div>
+
+                  <div className="grid gap-3 border-t border-border pt-4 xl:grid-cols-2">
+                    <div className="rounded-2xl border border-border bg-card px-4 py-3">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                        {t.subCategories}
+                      </p>
+                      {linkedCash.categories.length === 0 ? (
+                        <p className="mt-2 text-sm text-muted-foreground">
+                          {isPt ? "Nenhuma categoria." : "No categories."}
+                        </p>
+                      ) : (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {linkedCash.categories.map((cat) => (
+                            <SafeLink
+                              key={cat.id}
+                              to={`/categories/${cat.id}`}
+                              className="inline-flex min-h-9 items-center rounded-md border border-black/15 px-2.5 py-1 text-xs font-semibold hover:opacity-85"
+                              style={{
+                                backgroundColor: cat.colour,
+                                color: cat.resolved_text_colour,
+                              }}
+                            >
+                              {translateCategoryName(cat.category_name, cat.built_in, locale)}
+                            </SafeLink>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="rounded-2xl border border-border bg-card px-4 py-3">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                        {t.subEntities}
+                      </p>
+                      {linkedCash.entities.length === 0 ? (
+                        <p className="mt-2 text-sm text-muted-foreground">
+                          {isPt ? "Nenhuma entidade." : "No entities."}
+                        </p>
+                      ) : (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {linkedCash.entities.map((ent) => (
+                            <SafeLink
+                              key={ent.id}
+                              to={`/entities/${ent.id}`}
+                              className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-semibold hover:bg-muted"
+                            >
+                              {ent.avatar_name && (
+                                <img
+                                  src={`/avatars/${ent.avatar_name}`}
+                                  alt=""
+                                  className="h-5 w-5 rounded-full border border-border bg-white object-cover"
+                                />
+                              )}
+                              <span>{ent.entity_name}</span>
+                            </SafeLink>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </ShowSectionCard>
+          </ShowDashboardShell>
         ) : (
-          <p className="text-sm text-muted-foreground">Loading...</p>
+          <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">
+            Loading...
+          </div>
         )}
-      </FormScreenShell>
+        <ConfirmDeleteDialog
+          open={showDeleteOpen && Boolean(inv)}
+          targetName={inv?.description ?? null}
+          pending={deleteInvestmentMutation.isPending}
+          onClose={() => setShowDeleteOpen(false)}
+          onConfirm={() => inv && deleteInvestmentMutation.mutate(inv.id)}
+        />
+      </div>
     );
   }
 
