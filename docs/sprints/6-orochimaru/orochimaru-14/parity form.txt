@@ -35,8 +35,13 @@ A1 (DONE)
 3. Third row: dedicated `ActiveStatusCard` switch row.
 4. Fourth row: `FormActionRow` with `"Save"` on `#new`/`#edit` and `"Delete"` (with confirmation dialog) on `#edit`.
 
-A2
-Check ruby on rails version and keep updating this after our small improvements.
+A2 (DONE)
+1. First row: user card name in `OutdoorInput`.
+2. Second row: 2-column grid with Card Brand (`Select`), Card Type (`Select`).
+3. Third row: 4-column grid with Closing Date (`DatetimePickerInput`), Due Date (`DatetimePickerInput`), Minimum Spend (`CurrencyInput`), and Credit Limit (`CurrencyInput`) — or Bank Account (`Select`) when debit.
+4. Fourth row: dedicated `ActiveStatusCard` switch row.
+5. Fifth row: `FormActionRow` with `"Save"` on `#new`/`#edit`, `"Edit References"` (`/cards/:id/references`) on `#edit` for credit cards, and `"Delete"` (with confirmation dialog) on `#edit`.
+6. Dedicated Edit References screen (`/cards/:id/references`) with Source/Target month inputs, `combine_into_target` / `reallocate_installments` radio cards, and Billing References table; accessible from `user_cards#index` row actions right after Edit.
 
 A3
 Check ruby on rails version and keep updating this after our small improvements.
