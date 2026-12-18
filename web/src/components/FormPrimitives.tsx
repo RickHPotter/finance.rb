@@ -1,5 +1,5 @@
 import { Trash2 } from "lucide-react";
-import { useEffect, useState, type InputHTMLAttributes } from "react";
+import { useEffect, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth-context";
 import { cn } from "@/lib/utils";
@@ -174,6 +174,7 @@ export function ActiveStatusCard({
 export function FormActionRow({
   submitting = false,
   submitLabel,
+  extraActions,
   onDelete,
   deleting = false,
   deleteLabel,
@@ -181,6 +182,7 @@ export function FormActionRow({
 }: {
   submitting?: boolean;
   submitLabel?: string;
+  extraActions?: ReactNode;
   onDelete?: () => void;
   deleting?: boolean;
   deleteLabel?: string;
@@ -198,6 +200,7 @@ export function FormActionRow({
       >
         {submitLabel ?? (isPt ? "Salvar" : "Save")}
       </Button>
+      {extraActions}
       {onDelete && (
         <Button
           type="button"

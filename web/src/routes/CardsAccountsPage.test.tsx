@@ -143,6 +143,9 @@ describe("CardsAccountsPage (A1 Accounts & A2 Cards DataTable parity)", () => {
       );
       expect(screen.getByRole("link", { name: "New bank account" })).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "New card" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: "Edit references for Nu Gold - Nu Platinum" }),
+      ).toHaveAttribute("href", "/cards/5/references");
       // A2 iv: Billing References & Merge MUST NOT appear on #index
       expect(screen.queryByText("Billing References & Merge")).not.toBeInTheDocument();
       expect(screen.queryByText("02/2027")).not.toBeInTheDocument();
@@ -158,8 +161,8 @@ describe("CardsAccountsPage (A1 Accounts & A2 Cards DataTable parity)", () => {
 
     unmount();
 
-    // A2 #edit displays Billing References & Merge + CurrencyInput
-    render(
+    // A2 #edit displays OutdoorInput, 4-col credit fields, Active switch, Save, Edit References link, Delete
+    const { unmount: unmountEdit } = render(
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <CardsAccountsPage section="cards" view="edit" resourceId={5} />
@@ -168,10 +171,43 @@ describe("CardsAccountsPage (A1 Accounts & A2 Cards DataTable parity)", () => {
     );
 
     await waitFor(() => {
+      expect(screen.getByText("Updating")).toBeInTheDocument();
+      expect(document.getElementById("card-name")).toHaveValue("Nu Platinum");
+      expect(document.getElementById("card-catalog")).toBeInTheDocument();
+      expect(document.getElementById("card-kind")).toBeInTheDocument();
+      expect(document.getElementById("card-closing-date")).toBeInTheDocument();
+      expect(document.getElementById("card-due-date")).toBeInTheDocument();
+      expect(document.getElementById("card-min-spend")).toBeInTheDocument();
       expect(document.getElementById("card-credit-limit")).toBeInTheDocument();
+      expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Edit References" })).toHaveAttribute(
+        "href",
+        "/cards/5/references",
+      );
+      expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+      expect(screen.queryByText("Billing References & Merge")).not.toBeInTheDocument();
+    });
+
+    unmountEdit();
+
+    // Dedicated A2 Edit References screen
+    const { unmount: unmountRefs } = render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <CardsAccountsPage section="cards" view="references" resourceId={5} />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
       expect(screen.getByText("Billing References & Merge")).toBeInTheDocument();
+      expect(document.getElementById("ref-src")).toBeInTheDocument();
+      expect(document.getElementById("ref-dst")).toBeInTheDocument();
       expect(screen.getByText("02/2027")).toBeInTheDocument();
     });
+
+    unmountRefs();
   });
 
   it("renders A1 #new and #edit with mode badge, outdoor input, active switch, and Save/Delete actions", async () => {

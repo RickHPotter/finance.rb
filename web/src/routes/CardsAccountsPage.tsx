@@ -7,11 +7,16 @@ export function CardsAccountsPage({
   resourceId,
 }: {
   section?: "all" | "accounts" | "cards";
-  view?: "index" | "new" | "show" | "edit";
+  view?: "index" | "new" | "show" | "edit" | "references";
   resourceId?: number;
 } = {}) {
   if (section === "accounts") {
-    return <BankAccountsPage view={view} accountId={resourceId} />;
+    return (
+      <BankAccountsPage
+        view={view === "references" ? "index" : view}
+        accountId={resourceId}
+      />
+    );
   }
   if (section === "cards") {
     return <UserCardsPage view={view} userCardId={resourceId} />;

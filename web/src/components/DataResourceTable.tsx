@@ -188,6 +188,7 @@ const ICON_BTN_BASE =
 export function TableRowActions({
   showTo,
   editTo,
+  referencesTo,
   addSubcategoryTo,
   onMerge,
   onDelete,
@@ -195,6 +196,7 @@ export function TableRowActions({
 }: {
   showTo: string;
   editTo?: string;
+  referencesTo?: string;
   addSubcategoryTo?: string;
   onMerge?: () => void;
   onDelete?: () => void;
@@ -218,6 +220,16 @@ export function TableRowActions({
           title={`Edit ${itemLabel}`}
         >
           <Pencil className="h-3.5 w-3.5" />
+        </SafeLink>
+      )}
+      {referencesTo && (
+        <SafeLink
+          to={referencesTo}
+          className={ICON_BTN_BASE}
+          aria-label={`Edit references for ${itemLabel}`}
+          title={`Edit references for ${itemLabel}`}
+        >
+          <GitMerge className="h-3.5 w-3.5" />
         </SafeLink>
       )}
       {addSubcategoryTo && (

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, History, ListFilter, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, GitMerge, History, ListFilter, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import {
@@ -9,6 +9,12 @@ import {
   TableRowActions,
   type ResourceStatusFilter,
 } from "@/components/DataResourceTable";
+import { DatetimePickerInput } from "@/components/DatetimePickerInput";
+import {
+  ActiveStatusCard,
+  FormActionRow,
+  OutdoorInput,
+} from "@/components/FormPrimitives";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
 import {
   AllocationBreakdownGrid,
@@ -41,16 +47,45 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateCategoryName, translateErrorKey } from "@/lib/i18n";
-import { formatCents, formatShorterDate } from "@/lib/money";
+import { formatCents, formatShorterDate, todayIsoDate } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
 import type { ReferenceMergeMode } from "@/types/generated/ReferenceMergeMode";
 import type { UserCardDto } from "@/types/generated/UserCardDto";
+
+function addDaysIso(isoDate: string, days: number): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (!y || !m || !d) return todayIsoDate();
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
+
+function diffDaysBetween(startIso: string, endIso: string): number {
+  const [sy, sm, sd] = startIso.split("-").map(Number);
+  const [ey, em, ed] = endIso.split("-").map(Number);
+  if (!sy || !sm || !sd || !ey || !em || !ed) return 7;
+  const start = Date.UTC(sy, sm - 1, sd);
+  const end = Date.UTC(ey, em - 1, ed);
+  return Math.max(1, Math.round((end - start) / 86_400_000));
+}
+
+function dayOfMonthFromIso(isoDate: string): number {
+  const day = Number(isoDate.split("-")[2]);
+  return Number.isFinite(day) && day >= 1 && day <= 31 ? day : 10;
+}
+
+function nextMonthYear(monthYear: string): string {
+  const [y, m] = monthYear.split("-").map(Number);
+  if (!y || !m) return monthYear;
+  const nextM = m === 12 ? 1 : m + 1;
+  const nextY = m === 12 ? y + 1 : y;
+  return `${nextY}-${String(nextM).padStart(2, "0")}`;
+}
 
 export function UserCardsPage({
   view = "index",
   userCardId,
 }: {
-  view?: "index" | "new" | "show" | "edit";
+  view?: "index" | "new" | "show" | "edit" | "references";
   userCardId?: number;
 } = {}) {
   const queryClient = useQueryClient();
@@ -71,13 +106,14 @@ export function UserCardsPage({
   const [catalogCardId, setCatalogCardId] = useState("");
   const [cardName, setCardName] = useState("");
   const [cardKind, setCardKind] = useState<"credit" | "prepaid" | "debit">("credit");
-  const [dueDay, setDueDay] = useState("10");
-  const [closingDays, setClosingDays] = useState("7");
-  const [creditLimitCents, setCreditLimitCents] = useState(500000);
+  const [closingDate, setClosingDate] = useState(() => todayIsoDate());
+  const [dueDate, setDueDate] = useState(() => addDaysIso(todayIsoDate(), 7));
+  const [minSpendCents, setMinSpendCents] = useState(0);
+  const [creditLimitCents, setCreditLimitCents] = useState(0);
   const [debitBankAccId, setDebitBankAccId] = useState("");
   const [active, setActive] = useState(true);
 
-  // Billing References & Merge state (strictly inside #edit)
+  // Billing References & Merge state (dedicated /cards/:id/references screen)
   const [srcMonthYear, setSrcMonthYear] = useState("2027-02");
   const [dstMonthYear, setDstMonthYear] = useState("2027-03");
   const [mergeMode, setMergeMode] = useState<ReferenceMergeMode>("combine_into_target");
@@ -92,7 +128,8 @@ export function UserCardsPage({
   const detailQuery = useQuery({
     queryKey: ["user_card", userCardId],
     queryFn: () => getUserCard(userCardId!),
-    enabled: (view === "show" || view === "edit") && userCardId !== undefined,
+    enabled:
+      (view === "show" || view === "edit" || view === "references") && userCardId !== undefined,
   });
 
   const detail = detailQuery.data;
@@ -100,7 +137,7 @@ export function UserCardsPage({
     queryKey: ["card_references", userCardId],
     queryFn: () => listCardReferences(userCardId!),
     enabled:
-      (view === "show" || view === "edit") &&
+      (view === "show" || view === "edit" || view === "references") &&
       userCardId !== undefined &&
       detail?.card_kind === "credit",
   });
@@ -117,7 +154,25 @@ export function UserCardsPage({
   const references = Array.isArray(referencesQuery.data) ? referencesQuery.data : [];
 
   useEffect(() => {
-    if (view === "edit" && detail) {
+    if (view === "new") {
+      const today = todayIsoDate();
+      setCatalogCardId("");
+      setCardName("");
+      setCardKind("credit");
+      setClosingDate(today);
+      setDueDate(addDaysIso(today, 7));
+      setMinSpendCents(0);
+      setCreditLimitCents(0);
+      setDebitBankAccId("");
+      setActive(true);
+    } else if (view === "edit" && detail) {
+      const today = todayIsoDate();
+      const nextDue =
+        detail.current_due_date ??
+        `${today.slice(0, 8)}${String(detail.due_date_day ?? 10).padStart(2, "0")}`;
+      const nextClosing =
+        detail.current_closing_date ??
+        addDaysIso(nextDue, -(detail.days_until_due_date ?? 7));
       setCatalogCardId(String(detail.card_id));
       setCardName(detail.name);
       setCardKind(
@@ -125,13 +180,23 @@ export function UserCardsPage({
           ? detail.card_kind
           : "credit",
       );
-      setDueDay(detail.due_date_day !== null ? String(detail.due_date_day) : "10");
-      setClosingDays(detail.days_until_due_date !== null ? String(detail.days_until_due_date) : "7");
+      setClosingDate(nextClosing);
+      setDueDate(nextDue);
+      setMinSpendCents(detail.min_spend ?? 0);
       setCreditLimitCents(detail.credit_limit ?? 0);
       setDebitBankAccId(detail.user_bank_account_id !== null ? String(detail.user_bank_account_id) : "");
       setActive(detail.active);
     }
   }, [view, detail]);
+
+  useEffect(() => {
+    if (view === "references" && references.length > 0) {
+      const first = references[0];
+      const src = `${first.year}-${String(first.month).padStart(2, "0")}`;
+      setSrcMonthYear(src);
+      setDstMonthYear(nextMonthYear(src));
+    }
+  }, [view, references]);
 
   const handleApiError = (err: unknown) => {
     const msg =
@@ -143,18 +208,24 @@ export function UserCardsPage({
   };
 
   const createMutation = useMutation({
-    mutationFn: () =>
-      createUserCardApi({
+    mutationFn: async () => {
+      const created = await createUserCardApi({
         card_id: Number(catalogCardId || cardsCatalog[0]?.id),
         name: cardName.trim() || undefined,
         card_kind: cardKind,
-        due_date_day: cardKind === "credit" ? Number(dueDay) : undefined,
-        days_until_due_date: cardKind === "credit" ? Number(closingDays) : undefined,
-        min_spend: cardKind === "credit" ? 0 : undefined,
+        due_date_day: cardKind === "credit" ? dayOfMonthFromIso(dueDate) : undefined,
+        days_until_due_date:
+          cardKind === "credit" ? diffDaysBetween(closingDate, dueDate) : undefined,
+        min_spend: cardKind === "credit" ? Math.abs(minSpendCents) : undefined,
         credit_limit: cardKind === "credit" ? Math.abs(creditLimitCents) : undefined,
         user_bank_account_id:
           cardKind === "debit" && debitBankAccId ? Number(debitBankAccId) : undefined,
-      }),
+      });
+      if (!active) {
+        return updateUserCardApi(created.id, { active: false });
+      }
+      return created;
+    },
     onSuccess: async () => {
       setErrorText(null);
       notifySuccess(isPt ? "Cartão criado." : "Card created.");
@@ -169,9 +240,10 @@ export function UserCardsPage({
       updateUserCardApi(userCardId!, {
         name: cardName.trim() || undefined,
         card_kind: cardKind,
-        due_date_day: cardKind === "credit" ? Number(dueDay) : undefined,
-        days_until_due_date: cardKind === "credit" ? Number(closingDays) : undefined,
-        min_spend: cardKind === "credit" ? detail?.min_spend ?? 0 : undefined,
+        due_date_day: cardKind === "credit" ? dayOfMonthFromIso(dueDate) : undefined,
+        days_until_due_date:
+          cardKind === "credit" ? diffDaysBetween(closingDate, dueDate) : undefined,
+        min_spend: cardKind === "credit" ? Math.abs(minSpendCents) : undefined,
         credit_limit: cardKind === "credit" ? Math.abs(creditLimitCents) : undefined,
         user_bank_account_id:
           cardKind === "debit" ? (debitBankAccId ? Number(debitBankAccId) : null) : null,
@@ -194,7 +266,7 @@ export function UserCardsPage({
       setDeleteTarget(null);
       notifySuccess(isPt ? "Cartão excluído." : "Card deleted.");
       await queryClient.invalidateQueries({ queryKey: ["user_cards"] });
-      if (view === "show") navigate("/cards");
+      if (view === "show" || view === "edit") navigate("/cards");
     },
     onError: (err) => {
       setDeleteTarget(null);
@@ -216,6 +288,7 @@ export function UserCardsPage({
     },
     onSuccess: async () => {
       setErrorText(null);
+      notifySuccess(isPt ? "Referências mescladas." : "References merged.");
       await queryClient.invalidateQueries({ queryKey: ["card_references", userCardId] });
     },
     onError: handleApiError,
@@ -237,6 +310,9 @@ export function UserCardsPage({
 
   if (view === "new" || view === "edit") {
     const isEdit = view === "edit";
+    const kindLocked =
+      isEdit &&
+      ((detail?.card_transactions_count ?? 0) > 0 || references.length > 0);
     const handleSubmit = (e: FormEvent) => {
       e.preventDefault();
       if (isEdit) updateMutation.mutate();
@@ -244,87 +320,98 @@ export function UserCardsPage({
     };
 
     return (
-      <div className="w-full space-y-6">
+      <>
         <FormScreenShell
-          title={isEdit ? `${t.editLabel}: ${detail?.name ?? `#${userCardId}`}` : t.createCard}
+          mode={isEdit ? "edit" : "new"}
           backTo="/cards"
           errorText={errorText}
         >
-          <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" onSubmit={handleSubmit}>
-            {!isEdit && (
-              <div className="space-y-1">
-                <Label htmlFor="card-catalog">{t.userCardsTitle}</Label>
+          <form className="space-y-6" onSubmit={handleSubmit}>
+            <OutdoorInput
+              id="card-name"
+              aria-label={t.cardLabel}
+              placeholder={t.cardLabel}
+              value={cardName}
+              onChange={(e) => setCardName(e.target.value)}
+              autoFocus
+              autoComplete="off"
+              required
+            />
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="card-catalog">
+                  {isPt ? "Bandeira do cartão" : "Card brand"}
+                </Label>
                 <Select
                   id="card-catalog"
                   value={String(catalogCardId || cardsCatalog[0]?.id || "")}
                   onValueChange={setCatalogCardId}
+                  disabled={isEdit}
+                  searchable
                   options={cardsCatalog.map((c) => ({
                     value: String(c.id),
                     label: c.card_name,
                   }))}
                 />
               </div>
-            )}
-            <div className="space-y-1">
-              <Label htmlFor="card-name">{t.cardLabel}</Label>
-              <Input
-                id="card-name"
-                placeholder={t.cardLabel}
-                value={cardName}
-                onChange={(e) => setCardName(e.target.value)}
-              />
+              <div className="space-y-1.5">
+                <Label htmlFor="card-kind">{t.cardKindLabel}</Label>
+                <Select
+                  id="card-kind"
+                  ariaLabel={t.cardKindLabel}
+                  searchable={false}
+                  disabled={kindLocked}
+                  value={cardKind}
+                  onValueChange={(val) => setCardKind(val as "credit" | "prepaid" | "debit")}
+                  options={[
+                    { value: "credit", label: "credit" },
+                    { value: "prepaid", label: "prepaid" },
+                    { value: "debit", label: "debit" },
+                  ]}
+                />
+              </div>
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="card-kind">{t.cardKindLabel}</Label>
-              <Select
-                id="card-kind"
-                ariaLabel={t.cardKindLabel}
-                searchable={false}
-                value={cardKind}
-                onValueChange={(val) => setCardKind(val as "credit" | "prepaid" | "debit")}
-                options={[
-                  { value: "credit", label: "credit" },
-                  { value: "prepaid", label: "prepaid" },
-                  { value: "debit", label: "debit" },
-                ]}
-              />
-            </div>
+
             {cardKind === "credit" && (
-              <>
-                <div className="space-y-1">
-                  <Label htmlFor="card-due-day">{t.dueDayLabel}</Label>
-                  <Input
-                    id="card-due-day"
-                    type="number"
-                    value={dueDay}
-                    onChange={(e) => setDueDay(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="card-closing-days">{t.closingDaysLabel}</Label>
-                  <Input
-                    id="card-closing-days"
-                    type="number"
-                    value={closingDays}
-                    onChange={(e) => setClosingDays(e.target.value)}
-                  />
-                </div>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <DatetimePickerInput
+                  id="card-closing-date"
+                  label={isPt ? "Data de fechamento" : "Closing date"}
+                  value={closingDate}
+                  onChange={setClosingDate}
+                />
+                <DatetimePickerInput
+                  id="card-due-date"
+                  label={isPt ? "Data de vencimento" : "Due date"}
+                  value={dueDate}
+                  onChange={setDueDate}
+                />
+                <CurrencyInput
+                  id="card-min-spend"
+                  label={isPt ? "Gasto mínimo" : "Minimum spend"}
+                  valueCents={minSpendCents}
+                  onChangeCents={setMinSpendCents}
+                  forceIncome
+                />
                 <CurrencyInput
                   id="card-credit-limit"
-                  label={t.amountLabel}
+                  label={isPt ? "Limite de crédito" : "Credit limit"}
                   valueCents={creditLimitCents}
                   onChangeCents={setCreditLimitCents}
                   forceIncome
                 />
-              </>
+              </div>
             )}
+
             {cardKind === "debit" && (
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <Label htmlFor="card-debit-acc">{t.bankAccountLabel}</Label>
                 <Select
                   id="card-debit-acc"
                   value={debitBankAccId}
                   onValueChange={setDebitBankAccId}
+                  searchable
                   options={[
                     { value: "", label: t.bankAccountLabel },
                     ...accounts.map((a) => ({
@@ -335,77 +422,249 @@ export function UserCardsPage({
                 />
               </div>
             )}
-            {isEdit && (
-              <label className="flex items-center gap-2 text-sm sm:col-span-2 lg:col-span-3">
-                <input
-                  type="checkbox"
-                  checked={active}
-                  onChange={(e) => setActive(e.target.checked)}
+
+            <ActiveStatusCard
+              id="card-active"
+              checked={active}
+              onChange={setActive}
+              label={isPt ? "Ativo" : "Active"}
+              description={
+                isPt
+                  ? "Exibir este cartão nos seletores e lançamentos ativos."
+                  : "Show this card in active selectors and ledgers."
+              }
+            />
+
+            <FormActionRow
+              submitting={createMutation.isPending || updateMutation.isPending}
+              deleting={deleteMutation.isPending}
+              extraActions={
+                isEdit && detail?.card_kind === "credit" ? (
+                  <SafeLink
+                    to={`/cards/${detail.id}/references`}
+                    className="inline-flex h-10 min-w-44 items-center justify-center gap-2 rounded-lg border border-slate-300/90 bg-white px-4 py-2 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground sm:min-w-56 dark:border-slate-700/90 dark:bg-slate-900/60 dark:shadow-none dark:hover:border-slate-600 dark:hover:bg-slate-800"
+                  >
+                    <GitMerge className="h-4 w-4" />
+                    <span>{isPt ? "Editar Referências" : "Edit References"}</span>
+                  </SafeLink>
+                ) : undefined
+              }
+              onDelete={isEdit && detail ? () => setDeleteTarget(detail) : undefined}
+            />
+          </form>
+        </FormScreenShell>
+
+        {isEdit && (
+          <ConfirmDeleteDialog
+            open={deleteTarget !== null}
+            targetName={deleteTarget?.name ?? null}
+            pending={deleteMutation.isPending}
+            onClose={() => setDeleteTarget(null)}
+            onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+          />
+        )}
+      </>
+    );
+  }
+
+  if (view === "references" && userCardId !== undefined) {
+    const handleMergeSubmit = (e: FormEvent) => {
+      e.preventDefault();
+      mergeMutation.mutate();
+    };
+
+    const mergeOptions: Array<{
+      mode: ReferenceMergeMode;
+      label: string;
+      hint: string;
+    }> = [
+      {
+        mode: "combine_into_target",
+        label: isPt ? "Combinar na referência destino" : "Combine into target reference",
+        hint: isPt
+          ? "Move faturas e parcelas da origem para a fatura de destino."
+          : "Moves invoices and installments from source into the target reference.",
+      },
+      {
+        mode: "reallocate_installments",
+        label: isPt ? "Realocar parcelas" : "Reallocate installments",
+        hint: isPt
+          ? "Desloca a referência de origem e empurra parcelas em cadeia."
+          : "Shifts the source reference and cascades future installments.",
+      },
+    ];
+
+    return (
+      <div className="w-full space-y-6">
+        <FormScreenShell
+          mode="edit"
+          backTo={`/cards/${userCardId}/edit`}
+          errorText={errorText}
+        >
+          <form className="space-y-6" onSubmit={handleMergeSubmit}>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
+              <div>
+                <h2 className="text-lg font-bold text-foreground">
+                  {t.mergeReferences}
+                </h2>
+                {detail && (
+                  <p className="text-xs text-muted-foreground">
+                    {detail.card_brand_name ? `${detail.card_brand_name} — ` : ""}
+                    {detail.name}
+                  </p>
+                )}
+              </div>
+              <Badge variant="outline" className="font-mono text-xs uppercase">
+                {detail?.card_kind ?? "credit"}
+              </Badge>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="ref-src">
+                  {isPt ? "Referência de origem" : "Source reference"}
+                </Label>
+                <Input
+                  id="ref-src"
+                  type="month"
+                  value={srcMonthYear}
+                  onChange={(e) => setSrcMonthYear(e.target.value)}
+                  required
                 />
-                <span>{isPt ? "Ativo" : "Active"}</span>
-              </label>
-            )}
-            <div className="sm:col-span-2 lg:col-span-3">
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="ref-dst">
+                  {isPt ? "Referência de destino" : "Target reference"}
+                </Label>
+                <Input
+                  id="ref-dst"
+                  type="month"
+                  value={dstMonthYear}
+                  onChange={(e) => setDstMonthYear(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <fieldset className="space-y-3 rounded-lg border border-border/80 bg-muted/20 p-4 dark:border-slate-800 dark:bg-slate-950/40">
+              <legend className="px-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {isPt ? "Modo de mesclagem" : "Merge mode"}
+              </legend>
+              <div className="grid gap-3 md:grid-cols-2">
+                {mergeOptions.map((opt) => {
+                  const selected = mergeMode === opt.mode;
+                  return (
+                    <label
+                      key={opt.mode}
+                      className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm transition-colors ${
+                        selected
+                          ? "border-sky-500 bg-sky-500/10 text-foreground dark:border-sky-400 dark:bg-sky-500/15"
+                          : "border-border bg-background/70 hover:bg-accent/50 dark:border-slate-800 dark:bg-slate-900/50"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="merge_mode"
+                        value={opt.mode}
+                        checked={selected}
+                        onChange={() => setMergeMode(opt.mode)}
+                        className="mt-0.5 accent-sky-600"
+                      />
+                      <span>
+                        <strong className="block font-semibold">{opt.label}</strong>
+                        <small className="mt-0.5 block text-xs text-muted-foreground">
+                          {opt.hint}
+                        </small>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
               <Button
                 type="submit"
-                disabled={createMutation.isPending || updateMutation.isPending}
+                className="min-w-44 sm:min-w-56"
+                disabled={mergeMutation.isPending}
               >
-                {isEdit ? t.saveChanges : t.createCard}
+                <GitMerge className="h-4 w-4" />
+                <span>{t.mergeReferences}</span>
               </Button>
+              <SafeLink
+                to={`/cards/${userCardId}/edit`}
+                className="inline-flex h-10 min-w-36 items-center justify-center rounded-lg border border-slate-300/90 bg-white px-4 py-2 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground dark:border-slate-700/90 dark:bg-slate-900/60 dark:shadow-none dark:hover:border-slate-600 dark:hover:bg-slate-800"
+              >
+                {isPt ? "Cancelar" : "Cancel"}
+              </SafeLink>
             </div>
           </form>
         </FormScreenShell>
 
-        {isEdit && detail?.card_kind === "credit" && (
-          <Card>
-            <CardHeader>
-              <CardTitle>{t.referencesTitle}</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex flex-wrap items-end gap-2">
-                <div className="space-y-1">
-                  <Label htmlFor="ref-src">Source</Label>
-                  <Input
-                    id="ref-src"
-                    value={srcMonthYear}
-                    onChange={(e) => setSrcMonthYear(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="ref-dst">Target</Label>
-                  <Input
-                    id="ref-dst"
-                    value={dstMonthYear}
-                    onChange={(e) => setDstMonthYear(e.target.value)}
-                  />
-                </div>
-                <Select
-                  className="w-56"
-                  searchable={false}
-                  value={mergeMode}
-                  onValueChange={(val) => setMergeMode(val as ReferenceMergeMode)}
-                  options={[
-                    { value: "combine_into_target", label: "combine_into_target" },
-                    { value: "reallocate_installments", label: "reallocate_installments" },
-                  ]}
-                />
-                <Button onClick={() => mergeMutation.mutate()}>{t.mergeReferences}</Button>
+        <Card>
+          <CardHeader className="py-3">
+            <CardTitle className="text-base">{t.referencesTitle}</CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            {references.length === 0 ? (
+              <p className="px-6 py-4 text-sm text-muted-foreground">
+                {isPt ? "Nenhuma referência encontrada." : "No billing references found."}
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-y border-border/70 bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <th className="px-4 py-2.5 text-left">
+                        {isPt ? "Mês / Ano" : "Month / Year"}
+                      </th>
+                      <th className="px-4 py-2.5 text-center">
+                        {isPt ? "Fechamento" : "Closing"}
+                      </th>
+                      <th className="px-4 py-2.5 text-center">
+                        {isPt ? "Vencimento" : "Due"}
+                      </th>
+                      <th className="px-4 py-2.5 text-right">
+                        {isPt ? "Ação" : "Action"}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {references.map((r) => {
+                      const monthYear = `${r.year}-${String(r.month).padStart(2, "0")}`;
+                      return (
+                        <tr key={r.id} className="hover:bg-muted/30">
+                          <td className="px-4 py-2.5 font-mono font-semibold">
+                            {String(r.month).padStart(2, "0")}/{r.year}
+                          </td>
+                          <td className="px-4 py-2.5 text-center font-mono text-xs text-muted-foreground">
+                            {formatShorterDate(r.reference_closing_date, locale)}
+                          </td>
+                          <td className="px-4 py-2.5 text-center font-mono text-xs text-muted-foreground">
+                            {formatShorterDate(r.reference_date, locale)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setSrcMonthYear(monthYear);
+                                setDstMonthYear(nextMonthYear(monthYear));
+                              }}
+                            >
+                              {isPt ? "Usar como origem" : "Use as source"}
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
-              <ul className="divide-y divide-border rounded-md border border-border text-xs">
-                {references.map((r) => (
-                  <li key={r.id} className="flex items-center justify-between p-2">
-                    <span>
-                      {String(r.month).padStart(2, "0")}/{r.year}
-                    </span>
-                    <span>
-                      Close: {r.reference_closing_date} · Due: {r.reference_date}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </CardContent>
-          </Card>
-        )}
+            )}
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -684,6 +943,9 @@ export function UserCardsPage({
                 <TableRowActions
                   showTo={`/cards/${card.id}`}
                   editTo={`/cards/${card.id}/edit`}
+                  referencesTo={
+                    card.card_kind === "credit" ? `/cards/${card.id}/references` : undefined
+                  }
                   onDelete={() => setDeleteTarget(card)}
                   itemLabel={displayLabel}
                 />

@@ -154,7 +154,8 @@ describe("Landing redirect & split Data/Hub/Profile routes", () => {
 
     fireEvent.click(screen.getByRole("link", { name: "New card" }));
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Add card" })).toBeInTheDocument();
+      expect(screen.getByText("Creating")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole("tab", { name: "Entities" }));

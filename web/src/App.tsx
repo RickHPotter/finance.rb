@@ -381,6 +381,19 @@ const cardsEditRoute = createRoute({
   },
 });
 
+const cardsReferencesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/cards/$cardId/references",
+  component: () => {
+    const { cardId } = cardsReferencesRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <CardsAccountsPage section="cards" view="references" resourceId={Number(cardId)} />
+      </ProtectedRoute>
+    );
+  },
+});
+
 const entitiesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/entities",
@@ -722,6 +735,7 @@ const routeTree = rootRoute.addChildren([
   cardsNewRoute,
   cardsShowRoute,
   cardsEditRoute,
+  cardsReferencesRoute,
   entitiesRoute,
   entitiesNewRoute,
   entitiesShowRoute,
