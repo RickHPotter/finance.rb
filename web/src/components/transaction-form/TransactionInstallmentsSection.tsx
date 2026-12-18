@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { formatCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import type { CashInstallmentDto } from "@/types/generated/CashInstallmentDto";
 import type { CardInstallmentDto } from "@/types/generated/CardInstallmentDto";
 
 export interface InstallmentDraftItem {
@@ -93,7 +94,9 @@ export function buildInstallmentDrafts({
   dueDateDay,
   daysUntilDueDate,
 }: {
-  persistedInstallments?: CardInstallmentDto[];
+  persistedInstallments?: Array<
+    Pick<CardInstallmentDto | CashInstallmentDto, "id" | "number" | "date" | "month" | "year" | "price" | "paid">
+  >;
   priceCents: number;
   installmentsCount: number;
   date: string;

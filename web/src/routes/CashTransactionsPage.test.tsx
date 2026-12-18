@@ -497,7 +497,14 @@ describe("CashTransactionsPage", () => {
 
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Coffee" } });
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "49,90" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create transaction" }));
+    expect(screen.getByText("Creating")).toBeInTheDocument();
+    expect(document.getElementById("cash-tx-comment")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Attachments \(0\)/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Split Purchase" })).toBeInTheDocument();
+    expect(screen.getByText("Installments (1)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Create more")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Finish Chain" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
       const postCall = fetchSpy.mock.calls.find(
@@ -525,5 +532,66 @@ describe("CashTransactionsPage", () => {
       expect(screen.getByRole("heading", { name: "Monthly Rent" })).toBeInTheDocument();
     });
     expect(screen.getByText("01/02")).toBeInTheDocument();
+  });
+
+  it("links exchange_return rows on #index to /cash/:id/edit even when user_card_id is set", async () => {
+    setAccessToken("test-token");
+    const fetchSpy = buildMockFetch();
+    const baseImpl = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/v1/cash_installments")) {
+        return jsonResp({
+          rows: [
+            {
+              installment_id: 301,
+              cash_transaction_id: 55,
+              user_bank_account_id: 3,
+              user_bank_account_name: "Checking",
+              user_card_id: 9,
+              cash_transaction_type: "exchange_return",
+              description: "EXCHANGE RETURN",
+              comment: null,
+              installment_date: "2027-02-01",
+              installment_time: "09:15",
+              transaction_date: "2027-02-01",
+              month: 2,
+              year: 2027,
+              number: 1,
+              cash_installments_count: 1,
+              price: 5000,
+              transaction_price: 5000,
+              balance: 130000,
+              paid: false,
+              transaction_paid: false,
+              investment_type_id: null,
+              investment_type_name: null,
+              categories: [],
+              entities: [],
+              line_items: [],
+              attachments_count: 0,
+            },
+          ],
+          month_year_counts: [{ year: 2027, month: 2, count: 1 }],
+          available_years: [2027],
+          default_month_year: 202702,
+          active_month_years: [202702],
+          total_filtered_cents: 5000,
+        });
+      }
+      return baseImpl(input, init);
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <CashTransactionsPage view="index" />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    const link = await screen.findByRole("link", { name: "EXCHANGE RETURN" });
+    expect(link).toHaveAttribute("href", "/cash/55/edit");
   });
 });
