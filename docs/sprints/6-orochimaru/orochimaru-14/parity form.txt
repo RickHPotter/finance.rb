@@ -80,6 +80,7 @@ Mirrors **B** (`OutdoorInput`, `AutoGrowTextarea`, single-row Row 3 controls, `T
 2. `EntityExchangeModal` uses standalone exchanges (`isCardTransaction={false}`, `isNonCreditCard`) instead of `card_bound`.
 3. `TransactionInstallmentsSection` uses calendar-month progression (no card billing reference dates) and supports toggling installment paid/unpaid status on `#edit` (with confirmation when marking paid -> unpaid).
 4. Special cash transaction types on `#edit`:
+   - Rails category+type lockout detection (`card_payment`, `card_advance`, `exchange_return`, `piggy_bank_return`), read-only allocation chips when locked, and `parse_date` datetime normalization (`%Y-%m-%dT%H:%M` / `%Y-%m-%d %H:%M` / `%Y-%m-%d`).
    - `card_payment`: description, comment, categories/entities, price, installments, split purchase, and Duplicate are disabled/hidden; shows a link to the card's transactions.
    - `exchange_return`: categories/entities, split purchase, and Duplicate are disabled/hidden; `#index` links `exchange_return` rows to `/cash/:id/edit` (only `card_advance` links to `/card-transactions?user_card_id=...` and `investment` to `/piggy-banks`).
    - `piggy_bank_return`: categories/entities, price, installments, split purchase, and Duplicate are disabled/hidden.
