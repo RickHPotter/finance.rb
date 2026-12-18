@@ -16,21 +16,60 @@ export interface InstallmentDraftItem {
   locked: boolean;
 }
 
-function addMonthsToIso(isoDate: string, offsetMonths: number): { date: string; month: number; year: number } {
+function clampedUtcDate(year: number, month: number, day: number): Date {
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month - 1, Math.min(Math.max(1, day), lastDay)));
+}
+
+function addMonthsToIso(
+  isoDate: string,
+  offsetMonths: number,
+  fixedDay?: number | null,
+): { date: string; month: number; year: number } {
   const dateOnly = isoDate.split("T")[0] || new Date().toISOString().slice(0, 10);
   const [y, m, d] = dateOnly.split("-").map(Number);
   const baseYear = Number.isFinite(y) ? y : new Date().getUTCFullYear();
   const baseMonth = Number.isFinite(m) ? m : new Date().getUTCMonth() + 1;
-  const baseDay = Number.isFinite(d) ? d : 1;
+  const baseDay = fixedDay && fixedDay >= 1 ? fixedDay : Number.isFinite(d) ? d : 1;
 
   const dt = new Date(Date.UTC(baseYear, baseMonth - 1 + offsetMonths, 1));
-  const lastDay = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0)).getUTCDate();
-  const clampedDay = Math.min(baseDay, lastDay);
-  const finalDt = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), clampedDay));
+  const finalDt = clampedUtcDate(dt.getUTCFullYear(), dt.getUTCMonth() + 1, baseDay);
   return {
     date: finalDt.toISOString().slice(0, 10),
     month: finalDt.getUTCMonth() + 1,
     year: finalDt.getUTCFullYear(),
+  };
+}
+
+export function calculateCardBillingDueDate(
+  txDateIso: string,
+  dueDateDay: number,
+  daysUntilDueDate: number,
+): { date: string; month: number; year: number } {
+  const dateOnly = txDateIso.split("T")[0] || new Date().toISOString().slice(0, 10);
+  const [y, m, d] = dateOnly.split("-").map(Number);
+  const txYear = Number.isFinite(y) ? y : new Date().getUTCFullYear();
+  const txMonth = Number.isFinite(m) ? m : new Date().getUTCMonth() + 1;
+  const txDay = Number.isFinite(d) ? d : 1;
+  const txDateMs = Date.UTC(txYear, txMonth - 1, txDay);
+
+  let dueDate = clampedUtcDate(txYear, txMonth, dueDateDay);
+  if (txDateMs >= dueDate.getTime()) {
+    const shifted = new Date(Date.UTC(dueDate.getUTCFullYear(), dueDate.getUTCMonth() + 1, 1));
+    dueDate = clampedUtcDate(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, dueDateDay);
+  }
+
+  const closingDateMs = dueDate.getTime() - daysUntilDueDate * 86_400_000;
+  let finalDueDate = dueDate;
+  if (closingDateMs <= txDateMs) {
+    const shifted = new Date(Date.UTC(dueDate.getUTCFullYear(), dueDate.getUTCMonth() + 1, 1));
+    finalDueDate = clampedUtcDate(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, dueDateDay);
+  }
+
+  return {
+    date: finalDueDate.toISOString().slice(0, 10),
+    month: finalDueDate.getUTCMonth() + 1,
+    year: finalDueDate.getUTCFullYear(),
   };
 }
 
@@ -40,12 +79,16 @@ export function buildInstallmentDrafts({
   installmentsCount,
   date,
   isNonCredit,
+  dueDateDay,
+  daysUntilDueDate,
 }: {
   persistedInstallments?: CardInstallmentDto[];
   priceCents: number;
   installmentsCount: number;
   date: string;
   isNonCredit: boolean;
+  dueDateDay?: number | null;
+  daysUntilDueDate?: number | null;
 }): InstallmentDraftItem[] {
   if (persistedInstallments && persistedInstallments.length > 0) {
     return [...persistedInstallments]
@@ -68,10 +111,24 @@ export function buildInstallmentDrafts({
   const baseShare = Math.floor(absTotal / count);
   const remainder = absTotal - baseShare * count;
 
+  const useBillingRef =
+    !isNonCredit &&
+    typeof dueDateDay === "number" &&
+    dueDateDay >= 1 &&
+    dueDateDay <= 31 &&
+    typeof daysUntilDueDate === "number" &&
+    daysUntilDueDate >= 0;
+
+  const firstDue = useBillingRef
+    ? calculateCardBillingDueDate(date, dueDateDay, daysUntilDueDate)
+    : null;
+
   return Array.from({ length: count }, (_, idx) => {
     const num = idx + 1;
     const share = idx === count - 1 ? baseShare + remainder : baseShare;
-    const shifted = addMonthsToIso(date, idx);
+    const shifted = firstDue
+      ? addMonthsToIso(firstDue.date, idx, dueDateDay)
+      : addMonthsToIso(date, idx);
     return {
       key: `draft-${num}`,
       number: num,

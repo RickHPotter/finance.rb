@@ -49,6 +49,8 @@ export function TransactionAllocationsAndSplit({
   draftExchanges,
   onChangeDraftExchanges,
   defaultDate,
+  firstBillingDate,
+  cardDueDateDay,
   isCardTransaction = true,
   isNonCreditCard = false,
   parentInstallmentsCount = 1,
@@ -71,6 +73,8 @@ export function TransactionAllocationsAndSplit({
   draftExchanges: Record<number, DraftEntityExchange>;
   onChangeDraftExchanges: (next: Record<number, DraftEntityExchange>) => void;
   defaultDate?: string;
+  firstBillingDate?: string;
+  cardDueDateDay?: number | null;
   isCardTransaction?: boolean;
   isNonCreditCard?: boolean;
   parentInstallmentsCount?: number;
@@ -588,10 +592,12 @@ export function TransactionAllocationsAndSplit({
         focusedGroupKey={exchangeModalState?.focusedGroupKey}
         parentInstallmentsCount={parentInstallmentsCount}
         defaultDate={(defaultDate ?? todayIsoDate()).split("T")[0] || todayIsoDate()}
+        firstBillingDate={firstBillingDate}
+        cardDueDateDay={cardDueDateDay}
         isCardTransaction={isCardTransaction}
         isNonCreditCard={isNonCreditCard}
         onClose={() => setExchangeModalState(null)}
-        onSave={(results) => {
+        onLiveChange={(results) => {
           if (!exchangeModalState) return;
           if (exchangeModalState.mode === "single") {
             const saved = results.parent;
@@ -622,7 +628,6 @@ export function TransactionAllocationsAndSplit({
               }),
             );
           }
-          setExchangeModalState(null);
         }}
       />
     </div>

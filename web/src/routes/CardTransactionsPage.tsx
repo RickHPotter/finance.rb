@@ -807,6 +807,8 @@ export function CardTransactionsPage({
       installmentsCount: Number(installmentsCount) || 1,
       date,
       isNonCredit: isFormNonCredit,
+      dueDateDay: selectedFormCard?.due_date_day,
+      daysUntilDueDate: selectedFormCard?.days_until_due_date,
     }).map((inst) => ({
       ...inst,
       priceCents: installmentPriceOverrides[inst.key] ?? inst.priceCents,
@@ -1039,10 +1041,13 @@ export function CardTransactionsPage({
                           : "Calculate total from installments"
                       }
                       onClick={() => {
-                        const total = installmentDrafts.reduce(
-                          (sum, inst) => sum + inst.priceCents,
-                          0,
-                        );
+                        const snapshot: Record<string, number> = {};
+                        let total = 0;
+                        for (const inst of installmentDrafts) {
+                          snapshot[inst.key] = inst.priceCents;
+                          total += inst.priceCents;
+                        }
+                        setInstallmentPriceOverrides(snapshot);
                         setPriceCents(total);
                       }}
                       className="inline-flex h-10 w-9 shrink-0 cursor-pointer items-center justify-center rounded-r-lg border border-l-0 border-slate-300/90 bg-white font-mono text-sm font-bold text-foreground transition-colors hover:bg-accent dark:border-slate-700/90 dark:bg-slate-950/60 dark:text-slate-200 dark:hover:bg-slate-800"
@@ -1100,6 +1105,8 @@ export function CardTransactionsPage({
               draftExchanges={draftExchanges}
               onChangeDraftExchanges={setDraftExchanges}
               defaultDate={date}
+              firstBillingDate={installmentDrafts[0]?.date}
+              cardDueDateDay={selectedFormCard?.due_date_day ?? null}
               isCardTransaction
               isNonCreditCard={isFormNonCredit}
               parentInstallmentsCount={isFormNonCredit ? 1 : Number(installmentsCount) || 1}

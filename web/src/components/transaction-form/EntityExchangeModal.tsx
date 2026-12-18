@@ -9,7 +9,7 @@ import {
   Unlock,
   User,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { ModalDialog } from "@/components/ModalDialog";
 import { Button } from "@/components/ui/button";
@@ -84,13 +84,18 @@ function shiftMonthYear(year: number, month: number, deltaMonths: number): { yea
   return { year: nextYear, month: nextMonth };
 }
 
-function shiftIsoDateMonths(raw: string, deltaMonths: number): { date: string; month: number; year: number } {
+function shiftIsoDateMonths(
+  raw: string,
+  deltaMonths: number,
+  fixedDay?: number | null,
+): { date: string; month: number; year: number } {
   const { year, month, day } = parseIsoDateParts(raw);
   const shifted = shiftMonthYear(year, month, deltaMonths);
+  const targetDay = fixedDay && fixedDay >= 1 ? fixedDay : day;
   return {
     year: shifted.year,
     month: shifted.month,
-    date: toIsoDate(shifted.year, shifted.month, day),
+    date: toIsoDate(shifted.year, shifted.month, targetDay),
   };
 }
 
@@ -154,9 +159,11 @@ function syncExchangeCount(
   totalReturnCents: number,
   boundType: ExchangeBoundType,
   defaultDate: string,
+  firstBillingDate?: string,
+  cardDueDateDay?: number | null,
 ): DraftExchangeRow[] {
   const clamped = Math.min(Math.max(0, Math.trunc(targetCount)), 72);
-  let next = [...existing];
+  const next = [...existing];
 
   if (clamped < next.length) {
     // Remove unlocked rows from the end; keep locked/paid rows intact
@@ -173,10 +180,11 @@ function syncExchangeCount(
     }
   } else if (clamped > next.length) {
     const toAdd = clamped - next.length;
+    const fixedDay = boundType === "card_bound" ? cardDueDateDay : undefined;
     for (let i = 0; i < toAdd; i++) {
       const prev = next.at(-1);
       if (prev) {
-        const shifted = shiftIsoDateMonths(prev.date, 1);
+        const shifted = shiftIsoDateMonths(prev.date, 1, fixedDay);
         next.push({
           bound_type: boundType,
           exchange_type: prev.exchange_type,
@@ -190,7 +198,8 @@ function syncExchangeCount(
       } else {
         const baseDate =
           boundType === "card_bound"
-            ? (defaultDate || todayIsoDate()).split("T")[0] || todayIsoDate()
+            ? (firstBillingDate || defaultDate || todayIsoDate()).split("T")[0] ||
+              todayIsoDate()
             : addDaysIso(defaultDate, 1);
         const parts = parseIsoDateParts(baseDate);
         next.push({
@@ -248,6 +257,21 @@ function buildInitialGroupState(
   };
 }
 
+function toResultMap(states: GroupFormState[]): Record<string, DraftEntityExchange> {
+  const out: Record<string, DraftEntityExchange> = {};
+  for (const g of states) {
+    const pctNum = Number(g.loanPercentageText.replace(",", "."));
+    out[g.key] = {
+      entity_id: g.entity_id,
+      price: g.price,
+      price_to_be_returned: g.price_to_be_returned,
+      loan_return_percentage: Number.isFinite(pctNum) ? pctNum : undefined,
+      exchanges: g.exchanges,
+    };
+  }
+  return out;
+}
+
 export function EntityExchangeModal({
   open,
   mode,
@@ -256,10 +280,12 @@ export function EntityExchangeModal({
   focusedGroupKey,
   parentInstallmentsCount = 1,
   defaultDate,
+  firstBillingDate,
+  cardDueDateDay,
   isCardTransaction,
   isNonCreditCard,
   onClose,
-  onSave,
+  onLiveChange,
 }: {
   open: boolean;
   mode: "single" | "split";
@@ -268,10 +294,12 @@ export function EntityExchangeModal({
   focusedGroupKey?: string;
   parentInstallmentsCount?: number;
   defaultDate: string;
+  firstBillingDate?: string;
+  cardDueDateDay?: number | null;
   isCardTransaction: boolean;
   isNonCreditCard: boolean;
   onClose: () => void;
-  onSave: (results: Record<string, DraftEntityExchange>) => void;
+  onLiveChange: (results: Record<string, DraftEntityExchange>) => void;
 }) {
   const { locale } = useAuth();
   const isPt = locale === "pt-BR";
@@ -282,20 +310,35 @@ export function EntityExchangeModal({
     groupKey: string;
     field: "price" | "return";
   } | null>(null);
+  const lastSessionKeyRef = useRef<string | null>(null);
+  const shouldSyncRef = useRef(false);
 
   useEffect(() => {
     if (!open) {
+      lastSessionKeyRef.current = null;
+      shouldSyncRef.current = false;
       setOpenQuickFill(null);
       return;
     }
+    const sessionKey = `${mode}:${entity?.id ?? ""}:${groups.map((g) => g.key).join(",")}`;
+    if (lastSessionKeyRef.current === sessionKey) return;
+    lastSessionKeyRef.current = sessionKey;
+    shouldSyncRef.current = false;
     setGroupStates(
       groups.map((g) => buildInitialGroupState(g, isCardTransaction, isNonCreditCard)),
     );
-  }, [open, groups, isCardTransaction, isNonCreditCard]);
+  }, [open, mode, entity?.id, groups, isCardTransaction, isNonCreditCard]);
+
+  useEffect(() => {
+    if (!open || !shouldSyncRef.current) return;
+    shouldSyncRef.current = false;
+    onLiveChange(toResultMap(groupStates));
+  }, [open, groupStates, onLiveChange]);
 
   const defaultInstallmentCount = Math.max(1, Math.trunc(parentInstallmentsCount) || 1);
 
   const updateGroup = (groupKey: string, updater: (prev: GroupFormState) => GroupFormState) => {
+    shouldSyncRef.current = true;
     setGroupStates((prev) => prev.map((g) => (g.key === groupKey ? updater(g) : g)));
   };
 
@@ -319,6 +362,8 @@ export function EntityExchangeModal({
         0,
         group.boundType,
         defaultDate,
+        firstBillingDate,
+        cardDueDateDay,
       );
     } else {
       const targetCount =
@@ -333,6 +378,8 @@ export function EntityExchangeModal({
         nextReturnCents,
         group.boundType,
         defaultDate,
+        firstBillingDate,
+        cardDueDateDay,
       );
     }
 
@@ -436,21 +483,6 @@ export function EntityExchangeModal({
     return exSum !== g.price_to_be_returned;
   });
 
-  const handleSave = () => {
-    const out: Record<string, DraftEntityExchange> = {};
-    for (const g of groupStates) {
-      const pctNum = Number(g.loanPercentageText.replace(",", "."));
-      out[g.key] = {
-        entity_id: g.entity_id,
-        price: g.price,
-        price_to_be_returned: g.price_to_be_returned,
-        loan_return_percentage: Number.isFinite(pctNum) ? pctNum : undefined,
-        exchanges: g.exchanges,
-      };
-    }
-    onSave(out);
-  };
-
   const modalTitle = entity
     ? `${isPt ? "Intercâmbio / Divisão" : "Entity Exchange"} — ${entity.entity_name}`
     : isPt
@@ -548,7 +580,14 @@ export function EntityExchangeModal({
                     <Label htmlFor={`et-price-${group.key}`}>
                       {isPt ? "Parcela da entidade" : "Entity share price"}
                     </Label>
-                    <div className="relative flex items-center gap-1.5">
+                    <div
+                      className={cn(
+                        "relative flex items-center gap-1.5",
+                        openQuickFill?.groupKey === group.key &&
+                          openQuickFill.field === "price" &&
+                          "z-30",
+                      )}
+                    >
                       <div className="min-w-0 flex-1">
                         <CurrencyInput
                           id={`et-price-${group.key}`}
@@ -596,7 +635,7 @@ export function EntityExchangeModal({
                       </Button>
 
                       {openQuickFill?.groupKey === group.key && openQuickFill.field === "price" && (
-                        <div className="absolute top-11 right-0 z-30 w-40 rounded-lg border border-border bg-popover p-1 shadow-lg">
+                        <div className="absolute top-11 right-0 z-50 w-40 rounded-lg border border-border bg-white p-1 shadow-xl ring-1 ring-border dark:bg-slate-900">
                           {[
                             { divider: 1 as const, label: isPt ? "Valor total (1/1)" : "Full price (1/1)" },
                             { divider: 2 as const, label: isPt ? "Metade (1/2)" : "Half price (1/2)" },
@@ -621,7 +660,14 @@ export function EntityExchangeModal({
                     <Label htmlFor={`et-return-${group.key}`}>
                       {isPt ? "Valor a retornar" : "Price to be returned"}
                     </Label>
-                    <div className="relative flex items-center gap-1.5">
+                    <div
+                      className={cn(
+                        "relative flex items-center gap-1.5",
+                        openQuickFill?.groupKey === group.key &&
+                          openQuickFill.field === "return" &&
+                          "z-30",
+                      )}
+                    >
                       <div className="min-w-0 flex-1">
                         <CurrencyInput
                           id={`et-return-${group.key}`}
@@ -655,7 +701,7 @@ export function EntityExchangeModal({
                       </Button>
 
                       {openQuickFill?.groupKey === group.key && openQuickFill.field === "return" && (
-                        <div className="absolute top-11 right-0 z-30 w-40 rounded-lg border border-border bg-popover p-1 shadow-lg">
+                        <div className="absolute top-11 right-0 z-50 w-40 rounded-lg border border-border bg-white p-1 shadow-xl ring-1 ring-border dark:bg-slate-900">
                           {[
                             { divider: 1 as const, label: isPt ? "Valor total (1/1)" : "Full price (1/1)" },
                             { divider: 2 as const, label: isPt ? "Metade (1/2)" : "Half price (1/2)" },
@@ -698,6 +744,8 @@ export function EntityExchangeModal({
                               g.price_to_be_returned,
                               g.boundType,
                               defaultDate,
+                              firstBillingDate,
+                              cardDueDateDay,
                             ),
                           }));
                         }}
@@ -728,6 +776,8 @@ export function EntityExchangeModal({
                               g.price_to_be_returned,
                               g.boundType,
                               defaultDate,
+                              firstBillingDate,
+                              cardDueDateDay,
                             ),
                           }));
                         }}
@@ -793,7 +843,7 @@ export function EntityExchangeModal({
                         <Button
                           type="button"
                           variant="outline"
-                          size="sm"
+                          className="h-10 shrink-0 px-3"
                           onClick={() => handleAutoRepayment(group.key)}
                         >
                           <Sparkles className="h-3.5 w-3.5" />
@@ -837,13 +887,43 @@ export function EntityExchangeModal({
                                 value={opt.value}
                                 checked={selected}
                                 onChange={() => {
-                                  updateGroup(group.key, (g) => ({
-                                    ...g,
-                                    boundType: opt.value,
-                                    exchanges: g.exchanges.map((ex) =>
-                                      ex.locked ? ex : { ...ex, bound_type: opt.value },
-                                    ),
-                                  }));
+                                  updateGroup(group.key, (g) => {
+                                    const baseDate =
+                                      opt.value === "card_bound"
+                                        ? (firstBillingDate || defaultDate || todayIsoDate()).split(
+                                            "T",
+                                          )[0] || todayIsoDate()
+                                        : addDaysIso(defaultDate, 1);
+                                    const fixedDay =
+                                      opt.value === "card_bound" ? cardDueDateDay : undefined;
+                                    let unlockedStep = 0;
+                                    return {
+                                      ...g,
+                                      boundType: opt.value,
+                                      exchanges: g.exchanges.map((ex) => {
+                                        if (ex.locked) return ex;
+                                        const shifted =
+                                          unlockedStep === 0
+                                            ? (() => {
+                                                const p = parseIsoDateParts(baseDate);
+                                                return {
+                                                  date: baseDate,
+                                                  month: p.month,
+                                                  year: p.year,
+                                                };
+                                              })()
+                                            : shiftIsoDateMonths(baseDate, unlockedStep, fixedDay);
+                                        unlockedStep += 1;
+                                        return {
+                                          ...ex,
+                                          bound_type: opt.value,
+                                          date: shifted.date,
+                                          month: shifted.month,
+                                          year: shifted.year,
+                                        };
+                                      }),
+                                    };
+                                  });
                                 }}
                                 className="accent-sky-600"
                               />
@@ -890,7 +970,11 @@ export function EntityExchangeModal({
                                   ...g,
                                   exchanges: g.exchanges.map((item, i) => {
                                     if (i !== idx || item.locked) return item;
-                                    const shifted = shiftIsoDateMonths(item.date, -1);
+                                    const shifted = shiftIsoDateMonths(
+                                      item.date,
+                                      -1,
+                                      item.bound_type === "card_bound" ? cardDueDateDay : undefined,
+                                    );
                                     return {
                                       ...item,
                                       date: shifted.date,
@@ -936,7 +1020,11 @@ export function EntityExchangeModal({
                                   ...g,
                                   exchanges: g.exchanges.map((item, i) => {
                                     if (i !== idx || item.locked) return item;
-                                    const shifted = shiftIsoDateMonths(item.date, 1);
+                                    const shifted = shiftIsoDateMonths(
+                                      item.date,
+                                      1,
+                                      item.bound_type === "card_bound" ? cardDueDateDay : undefined,
+                                    );
                                     return {
                                       ...item,
                                       date: shifted.date,
@@ -1059,21 +1147,15 @@ export function EntityExchangeModal({
           })}
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
-          {hasMismatch && (
-            <span className="mr-auto text-xs text-amber-700 dark:text-amber-300">
+        {hasMismatch && (
+          <div className="border-t border-border pt-3">
+            <span className="text-xs font-medium text-amber-700 dark:text-amber-300">
               {isPt
                 ? "Ajuste os valores dos retornos para bater com o valor a retornar."
                 : "Exchange amounts must match the price to be returned."}
             </span>
-          )}
-          <Button type="button" variant="outline" onClick={onClose}>
-            {isPt ? "Cancelar" : "Cancel"}
-          </Button>
-          <Button type="button" onClick={handleSave}>
-            {isPt ? "Salvar intercâmbio" : "Save exchange"}
-          </Button>
-        </div>
+          </div>
+        )}
       </div>
     </ModalDialog>
   );

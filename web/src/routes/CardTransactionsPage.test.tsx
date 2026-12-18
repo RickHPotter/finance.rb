@@ -707,11 +707,28 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
     expect(within(dialog).getByRole("button", { name: "Auto" })).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Standalone")).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Card-bound")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Save exchange" })).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Quick-fill return price" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Half price (1/2)" }));
     expect(within(dialog).getByLabelText("Exchanges count")).toHaveValue(1);
     expect(within(dialog).getByRole("button", { name: "Lock exchange 1" })).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("button", { name: "Bookshop 1" })).toBeInTheDocument();
+
+    // Changing one installment and clicking = updates transaction price without resetting installments
+    fireEvent.change(document.getElementById("card-tx-price")!, { target: { value: "10000" } });
+    fireEvent.change(document.getElementById("card-tx-date")!, { target: { value: "2026-12-18" } });
+    fireEvent.change(document.getElementById("card-tx-inst")!, { target: { value: "2" } });
+    expect(screen.getByText("2027-01-10")).toBeInTheDocument();
+    const inst1Price = screen.getByLabelText("Installment 1 price") as HTMLInputElement;
+    const inst2Price = screen.getByLabelText("Installment 2 price") as HTMLInputElement;
+    fireEvent.change(inst1Price, { target: { value: "7000" } });
+    expect(inst1Price).toHaveValue("-70.00");
+    expect(inst2Price).toHaveValue("-50.00");
+    fireEvent.click(screen.getByRole("button", { name: "Calculate total from installments" }));
+    expect(document.getElementById("card-tx-price")).toHaveValue("120.00");
+    expect(inst1Price).toHaveValue("-70.00");
+    expect(inst2Price).toHaveValue("-50.00");
 
     // Switching to Split Purchase disables top-row Category & Entity selects and renders label-free rows with Details modal
     fireEvent.click(screen.getByRole("button", { name: "Split Purchase" }));
@@ -731,7 +748,7 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
     const splitDialog = screen.getByRole("dialog", { name: /Entity Exchange/i });
     expect(within(splitDialog).getByText("Items total:")).toBeInTheDocument();
     expect(within(splitDialog).getAllByRole("button", { name: "Auto 100%" })).toHaveLength(2);
-    fireEvent.click(within(splitDialog).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(splitDialog).getByRole("button", { name: "Close" }));
 
     // Pressing Escape inside the form opens Quick Jump overlay and number/D keys jump or toggle
     const descInput = document.getElementById("card-tx-desc")!;
