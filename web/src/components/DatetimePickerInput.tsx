@@ -93,8 +93,8 @@ export function DatetimePickerInput({
           />
         </div>
         {showTime && (
-          <div className="relative flex w-28 shrink-0 items-center">
-            <Clock className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-muted-foreground" />
+          <div className="relative flex w-24 shrink-0 items-center">
+            <Clock className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground" />
             <Input
               id={`${id}-time`}
               type="text"
@@ -117,7 +117,7 @@ export function DatetimePickerInput({
                 }
               }}
               required={required}
-              className="pl-9 font-mono"
+              className="pl-8 font-mono"
             />
           </div>
         )}
