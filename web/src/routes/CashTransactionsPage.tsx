@@ -176,7 +176,11 @@ function cashRowDescriptionHref(row: CashInstallmentIndexItemDto): string {
   if (row.cash_transaction_type === "investment" || row.investment_type_id !== null) {
     return "/piggy-banks";
   }
-  if (row.cash_transaction_type === "card_advance" && row.user_card_id !== null) {
+  const isCardAdvance =
+    row.cash_transaction_type === "CardTransaction" ||
+    row.cash_transaction_type === "card_advance" ||
+    row.categories.some((c) => c.category_name.toUpperCase() === "CARD ADVANCE");
+  if (isCardAdvance && row.user_card_id !== null) {
     return `/card-transactions?user_card_id=${row.user_card_id}`;
   }
   return `/cash/${row.cash_transaction_id}/edit`;
@@ -1050,15 +1054,33 @@ export function CashTransactionsPage({
 
     const editTx = detailQuery.data?.transaction;
     const txType = editTx?.cash_transaction_type;
-    const isCardPayment = isEdit && txType === "card_payment";
-    const isExchangeReturn = isEdit && txType === "exchange_return";
+    const editCategoryNames = new Set(
+      (detailQuery.data?.categories ?? []).map((c) => c.category_name.toUpperCase()),
+    );
+    const isCardPayment =
+      isEdit &&
+      (editCategoryNames.has("CARD PAYMENT") ||
+        txType === "CardInstallment" ||
+        txType === "card_payment");
+    const isCardAdvance =
+      isEdit &&
+      (editCategoryNames.has("CARD ADVANCE") ||
+        txType === "CardTransaction" ||
+        txType === "card_advance");
+    const isExchangeReturn =
+      isEdit &&
+      (editCategoryNames.has("EXCHANGE RETURN") ||
+        txType === "Exchange" ||
+        txType === "exchange_return");
     const isGeneratedPiggyBankReturn =
       isEdit &&
-      (txType === "piggy_bank_return" ||
+      (txType === "PiggyBank" ||
+        txType === "piggy_bank_return" ||
         Boolean(detailQuery.data?.links?.piggy_bank_contributions?.length));
-    const allocationsDisabled =
-      splitMode || isCardPayment || isExchangeReturn || isGeneratedPiggyBankReturn;
-    const priceAndInstDisabled = isCardPayment || isGeneratedPiggyBankReturn;
+    const readOnlyAllocations =
+      isCardPayment || isCardAdvance || isExchangeReturn || isGeneratedPiggyBankReturn;
+    const allocationsDisabled = splitMode || readOnlyAllocations;
+    const priceAndInstDisabled = isCardPayment || isCardAdvance || isGeneratedPiggyBankReturn;
 
     const persistedInstallments = isEdit ? detailQuery.data?.installments : undefined;
     const installmentDrafts = buildInstallmentDrafts({
@@ -1349,11 +1371,10 @@ export function CashTransactionsPage({
               splitMode={splitMode}
               onSplitModeChange={setSplitMode}
               splitSupported={
-                !isCardPayment &&
-                !isExchangeReturn &&
-                !isGeneratedPiggyBankReturn &&
+                !readOnlyAllocations &&
                 (!isEdit || (detailQuery.data?.installments.length ?? 1) <= 1)
               }
+              readOnlyAllocations={readOnlyAllocations}
               parentPriceCents={priceCents}
               selectedCategoryIds={formCategoryIds}
               onRemoveCategory={(id) =>
@@ -1477,7 +1498,7 @@ export function CashTransactionsPage({
                   </>
                 ) : (
                   <>
-                    {!isCardPayment && !isExchangeReturn && !isGeneratedPiggyBankReturn && (
+                    {!readOnlyAllocations && (
                       <SafeLink
                         to={`/cash/new?duplicate_from=${transactionId}${formAccountId ? `&user_bank_account_id=${formAccountId}` : ""}`}
                         className="inline-flex h-10 min-w-44 items-center justify-center gap-2 rounded-sm border border-orange-500/60 bg-orange-500/10 px-4 py-2 text-sm font-medium text-orange-800 transition-colors hover:bg-orange-500/20 sm:min-w-48 dark:text-orange-300"

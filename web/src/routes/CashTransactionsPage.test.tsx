@@ -594,4 +594,163 @@ describe("CashTransactionsPage", () => {
     const link = await screen.findByRole("link", { name: "EXCHANGE RETURN" });
     expect(link).toHaveAttribute("href", "/cash/55/edit");
   });
+
+  it("disables price, installments, installment prices, and entity modal on #edit for CARD PAYMENT", async () => {
+    setAccessToken("test-token");
+    const fetchSpy = buildMockFetch();
+    const baseImpl = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/v1/entities")) {
+        return jsonResp({
+          entities: [{ id: 7, entity_name: "Nubank", avatar_name: "people/0.png", active: true }],
+        });
+      }
+      if (url.endsWith("/api/v1/cash_transactions/4714")) {
+        return jsonResp({
+          transaction: {
+            id: 4714,
+            context_id: 1,
+            description: "CARD PAYMENT",
+            comment: null,
+            date: "2026-12-10T10:00:00",
+            month: 12,
+            year: 2026,
+            starting_price: -50000,
+            price: -50000,
+            paid: true,
+            cash_transaction_type: "CardInstallment",
+            cash_installments_count: 1,
+            user_card_id: 5,
+            user_bank_account_id: 3,
+          },
+          installments: [
+            {
+              id: 901,
+              number: 1,
+              date: "2026-12-10",
+              month: 12,
+              year: 2026,
+              starting_price: -50000,
+              price: -50000,
+              balance: 100000,
+              paid: true,
+              order_id: null,
+            },
+          ],
+          categories: [
+            {
+              id: 11,
+              category_name: "CARD PAYMENT",
+              built_in: true,
+              colour: "#1d4ed8",
+              resolved_text_colour: "#ffffff",
+            },
+          ],
+          entities: [{ id: 7, entity_name: "Nubank", avatar_name: "people/0.png" }],
+          links: null,
+        });
+      }
+      return baseImpl(input, init);
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <CashTransactionsPage view="edit" transactionId={4714} />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(document.getElementById("cash-tx-desc")).toHaveValue("CARD PAYMENT");
+    });
+    expect(document.getElementById("cash-tx-desc")).toBeDisabled();
+    expect(document.getElementById("cash-tx-comment")).toBeDisabled();
+    expect(document.getElementById("cash-tx-price")).toBeDisabled();
+    expect(document.getElementById("cash-tx-inst")).toBeDisabled();
+    expect(document.getElementById("cash-tx-category-add")).toBeDisabled();
+    expect(document.getElementById("cash-tx-entity-add")).toBeDisabled();
+    expect(screen.queryByLabelText("Installment 1 price")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Nubank" })).not.toBeInTheDocument();
+    expect(screen.getByText("Nubank")).toBeInTheDocument();
+  });
+
+  it("renders read-only entity chip on #edit for EXCHANGE RETURN", async () => {
+    setAccessToken("test-token");
+    const fetchSpy = buildMockFetch();
+    const baseImpl = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/v1/entities")) {
+        return jsonResp({
+          entities: [{ id: 7, entity_name: "Vih", avatar_name: "people/0.png", active: true }],
+        });
+      }
+      if (url.endsWith("/api/v1/cash_transactions/4715")) {
+        return jsonResp({
+          transaction: {
+            id: 4715,
+            context_id: 1,
+            description: "EXCHANGE RETURN",
+            comment: null,
+            date: "2026-12-10T10:00:00",
+            month: 12,
+            year: 2026,
+            starting_price: 5000,
+            price: 5000,
+            paid: false,
+            cash_transaction_type: "Exchange",
+            cash_installments_count: 1,
+            user_card_id: null,
+            user_bank_account_id: 3,
+          },
+          installments: [
+            {
+              id: 902,
+              number: 1,
+              date: "2026-12-10",
+              month: 12,
+              year: 2026,
+              starting_price: 5000,
+              price: 5000,
+              balance: 100000,
+              paid: false,
+              order_id: null,
+            },
+          ],
+          categories: [
+            {
+              id: 12,
+              category_name: "EXCHANGE RETURN",
+              built_in: true,
+              colour: "#15803d",
+              resolved_text_colour: "#ffffff",
+            },
+          ],
+          entities: [{ id: 7, entity_name: "Vih", avatar_name: "people/0.png" }],
+          links: null,
+        });
+      }
+      return baseImpl(input, init);
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <CashTransactionsPage view="edit" transactionId={4715} />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(document.getElementById("cash-tx-desc")).toHaveValue("EXCHANGE RETURN");
+    });
+    expect(document.getElementById("cash-tx-category-add")).toBeDisabled();
+    expect(document.getElementById("cash-tx-entity-add")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Vih" })).not.toBeInTheDocument();
+    expect(screen.getByText("Vih")).toBeInTheDocument();
+  });
 });

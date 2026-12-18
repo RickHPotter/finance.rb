@@ -54,6 +54,7 @@ export function TransactionAllocationsAndSplit({
   isCardTransaction = true,
   isNonCreditCard = false,
   parentInstallmentsCount = 1,
+  readOnlyAllocations = false,
   onEnsureExchangeCategory,
 }: {
   splitMode: boolean;
@@ -78,6 +79,7 @@ export function TransactionAllocationsAndSplit({
   isCardTransaction?: boolean;
   isNonCreditCard?: boolean;
   parentInstallmentsCount?: number;
+  readOnlyAllocations?: boolean;
   onEnsureExchangeCategory?: () => void;
 }) {
   const { locale } = useAuth();
@@ -261,14 +263,16 @@ export function TransactionAllocationsAndSplit({
                       }}
                     >
                       <span>{cat.category_name}</span>
-                      <button
-                        type="button"
-                        aria-label={`Remove ${cat.category_name}`}
-                        onClick={() => onRemoveCategory(id)}
-                        className="cursor-pointer rounded-full p-0.5 hover:bg-black/15"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
+                      {!readOnlyAllocations && (
+                        <button
+                          type="button"
+                          aria-label={`Remove ${cat.category_name}`}
+                          onClick={() => onRemoveCategory(id)}
+                          className="cursor-pointer rounded-full p-0.5 hover:bg-black/15"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      )}
                     </span>
                   );
                 })
@@ -286,7 +290,23 @@ export function TransactionAllocationsAndSplit({
                   if (!ent) return null;
                   const exCfg = draftExchanges[ent.id];
                   const exCount = exCfg?.exchanges.length ?? 0;
-                  return (
+                  return readOnlyAllocations ? (
+                    <div
+                      key={id}
+                      className="inline-flex items-center gap-2 rounded-sm border border-border bg-muted/30 px-2 py-1.5 text-xs font-medium text-foreground"
+                    >
+                      {ent.avatar_name ? (
+                        <img
+                          src={`/avatars/${ent.avatar_name}`}
+                          alt=""
+                          className="size-5 rounded-full border border-border bg-white object-cover"
+                        />
+                      ) : (
+                        <User className="h-4 w-4 text-muted-foreground" />
+                      )}
+                      <span>{ent.entity_name}</span>
+                    </div>
+                  ) : (
                     <div
                       key={id}
                       className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/30 pr-1 text-xs font-medium text-foreground"
