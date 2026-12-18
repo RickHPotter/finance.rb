@@ -22,12 +22,16 @@ export function TransactionAttachmentsModal({
   onChangePendingFiles,
   onDeleteExistingAttachment,
   deletingId,
+  showLabel = false,
+  buttonClassName,
 }: {
   existingAttachments: AttachmentDto[];
   pendingFiles: File[];
   onChangePendingFiles: (next: File[]) => void;
   onDeleteExistingAttachment?: (id: number) => void;
   deletingId?: number | null;
+  showLabel?: boolean;
+  buttonClassName?: string;
 }) {
   const { locale } = useAuth();
   const isPt = locale === "pt-BR";
@@ -84,9 +88,10 @@ export function TransactionAttachmentsModal({
         onClick={() => setOpen(true)}
         aria-label={isPt ? `Anexos (${totalCount})` : `Attachments (${totalCount})`}
         title={isPt ? `Anexos (${totalCount})` : `Attachments (${totalCount})`}
-        className="w-full justify-center gap-2 px-3"
+        className={buttonClassName ?? "w-full justify-center gap-2 px-3"}
       >
         <Paperclip className="h-4 w-4 shrink-0 text-muted-foreground" />
+        {showLabel && <span>{isPt ? "Anexos" : "Attachments"}</span>}
         <span
           className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-mono text-[11px] font-semibold ${
             totalCount > 0

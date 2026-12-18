@@ -3,11 +3,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
-import {
-  formatAbsoluteCentsInput,
-  formatCents,
-  parseCurrencyToCents,
-} from "@/lib/money";
+import { formatCents } from "@/lib/money";
 
 export function CurrencyInput({
   id,
@@ -39,10 +35,16 @@ export function CurrencyInput({
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
   const signLocked = forceExpense || forceIncome;
 
+  const formatGroupedAbsCents = (absCents: number) =>
+    new Intl.NumberFormat(intlLocale, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(Math.abs(absCents) / 100);
+
   const [isExpense, setIsExpense] = useState(
     forceExpense ? true : forceIncome ? false : valueCents <= 0,
   );
-  const [text, setText] = useState(() => formatAbsoluteCentsInput(valueCents));
+  const [text, setText] = useState(() => formatGroupedAbsCents(valueCents));
 
   useEffect(() => {
     if (!autoFocus) return;
@@ -52,19 +54,20 @@ export function CurrencyInput({
   }, [autoFocus, focusTrigger, id]);
 
   useEffect(() => {
-    const parsedCurrent = parseCurrencyToCents(text);
-    const signedCurrent =
-      parsedCurrent === null
-        ? 0
-        : isExpense
-          ? -Math.abs(parsedCurrent)
-          : Math.abs(parsedCurrent);
+    const digits = text.replace(/\D/g, "");
+    const absCurrent = digits ? Number.parseInt(digits, 10) : 0;
+    const signedCurrent = isExpense ? -absCurrent : absCurrent;
     const expectedExpense = forceExpense ? true : forceIncome ? false : valueCents <= 0;
-    if (signedCurrent !== valueCents || isExpense !== expectedExpense) {
+    const expectedText = formatGroupedAbsCents(valueCents);
+    if (
+      signedCurrent !== valueCents ||
+      isExpense !== expectedExpense ||
+      text !== expectedText
+    ) {
       setIsExpense(expectedExpense);
-      setText(formatAbsoluteCentsInput(valueCents));
+      setText(expectedText);
     }
-  }, [valueCents, forceExpense, forceIncome]);
+  }, [valueCents, forceExpense, forceIncome, intlLocale]);
 
   const currentAbsCents = () => {
     const digits = text.replace(/\D/g, "");
@@ -73,7 +76,7 @@ export function CurrencyInput({
 
   const applyAtmCents = (nextAbs: number, expenseMode: boolean) => {
     const clamped = Math.min(Math.max(0, Math.trunc(nextAbs)), 999_999_999);
-    setText((clamped / 100).toFixed(2));
+    setText(formatGroupedAbsCents(clamped));
     onChangeCents(expenseMode ? -clamped : clamped);
   };
 

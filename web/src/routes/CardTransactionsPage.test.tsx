@@ -676,7 +676,11 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
       expect(document.getElementById("card-tx-category-add")).toBeEnabled();
       expect(document.getElementById("card-tx-entity-add")).toBeEnabled();
       expect(screen.getByRole("button", { name: "Bookshop" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /Attachments \(0\)/i })).toBeInTheDocument();
+      const attachmentsBtn = screen.getByRole("button", { name: /Attachments \(0\)/i });
+      expect(attachmentsBtn).toBeInTheDocument();
+      expect(attachmentsBtn).toHaveTextContent("Attachments");
+      const priceInput = document.getElementById("card-tx-price") as HTMLInputElement;
+      expect(priceInput).toHaveValue("0.00");
       expect(screen.getByRole("button", { name: "Expense (-)" })).toHaveTextContent("-");
       expect(
         screen.getByRole("button", { name: "Calculate total from installments" }),
@@ -688,6 +692,11 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
       expect(screen.getByRole("button", { name: "Finish Chain" })).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Finish Chain without Saving" })).toBeInTheDocument();
     });
+
+    // Price input formats large numbers with thousands separators
+    const priceInput = document.getElementById("card-tx-price") as HTMLInputElement;
+    fireEvent.change(priceInput, { target: { value: "250000" } });
+    expect(priceInput).toHaveValue("2,500.00");
 
     // Clicking an entity chip opens the Entity Exchange modal
     fireEvent.click(screen.getByRole("button", { name: "Bookshop" }));

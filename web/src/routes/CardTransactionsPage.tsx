@@ -188,7 +188,7 @@ export function CardTransactionsPage({
   const [description, setDescription] = useState("");
   const [comment, setComment] = useState("");
   const [date, setDate] = useState(() => todayIsoDate());
-  const [priceCents, setPriceCents] = useState(-5000);
+  const [priceCents, setPriceCents] = useState(0);
   const [installmentsCount, setInstallmentsCount] = useState("1");
   const [formCategoryIds, setFormCategoryIds] = useState<string[]>(
     view === "new" ? initialParams.categoryIds : [],
@@ -812,6 +812,35 @@ export function CardTransactionsPage({
         ? "Criar mais"
         : "Create more";
 
+    const attachmentsTrigger = (
+      <TransactionAttachmentsModal
+        showLabel
+        buttonClassName="h-10 w-auto min-w-44 justify-center gap-2 px-4 sm:min-w-48"
+        existingAttachments={isEdit ? (showAttachmentsQuery.data?.attachments ?? []) : []}
+        pendingFiles={pendingFiles}
+        onChangePendingFiles={setPendingFiles}
+        deletingId={deletingAttachmentId}
+        onDeleteExistingAttachment={
+          isEdit && transactionId !== undefined
+            ? async (attId) => {
+                setDeletingAttachmentId(attId);
+                try {
+                  await deleteAttachmentApi(attId);
+                  await queryClient.invalidateQueries({
+                    queryKey: ["attachments", "CardTransaction", transactionId],
+                  });
+                  notifySuccess(isPt ? "Anexo removido." : "Attachment removed.");
+                } catch (err) {
+                  handleApiError(err);
+                } finally {
+                  setDeletingAttachmentId(null);
+                }
+              }
+            : undefined
+        }
+      />
+    );
+
     return (
       <>
         <FormScreenShell mode={formMode} backTo={backHref} errorText={errorText}>
@@ -845,9 +874,9 @@ export function CardTransactionsPage({
               onChange={(e) => setComment(e.target.value)}
             />
 
-            {/* Row 3: Card, Category, Entity, Date/Time, Price + =, Installments, Attachments */}
-            <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
-              <div className="w-full sm:w-44 xl:w-36 xl:flex-none">
+            {/* Row 3: Card, Category, Entity, Date/Time, Price + =, Installments */}
+            <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
+              <div className="w-full sm:w-44 lg:w-32 lg:flex-none xl:w-36">
                 <Select
                   id="card-tx-card"
                   ariaLabel={t.cardLabel}
@@ -862,7 +891,7 @@ export function CardTransactionsPage({
               </div>
 
               <div
-                className={`grid w-full grid-cols-2 gap-2 xl:min-w-0 xl:flex-1 ${
+                className={`grid w-full grid-cols-2 gap-2 lg:min-w-0 lg:flex-1 ${
                   splitMode ? "pointer-events-none opacity-50" : ""
                 }`}
               >
@@ -896,7 +925,7 @@ export function CardTransactionsPage({
                 />
               </div>
 
-              <div className="w-full sm:w-auto xl:w-[16rem] xl:flex-none">
+              <div className="w-full sm:w-auto lg:w-[14.75rem] lg:flex-none xl:w-[16rem]">
                 <DatetimePickerInput
                   id="card-tx-date"
                   label={t.dateLabel}
@@ -908,7 +937,7 @@ export function CardTransactionsPage({
                 />
               </div>
 
-              <div className="w-full sm:w-52 xl:w-[13rem] xl:flex-none">
+              <div className="w-full sm:w-52 lg:w-[11.5rem] lg:flex-none xl:w-[13rem]">
                 <CurrencyInput
                   id="card-tx-price"
                   label={t.amountLabel}
@@ -948,7 +977,7 @@ export function CardTransactionsPage({
                 />
               </div>
 
-              <div className="flex h-10 w-full items-stretch overflow-hidden rounded-lg border border-slate-300/90 bg-white shadow-xs transition-[border-color,box-shadow] focus-within:border-sky-500/80 focus-within:ring-2 focus-within:ring-sky-500/25 sm:w-40 xl:w-[9.5rem] xl:flex-none dark:border-slate-700/90 dark:bg-slate-950/60 dark:focus-within:border-sky-400/80 dark:focus-within:ring-sky-400/25">
+              <div className="flex h-10 w-full items-stretch overflow-hidden rounded-lg border border-slate-300/90 bg-white shadow-xs transition-[border-color,box-shadow] focus-within:border-sky-500/80 focus-within:ring-2 focus-within:ring-sky-500/25 sm:w-40 lg:w-[8.75rem] lg:flex-none xl:w-[9.5rem] dark:border-slate-700/90 dark:bg-slate-950/60 dark:focus-within:border-sky-400/80 dark:focus-within:ring-sky-400/25">
                 <input
                   id="card-tx-inst"
                   aria-label={t.installmentsLabel}
@@ -966,33 +995,6 @@ export function CardTransactionsPage({
                 <span className="flex shrink-0 items-center border-l border-border/70 bg-muted/40 px-2 text-xs font-medium text-muted-foreground select-none">
                   {isPt ? "parcelas" : "installments"}
                 </span>
-              </div>
-
-              <div className="w-full lg:w-auto lg:flex-none">
-                <TransactionAttachmentsModal
-                  existingAttachments={isEdit ? (showAttachmentsQuery.data?.attachments ?? []) : []}
-                  pendingFiles={pendingFiles}
-                  onChangePendingFiles={setPendingFiles}
-                  deletingId={deletingAttachmentId}
-                  onDeleteExistingAttachment={
-                    isEdit && transactionId !== undefined
-                      ? async (attId) => {
-                          setDeletingAttachmentId(attId);
-                          try {
-                            await deleteAttachmentApi(attId);
-                            await queryClient.invalidateQueries({
-                              queryKey: ["attachments", "CardTransaction", transactionId],
-                            });
-                            notifySuccess(isPt ? "Anexo removido." : "Attachment removed.");
-                          } catch (err) {
-                            handleApiError(err);
-                          } finally {
-                            setDeletingAttachmentId(null);
-                          }
-                        }
-                      : undefined
-                  }
-                />
               </div>
             </div>
 
@@ -1087,15 +1089,19 @@ export function CardTransactionsPage({
                     >
                       {isPt ? "Finalizar sem salvar" : "Finish Chain without Saving"}
                     </SafeLink>
+                    {attachmentsTrigger}
                   </>
                 ) : (
-                  <SafeLink
-                    to={`/card-transactions/new?duplicate_from=${transactionId}&user_card_id=${activeFormCardId}`}
-                    className="inline-flex h-10 min-w-44 items-center justify-center gap-2 rounded-lg border border-orange-500/60 bg-orange-500/10 px-4 py-2 text-sm font-medium text-orange-800 transition-colors hover:bg-orange-500/20 sm:min-w-48 dark:text-orange-300"
-                  >
-                    <Copy className="h-4 w-4" />
-                    <span>{isPt ? "Duplicar" : "Duplicate"}</span>
-                  </SafeLink>
+                  <>
+                    <SafeLink
+                      to={`/card-transactions/new?duplicate_from=${transactionId}&user_card_id=${activeFormCardId}`}
+                      className="inline-flex h-10 min-w-44 items-center justify-center gap-2 rounded-lg border border-orange-500/60 bg-orange-500/10 px-4 py-2 text-sm font-medium text-orange-800 transition-colors hover:bg-orange-500/20 sm:min-w-48 dark:text-orange-300"
+                    >
+                      <Copy className="h-4 w-4" />
+                      <span>{isPt ? "Duplicar" : "Duplicate"}</span>
+                    </SafeLink>
+                    {attachmentsTrigger}
+                  </>
                 )
               }
               onDelete={
