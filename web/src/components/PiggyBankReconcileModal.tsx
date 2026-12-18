@@ -50,7 +50,7 @@ export function PiggyBankReconcileModal({
         observed_on: observedOn,
         installment_date: installmentDate || undefined,
       }),
-    onSuccess: (res) => setPlan(res.plan),
+    onSuccess: (res) => setPlan(res),
     onError,
   });
 
@@ -64,7 +64,7 @@ export function PiggyBankReconcileModal({
         observed_net_cents: Math.abs(observedNet),
         observed_on: observedOn,
         installment_date: installmentDate || undefined,
-        expected_plan_digest: plan.digest,
+        digest: plan.digest,
       });
     },
     onSuccess: async () => {
@@ -80,10 +80,9 @@ export function PiggyBankReconcileModal({
       open={open}
       onClose={onClose}
       title={isPt ? "Conciliar Saldo Líquido" : "Reconcile Piggy Bank Net"}
-      description={targetLabel}
-      maxWidthClass="max-w-xl"
     >
       <div className="space-y-4 text-sm">
+        {targetLabel && <p className="text-xs text-muted-foreground">{targetLabel}</p>}
         <div className="grid gap-3 sm:grid-cols-3">
           <CurrencyInput
             id="pb-rec-observed-net"

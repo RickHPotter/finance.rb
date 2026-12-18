@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, FolderPlus, GitMerge, ListFilter, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, FolderPlus, ListFilter, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ColourPickerField } from "@/components/ColourPickerField";
 import {

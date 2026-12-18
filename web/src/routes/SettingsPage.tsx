@@ -458,7 +458,7 @@ export function SettingsPage({
                       <Button
                         type="button"
                         size="sm"
-                        variant="ghost"
+                        variant="outline"
                         className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-destructive"
                         disabled={
                           uploadAvatarMutation.isPending || removeAvatarMutation.isPending

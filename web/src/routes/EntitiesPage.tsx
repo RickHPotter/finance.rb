@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, GitMerge, ListFilter, Pencil, Trash2, User } from "lucide-react";
+import { ArrowLeft, ListFilter, Pencil, Trash2, User } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   ConfirmDeleteDialog,

@@ -1303,7 +1303,7 @@ export function CashTransactionsPage({
                       <th className="px-3 py-2.5 text-left">{t.dateLabel}</th>
                       <th className="px-3 py-2.5 text-center">Status</th>
                       <th className="px-3 py-2.5 text-right">{t.amountLabel}</th>
-                      <th className="px-3 py-2.5 text-right">{t.balanceLabel}</th>
+                      <th className="px-3 py-2.5 text-right">{isPt ? "Saldo" : "Balance"}</th>
                       <th className="w-32 px-3 py-2.5 text-right" aria-label="Action" />
                     </tr>
                   </thead>
@@ -1673,39 +1673,40 @@ export function CashTransactionsPage({
           open={unpaidConfirmInst !== null}
           onClose={() => setUnpaidConfirmInst(null)}
           title={t.markUnpaid}
-          description={
-            unpaidConfirmInst
-              ? isPt
-                ? `Tem certeza que deseja marcar a parcela ${String(unpaidConfirmInst.number).padStart(2, "0")}/${String(unpaidConfirmInst.total).padStart(2, "0")} como não paga?`
-                : `Are you sure you want to mark installment ${String(unpaidConfirmInst.number).padStart(2, "0")}/${String(unpaidConfirmInst.total).padStart(2, "0")} as unpaid?`
-              : undefined
-          }
-          maxWidthClass="max-w-md"
         >
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setUnpaidConfirmInst(null)}
-              disabled={togglePaidMutation.isPending}
-            >
-              {isPt ? "Cancelar" : "Cancel"}
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              data-autofocus="true"
-              disabled={togglePaidMutation.isPending}
-              onClick={() => {
-                if (!unpaidConfirmInst) return;
-                togglePaidMutation.mutate(
-                  { txId: unpaidConfirmInst.txId, instId: unpaidConfirmInst.instId },
-                  { onSuccess: () => setUnpaidConfirmInst(null) },
-                );
-              }}
-            >
-              {t.markUnpaid}
-            </Button>
+          <div className="space-y-4">
+            {unpaidConfirmInst && (
+              <p className="text-sm text-muted-foreground">
+                {isPt
+                  ? `Tem certeza que deseja marcar a parcela ${String(unpaidConfirmInst.number).padStart(2, "0")}/${String(unpaidConfirmInst.total).padStart(2, "0")} como não paga?`
+                  : `Are you sure you want to mark installment ${String(unpaidConfirmInst.number).padStart(2, "0")}/${String(unpaidConfirmInst.total).padStart(2, "0")} as unpaid?`}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setUnpaidConfirmInst(null)}
+                disabled={togglePaidMutation.isPending}
+              >
+                {isPt ? "Cancelar" : "Cancel"}
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                data-autofocus="true"
+                disabled={togglePaidMutation.isPending}
+                onClick={() => {
+                  if (!unpaidConfirmInst) return;
+                  togglePaidMutation.mutate(
+                    { txId: unpaidConfirmInst.txId, instId: unpaidConfirmInst.instId },
+                    { onSuccess: () => setUnpaidConfirmInst(null) },
+                  );
+                }}
+              >
+                {t.markUnpaid}
+              </Button>
+            </div>
           </div>
         </ModalDialog>
         {tx && detail?.piggy_bank_return_summary && (

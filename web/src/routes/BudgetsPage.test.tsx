@@ -208,7 +208,7 @@ describe("BudgetsPage", () => {
         });
       }
       if (url.endsWith("/api/v1/budgets/4") && init?.method === "DELETE") {
-        return new Response(null, { status: 204 });
+        return Promise.resolve(new Response(null, { status: 204 }));
       }
       if (url.includes("/api/v1/budgets")) {
         return jsonResp({

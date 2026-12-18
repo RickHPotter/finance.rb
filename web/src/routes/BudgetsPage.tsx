@@ -8,8 +8,6 @@ import {
   buildAvailableYears,
   buildCategoryOptions,
   buildCountsByMonthForYear,
-  CategoryPopoverCell,
-  EntityPopoverCell,
   FloatingTotalBookmark,
   resolveRowColorMode,
   useShiftKeyHeld,

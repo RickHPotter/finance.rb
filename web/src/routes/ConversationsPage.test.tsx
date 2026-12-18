@@ -293,8 +293,10 @@ describe("ConversationsPage", () => {
   it("refreshes the open conversation automatically when an SSE broadcast event arrives", async () => {
     setAccessToken("test-token");
     let hasIncoming = false;
-    let pushSseEvent: ((chunk: string) => void) | null = null;
-    let closeSse: (() => void) | null = null;
+    const sseCtrl: { push: ((chunk: string) => void) | null; close: (() => void) | null } = {
+      push: null,
+      close: null,
+    };
 
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -323,8 +325,8 @@ describe("ConversationsPage", () => {
         const encoder = new TextEncoder();
         const stream = new ReadableStream<Uint8Array>({
           start(controller) {
-            pushSseEvent = (chunk: string) => controller.enqueue(encoder.encode(chunk));
-            closeSse = () => controller.close();
+            sseCtrl.push = (chunk: string) => controller.enqueue(encoder.encode(chunk));
+            sseCtrl.close = () => controller.close();
           },
         });
         return Promise.resolve(
@@ -453,17 +455,17 @@ describe("ConversationsPage", () => {
     fireEvent.click(screen.getByText("Bob Sannin"));
     await waitFor(() => {
       expect(screen.getByPlaceholderText("Write a message...")).toBeInTheDocument();
-      expect(pushSseEvent).not.toBeNull();
+      expect(sseCtrl.push).not.toBeNull();
     });
 
     hasIncoming = true;
-    pushSseEvent?.(
+    sseCtrl.push?.(
       'event: conversation\ndata: {"conversation_public_id":"c-human","kind":"message_created"}\n\n',
     );
 
     await waitFor(() => {
       expect(screen.getAllByText("Live broadcast ping!").length).toBeGreaterThanOrEqual(1);
     });
-    closeSse?.();
+    sseCtrl.close?.();
   });
 });

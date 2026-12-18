@@ -26,7 +26,6 @@ import {
 import { ConfirmDeleteDialog } from "@/components/DataResourceTable";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { ShowDashboardShell, ShowSectionCard, ShowStatCard } from "@/components/ShowDashboard";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

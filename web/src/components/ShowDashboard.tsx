@@ -189,7 +189,7 @@ export function MonthlyTrendSection({
 }: {
   cashRows?: CashInstallmentIndexItemDto[];
   cardRows?: CardInstallmentIndexItemDto[];
-  intlLocale: string;
+  intlLocale: "en-US" | "pt-BR";
   isPt: boolean;
   emptyLabel: string;
 }) {
@@ -444,7 +444,7 @@ export function AllocationBreakdownGrid({
   emptyLabel,
 }: {
   entries: BreakdownEntry[];
-  intlLocale: string;
+  intlLocale: "en-US" | "pt-BR";
   isPt: boolean;
   emptyLabel: string;
 }) {
@@ -530,7 +530,7 @@ export function PieBreakdownSection({
   emptyLabel,
 }: {
   entries: BreakdownEntry[];
-  intlLocale: string;
+  intlLocale: "en-US" | "pt-BR";
   emptyLabel: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -843,7 +843,7 @@ export function TransactionLineItemsSection({
   locale,
 }: {
   lineItems: LineItemDto[];
-  intlLocale: string;
+  intlLocale: "en-US" | "pt-BR";
   isPt: boolean;
   locale?: Locale;
 }) {
