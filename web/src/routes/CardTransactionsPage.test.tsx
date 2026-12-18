@@ -704,12 +704,23 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
     expect(screen.getByRole("button", { name: "Add Discount" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Defaults" })).toBeInTheDocument();
 
-    // Pressing Escape inside the form opens Quick Jump overlay
+    // Pressing Escape inside the form opens Quick Jump overlay and number/D keys jump or toggle
     const descInput = document.getElementById("card-tx-desc")!;
     descInput.focus();
     fireEvent.keyDown(descInput, { key: "Escape" });
     await waitFor(() => {
       expect(screen.getByText("Quick Jump")).toBeInTheDocument();
     });
+    fireEvent.keyDown(document, { key: "2" });
+    expect(document.activeElement).toBe(document.getElementById("card-tx-comment"));
+
+    fireEvent.keyDown(document.getElementById("card-tx-comment")!, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.getByText("Quick Jump")).toBeInTheDocument();
+    });
+    const createMoreCheckbox = screen.getByLabelText("Create more") as HTMLInputElement;
+    expect(createMoreCheckbox.checked).toBe(false);
+    fireEvent.keyDown(document, { key: "d" });
+    expect(createMoreCheckbox.checked).toBe(true);
   });
 });

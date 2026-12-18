@@ -29,8 +29,7 @@ export function TransactionQuickJump({
       const inside =
         formEl.contains(event.target as Node) ||
         (active !== null && formEl.contains(active));
-      if (!inside) {
-        if (armed) setArmed(false);
+      if (!armed && !inside) {
         return;
       }
 
@@ -85,6 +84,7 @@ export function TransactionQuickJump({
     <div
       role="status"
       aria-live="polite"
+      data-quick-jump-active="true"
       className="fixed inset-x-0 bottom-4 z-50 mx-auto w-fit max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-700 bg-slate-950/95 px-4 py-3 text-xs shadow-2xl ring-1 ring-slate-800 backdrop-blur-md"
     >
       <div className="mb-2 flex items-center gap-2 border-b border-slate-800 pb-2">

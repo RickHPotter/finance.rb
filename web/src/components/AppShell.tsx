@@ -37,7 +37,12 @@ export function AppShell({
         Boolean(activeEl?.isContentEditable);
 
       if (inInput) {
-        if (key === "escape") activeEl?.blur();
+        if (
+          key === "escape" &&
+          !document.querySelector('[data-quick-jump-active="true"]')
+        ) {
+          activeEl?.blur();
+        }
         return;
       }
 

@@ -750,19 +750,31 @@ export function CardTransactionsPage({
       {
         key: "card",
         label: t.cardLabel,
-        focus: () => document.getElementById("card-tx-card")?.focus(),
+        focus: () => {
+          const el = document.getElementById("card-tx-card");
+          el?.focus();
+          el?.click();
+        },
       },
       ...(!splitMode
         ? [
             {
               key: "category",
               label: t.subCategories,
-              focus: () => document.getElementById("card-tx-category-add")?.focus(),
+              focus: () => {
+                const el = document.getElementById("card-tx-category-add");
+                el?.focus();
+                el?.click();
+              },
             },
             {
               key: "entity",
               label: t.subEntities,
-              focus: () => document.getElementById("card-tx-entity-add")?.focus(),
+              focus: () => {
+                const el = document.getElementById("card-tx-entity-add");
+                el?.focus();
+                el?.click();
+              },
             },
           ]
         : []),
@@ -805,7 +817,7 @@ export function CardTransactionsPage({
         <FormScreenShell mode={formMode} backTo={backHref} errorText={errorText}>
           <form
             ref={formRef}
-            className="space-y-6"
+            className="space-y-3.5"
             onSubmit={(e: FormEvent) => {
               e.preventDefault();
               if (!description.trim() || !activeFormCardId) return;
@@ -896,7 +908,7 @@ export function CardTransactionsPage({
                 />
               </div>
 
-              <div className="w-full lg:w-[17%] lg:flex-none">
+              <div className="w-full lg:ml-2 lg:w-[17%] lg:flex-none">
                 <CurrencyInput
                   id="card-tx-price"
                   label={t.amountLabel}
