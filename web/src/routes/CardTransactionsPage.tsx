@@ -36,6 +36,11 @@ import {
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { DatetimePickerInput } from "@/components/DatetimePickerInput";
 import { ConfirmDeleteDialog } from "@/components/DataResourceTable";
+import {
+  AutoGrowTextarea,
+  FormActionRow,
+  OutdoorInput,
+} from "@/components/FormPrimitives";
 import { MobileFloatingNav } from "@/components/MobileFloatingNav";
 import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelector";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
@@ -46,6 +51,20 @@ import {
   TransactionAttachmentsSection,
   TransactionLineItemsSection,
 } from "@/components/ShowDashboard";
+import {
+  TransactionAllocationsAndSplit,
+  type DraftEntityExchange,
+  type DraftLineItem,
+} from "@/components/transaction-form/TransactionAllocationsAndSplit";
+import { TransactionAttachmentsModal } from "@/components/transaction-form/TransactionAttachmentsModal";
+import {
+  TransactionInstallmentsSection,
+  buildInstallmentDrafts,
+} from "@/components/transaction-form/TransactionInstallmentsSection";
+import {
+  TransactionQuickJump,
+  type QuickJumpField,
+} from "@/components/transaction-form/TransactionQuickJump";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,6 +74,7 @@ import {
   ApiClientError,
   attachSubscriptionTransactionsApi,
   createCardTransactionApi,
+  deleteAttachmentApi,
   deleteCardTransactionApi,
   fetchCardTransaction,
   listAttachments,
@@ -66,7 +86,10 @@ import {
   listSubscriptions,
   listUserCards,
   payCardInAdvanceApi,
+  replaceLineItemsApi,
   updateCardTransactionApi,
+  uploadAttachmentApi,
+  upsertEntityTransactionApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getErrorToastDetails, getTranslations, translateCategoryName } from "@/lib/i18n";
@@ -175,6 +198,14 @@ export function CardTransactionsPage({
     view === "new" ? initialParams.entityIds : [],
   );
   const [confirmPaidHistory, setConfirmPaidHistory] = useState(false);
+  const [splitMode, setSplitMode] = useState(false);
+  const [draftLineItems, setDraftLineItems] = useState<DraftLineItem[]>([]);
+  const [draftExchanges, setDraftExchanges] = useState<Record<number, DraftEntityExchange>>({});
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [continueChain, setContinueChain] = useState(false);
+  const [deletingAttachmentId, setDeletingAttachmentId] = useState<number | null>(null);
+  const [editDeleteOpen, setEditDeleteOpen] = useState(false);
+  const formRef = useRef<HTMLFormElement | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const searchUrlKey = urlSearch ?? (typeof window !== "undefined" ? window.location.search : "");
@@ -217,20 +248,33 @@ export function CardTransactionsPage({
     enabled: detailTargetId !== undefined,
   });
   const showLineItemsQuery = useQuery({
-    queryKey: ["line_items", "CardTransaction", transactionId],
-    queryFn: () => listLineItems("CardTransaction", transactionId!),
-    enabled: view === "show" && transactionId !== undefined,
+    queryKey: ["line_items", "CardTransaction", detailTargetId],
+    queryFn: () => listLineItems("CardTransaction", detailTargetId!),
+    enabled:
+      (view === "show" || view === "edit" || (view === "new" && initialParams.duplicateFrom !== undefined)) &&
+      detailTargetId !== undefined,
   });
   const showAttachmentsQuery = useQuery({
     queryKey: ["attachments", "CardTransaction", transactionId],
     queryFn: () => listAttachments("CardTransaction", transactionId!),
-    enabled: view === "show" && transactionId !== undefined,
+    enabled: (view === "show" || view === "edit") && transactionId !== undefined,
   });
   const showExchangesQuery = useQuery({
-    queryKey: ["entity_transactions", "CardTransaction", transactionId],
-    queryFn: () => listEntityTransactions("CardTransaction", transactionId!),
-    enabled: view === "show" && transactionId !== undefined,
+    queryKey: ["entity_transactions", "CardTransaction", detailTargetId],
+    queryFn: () => listEntityTransactions("CardTransaction", detailTargetId!),
+    enabled:
+      (view === "show" || view === "edit" || (view === "new" && initialParams.duplicateFrom !== undefined)) &&
+      detailTargetId !== undefined,
   });
+
+  useEffect(() => {
+    if (view === "new" && initialParams.duplicateFrom === undefined) {
+      setSplitMode(false);
+      setDraftLineItems([]);
+      setDraftExchanges({});
+      setPendingFiles([]);
+    }
+  }, [view, initialParams.duplicateFrom]);
 
   useEffect(() => {
     if (!detailQuery.data) return;
@@ -247,6 +291,54 @@ export function CardTransactionsPage({
       setConfirmPaidHistory(tx.paid);
     }
   }, [detailQuery.data, view, initialParams.duplicateFrom]);
+
+  useEffect(() => {
+    const items = showLineItemsQuery.data?.line_items ?? [];
+    if (
+      (view === "edit" || (view === "new" && initialParams.duplicateFrom !== undefined)) &&
+      items.length > 0
+    ) {
+      setSplitMode(true);
+      setDraftLineItems(
+        items.map((item, idx) => ({
+          key: `li-${item.id}-${idx}`,
+          description: item.description,
+          item_kind: item.item_kind === "discount" ? "discount" : "product",
+          price: item.price,
+          category_id: item.category_id !== null ? String(item.category_id) : "",
+          entity_id: item.entity_id !== null ? String(item.entity_id) : "",
+        })),
+      );
+    }
+  }, [showLineItemsQuery.data, view, initialParams.duplicateFrom]);
+
+  useEffect(() => {
+    const ets = showExchangesQuery.data?.entity_transactions ?? [];
+    if (
+      (view === "edit" || (view === "new" && initialParams.duplicateFrom !== undefined)) &&
+      ets.length > 0
+    ) {
+      const map: Record<number, DraftEntityExchange> = {};
+      for (const et of ets) {
+        if (et.exchanges.length > 0 || et.price_to_be_returned !== 0) {
+          map[et.entity_id] = {
+            entity_id: et.entity_id,
+            price: et.price,
+            price_to_be_returned: et.price_to_be_returned,
+            exchanges: et.exchanges.map((ex) => ({
+              bound_type: ex.bound_type === "card_bound" ? "card_bound" : "standalone",
+              exchange_type: ex.exchange_type === "non_monetary" ? "non_monetary" : "monetary",
+              price: ex.price,
+              date: ex.date.split("T")[0] || ex.date,
+              month: ex.month,
+              year: ex.year,
+            })),
+          };
+        }
+      }
+      setDraftExchanges(map);
+    }
+  }, [showExchangesQuery.data, view, initialParams.duplicateFrom]);
 
   const indexQuery = useQuery({
     queryKey: [
@@ -417,33 +509,77 @@ export function CardTransactionsPage({
   };
 
   const saveMutation = useMutation({
-    mutationFn: async () => {
-      const parsedCategories = formCategoryIds.map(Number).filter((n) => Number.isFinite(n));
-      const parsedEntities = formEntityIds.map(Number).filter((n) => Number.isFinite(n));
-      if (view === "edit" && transactionId !== undefined) {
-        return updateCardTransactionApi(transactionId, {
-          user_card_id: activeFormCardId,
-          description: description.trim(),
-          comment: comment.trim() || null,
-          date,
-          price: priceCents,
-          category_ids: parsedCategories,
-          entity_ids: parsedEntities,
-          historical_correction_confirmation: confirmPaidHistory,
+    mutationFn: async (opts?: { finishChain?: boolean }) => {
+      const parsedCategories = splitMode
+        ? []
+        : formCategoryIds.map(Number).filter((n) => Number.isFinite(n));
+      const parsedEntities = splitMode
+        ? []
+        : formEntityIds.map(Number).filter((n) => Number.isFinite(n));
+
+      const res =
+        view === "edit" && transactionId !== undefined
+          ? await updateCardTransactionApi(transactionId, {
+              user_card_id: activeFormCardId,
+              description: description.trim(),
+              comment: comment.trim() || null,
+              date,
+              price: priceCents,
+              category_ids: parsedCategories,
+              entity_ids: parsedEntities,
+              historical_correction_confirmation: confirmPaidHistory,
+            })
+          : await createCardTransactionApi({
+              user_card_id: activeFormCardId,
+              description: description.trim(),
+              comment: comment.trim() || undefined,
+              date,
+              price: priceCents,
+              installments_count: isFormNonCredit ? 1 : Number(installmentsCount) || 1,
+              category_ids: parsedCategories,
+              entity_ids: parsedEntities,
+            });
+
+      const txId = res.transaction.id;
+
+      if (splitMode && draftLineItems.length >= 2) {
+        await replaceLineItemsApi({
+          transactable_type: "CardTransaction",
+          transactable_id: txId,
+          items: draftLineItems.map((item) => ({
+            description: item.description.trim() || (isPt ? "Item" : "Item"),
+            item_kind: item.item_kind,
+            price: item.price,
+            category_id: item.category_id ? Number(item.category_id) : null,
+            entity_id: item.entity_id ? Number(item.entity_id) : null,
+          })),
         });
       }
-      return createCardTransactionApi({
-        user_card_id: activeFormCardId,
-        description: description.trim(),
-        comment: comment.trim() || undefined,
-        date,
-        price: priceCents,
-        installments_count: isFormNonCredit ? 1 : Number(installmentsCount) || 1,
-        category_ids: parsedCategories,
-        entity_ids: parsedEntities,
-      });
+
+      if (!splitMode) {
+        for (const entId of parsedEntities) {
+          const ex = draftExchanges[entId];
+          if (ex && (ex.exchanges.length > 0 || ex.price_to_be_returned !== 0)) {
+            await upsertEntityTransactionApi({
+              transactable_type: "CardTransaction",
+              transactable_id: txId,
+              entity_id: entId,
+              price: ex.price,
+              price_to_be_returned: ex.price_to_be_returned,
+              exchanges: ex.exchanges,
+              historical_correction_confirmation: confirmPaidHistory,
+            });
+          }
+        }
+      }
+
+      for (const file of pendingFiles) {
+        await uploadAttachmentApi("CardTransaction", txId, file);
+      }
+
+      return { res, finishChain: opts?.finishChain ?? false };
     },
-    onSuccess: async (res) => {
+    onSuccess: async ({ res, finishChain }) => {
       setErrorText(null);
       notifySuccess(
         view === "edit"
@@ -458,6 +594,17 @@ export function CardTransactionsPage({
       await queryClient.invalidateQueries({
         queryKey: ["card_transaction", res.transaction.id],
       });
+
+      if (view === "new" && continueChain && !finishChain) {
+        setDescription("");
+        setComment("");
+        setPriceCents(0);
+        setPendingFiles([]);
+        setDraftLineItems([]);
+        setDraftExchanges({});
+        return;
+      }
+
       navigate(
         formCardId
           ? `/card-transactions?user_card_id=${formCardId}`
@@ -570,134 +717,360 @@ export function CardTransactionsPage({
   // --- Dedicated #new & #edit screen ---
   if (view === "new" || view === "edit") {
     const isEdit = view === "edit";
+    const isDuplicate = !isEdit && initialParams.duplicateFrom !== undefined;
+    const formMode = isEdit ? "edit" : isDuplicate ? "duplicate" : "new";
     const backHref = formCardId
       ? `/card-transactions?user_card_id=${formCardId}`
       : "/card-transactions";
 
+    const editTx = detailQuery.data?.transaction;
+    const persistedInstallments = isEdit ? detailQuery.data?.installments : undefined;
+    const installmentDrafts = buildInstallmentDrafts({
+      persistedInstallments,
+      priceCents,
+      installmentsCount: Number(installmentsCount) || 1,
+      date,
+      isNonCredit: isFormNonCredit,
+    });
+
+    const quickJumpFields: QuickJumpField[] = [
+      {
+        key: "description",
+        label: t.descriptionLabel,
+        focus: () => document.getElementById("card-tx-desc")?.focus(),
+      },
+      {
+        key: "comment",
+        label: isPt ? "Comentário" : "Comment",
+        focus: () => document.getElementById("card-tx-comment")?.focus(),
+      },
+      {
+        key: "card",
+        label: t.cardLabel,
+        focus: () => document.getElementById("card-tx-card")?.focus(),
+      },
+      ...(!splitMode
+        ? [
+            {
+              key: "category",
+              label: t.subCategories,
+              focus: () => document.getElementById("card-tx-category-add")?.focus(),
+            },
+            {
+              key: "entity",
+              label: t.subEntities,
+              focus: () => document.getElementById("card-tx-entity-add")?.focus(),
+            },
+          ]
+        : []),
+      {
+        key: "date",
+        label: t.dateLabel,
+        focus: () => document.getElementById("card-tx-date")?.focus(),
+      },
+      {
+        key: "time",
+        label: isPt ? "Hora" : "Time",
+        focus: () => document.getElementById("card-tx-date-time")?.focus(),
+      },
+      {
+        key: "price",
+        label: t.amountLabel,
+        focus: () => document.getElementById("card-tx-price")?.focus(),
+      },
+      ...(!isEdit && !isFormNonCredit
+        ? [
+            {
+              key: "installments",
+              label: t.installmentsLabel,
+              focus: () => document.getElementById("card-tx-inst")?.focus(),
+            },
+          ]
+        : []),
+    ];
+
+    const chainLabel = isDuplicate
+      ? isPt
+        ? "Duplicar mais"
+        : "Duplicate more"
+      : isPt
+        ? "Criar mais"
+        : "Create more";
+
     return (
-      <FormScreenShell
-        title={
-          isEdit
-            ? `${t.editLabel}: ${detailQuery.data?.transaction.description ?? `#${transactionId}`}`
-            : initialParams.duplicateFrom
-              ? `${isPt ? "Duplicar" : "Duplicate"}`
-              : t.newTransaction
-        }
-        backTo={backHref}
-        errorText={errorText}
-      >
-        <form
-          className="space-y-4"
-          onSubmit={(e: FormEvent) => {
-            e.preventDefault();
-            if (!description.trim() || !activeFormCardId) return;
-            saveMutation.mutate();
-          }}
-        >
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div className="space-y-1">
-              <Label htmlFor="card-tx-card">{t.cardLabel}</Label>
-              <Select
-                id="card-tx-card"
-                ariaLabel={t.cardLabel}
-                value={String(activeFormCardId || "")}
-                onValueChange={setFormCardId}
-                options={cards.map((c) => ({
-                  value: String(c.id),
-                  label: `${c.name} (${c.card_kind})`,
-                }))}
-              />
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="card-tx-desc">{t.descriptionLabel}</Label>
-              <Input
-                id="card-tx-desc"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                required
-              />
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="card-tx-comment">{isPt ? "Comentário" : "Comment"}</Label>
-              <Input
-                id="card-tx-comment"
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-              />
-            </div>
-
-            <DatetimePickerInput
-              id="card-tx-date"
-              label={t.dateLabel}
-              value={date}
-              onChange={setDate}
-              showTime
+      <>
+        <FormScreenShell mode={formMode} backTo={backHref} errorText={errorText}>
+          <form
+            ref={formRef}
+            className="space-y-6"
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              if (!description.trim() || !activeFormCardId) return;
+              saveMutation.mutate({});
+            }}
+          >
+            {/* Row 1: Description in OutdoorInput */}
+            <OutdoorInput
+              id="card-tx-desc"
+              aria-label={t.descriptionLabel}
+              placeholder={t.descriptionLabel}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              autoFocus
+              autoComplete="off"
               required
             />
 
-            <CurrencyInput
-              id="card-tx-price"
-              label={t.amountLabel}
-              valueCents={priceCents}
-              onChangeCents={setPriceCents}
+            {/* Row 2: Comment in AutoGrowTextarea */}
+            <AutoGrowTextarea
+              id="card-tx-comment"
+              aria-label={isPt ? "Comentário" : "Comment"}
+              placeholder={isPt ? "Comentário opcional..." : "Optional comment..."}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
             />
 
-            {!isEdit && (
-              <div className="space-y-1">
-                <Label htmlFor="card-tx-inst">{t.installmentsLabel}</Label>
+            {/* Row 3: Card, Category, Entity, Date/Time, Price, Installments, Attachments */}
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-12 xl:items-end">
+              <div className="space-y-1 xl:col-span-2">
+                <Label htmlFor="card-tx-card">{t.cardLabel}</Label>
+                <Select
+                  id="card-tx-card"
+                  ariaLabel={t.cardLabel}
+                  value={String(activeFormCardId || "")}
+                  onValueChange={setFormCardId}
+                  searchable
+                  options={cards.map((c) => ({
+                    value: String(c.id),
+                    label: `${c.name} (${c.card_kind})`,
+                  }))}
+                />
+              </div>
+
+              <div
+                className={`space-y-1 xl:col-span-2 ${splitMode ? "pointer-events-none opacity-50" : ""}`}
+              >
+                <Label htmlFor="card-tx-category-add">{t.subCategories}</Label>
+                <Select
+                  id="card-tx-category-add"
+                  ariaLabel={t.subCategories}
+                  value=""
+                  disabled={splitMode}
+                  searchable
+                  placeholder={isPt ? "+ Categoria" : "+ Category"}
+                  onValueChange={(val) => {
+                    if (val && !formCategoryIds.includes(val)) {
+                      setFormCategoryIds([...formCategoryIds, val]);
+                    }
+                  }}
+                  options={categoryOptions}
+                />
+              </div>
+
+              <div
+                className={`space-y-1 xl:col-span-2 ${splitMode ? "pointer-events-none opacity-50" : ""}`}
+              >
+                <Label htmlFor="card-tx-entity-add">{t.subEntities}</Label>
+                <Select
+                  id="card-tx-entity-add"
+                  ariaLabel={t.subEntities}
+                  value=""
+                  disabled={splitMode}
+                  searchable
+                  placeholder={isPt ? "+ Entidade" : "+ Entity"}
+                  onValueChange={(val) => {
+                    if (val && !formEntityIds.includes(val)) {
+                      setFormEntityIds([...formEntityIds, val]);
+                    }
+                  }}
+                  options={entityOptions}
+                />
+              </div>
+
+              <div className="xl:col-span-2">
+                <DatetimePickerInput
+                  id="card-tx-date"
+                  label={t.dateLabel}
+                  value={date}
+                  onChange={setDate}
+                  showTime
+                  required
+                />
+              </div>
+
+              <div className="xl:col-span-2">
+                <CurrencyInput
+                  id="card-tx-price"
+                  label={t.amountLabel}
+                  valueCents={priceCents}
+                  onChangeCents={setPriceCents}
+                />
+              </div>
+
+              <div className="space-y-1 xl:col-span-1">
+                <Label htmlFor="card-tx-inst">{isPt ? "Parc." : "Inst."}</Label>
                 <Input
                   id="card-tx-inst"
                   type="number"
                   min={1}
-                  disabled={isFormNonCredit}
+                  max={120}
+                  disabled={isEdit || isFormNonCredit}
                   value={isFormNonCredit ? "1" : installmentsCount}
                   onChange={(e) => setInstallmentsCount(e.target.value)}
                 />
               </div>
+
+              <div className="xl:col-span-1">
+                <TransactionAttachmentsModal
+                  existingAttachments={isEdit ? (showAttachmentsQuery.data?.attachments ?? []) : []}
+                  pendingFiles={pendingFiles}
+                  onChangePendingFiles={setPendingFiles}
+                  deletingId={deletingAttachmentId}
+                  onDeleteExistingAttachment={
+                    isEdit && transactionId !== undefined
+                      ? async (attId) => {
+                          setDeletingAttachmentId(attId);
+                          try {
+                            await deleteAttachmentApi(attId);
+                            await queryClient.invalidateQueries({
+                              queryKey: ["attachments", "CardTransaction", transactionId],
+                            });
+                            notifySuccess(isPt ? "Anexo removido." : "Attachment removed.");
+                          } catch (err) {
+                            handleApiError(err);
+                          } finally {
+                            setDeletingAttachmentId(null);
+                          }
+                        }
+                      : undefined
+                  }
+                />
+              </div>
+            </div>
+
+            {/* Row 4: Single Purchase / Split Purchase + Entity Exchange Modal */}
+            <TransactionAllocationsAndSplit
+              splitMode={splitMode}
+              onSplitModeChange={setSplitMode}
+              splitSupported={!isEdit || (detailQuery.data?.installments.length ?? 1) <= 1}
+              parentPriceCents={priceCents}
+              selectedCategoryIds={formCategoryIds}
+              onRemoveCategory={(id) =>
+                setFormCategoryIds(formCategoryIds.filter((c) => c !== id))
+              }
+              selectedEntityIds={formEntityIds}
+              onRemoveEntity={(id) => {
+                setFormEntityIds(formEntityIds.filter((e) => e !== id));
+                const nextEx = { ...draftExchanges };
+                delete nextEx[Number(id)];
+                setDraftExchanges(nextEx);
+              }}
+              categories={categories}
+              entities={entities}
+              categoryOptions={categoryOptions}
+              entityOptions={entityOptions}
+              draftLineItems={draftLineItems}
+              onChangeDraftLineItems={setDraftLineItems}
+              draftExchanges={draftExchanges}
+              onChangeDraftExchanges={setDraftExchanges}
+              defaultDate={date}
+              isCardTransaction
+            />
+
+            {/* Row 5: Installments Section */}
+            <TransactionInstallmentsSection items={installmentDrafts} />
+
+            {/* Row 6: Chain checkbox (#new) or Paid History Confirmation (#edit) */}
+            {!isEdit ? (
+              <label className="flex cursor-pointer items-center justify-center gap-2 text-sm font-medium text-foreground">
+                <input
+                  type="checkbox"
+                  checked={continueChain}
+                  onChange={(e) => setContinueChain(e.target.checked)}
+                  className="h-4 w-4 rounded border-border accent-sky-600"
+                />
+                <span>{chainLabel}</span>
+              </label>
+            ) : (
+              editTx?.paid && (
+                <label className="flex cursor-pointer items-center justify-center gap-2 text-sm font-medium text-amber-700 dark:text-amber-300">
+                  <input
+                    type="checkbox"
+                    checked={confirmPaidHistory}
+                    onChange={(e) => setConfirmPaidHistory(e.target.checked)}
+                    className="h-4 w-4 rounded border-amber-500 accent-amber-600"
+                  />
+                  <span>
+                    {isPt
+                      ? "Confirmar correção em histórico pago"
+                      : "Confirm historical correction on paid transaction"}
+                  </span>
+                </label>
+              )
             )}
 
-            <div className="space-y-1">
-              <Label htmlFor="card-tx-categories">{t.subCategories}</Label>
-              <MultiSelect
-                id="card-tx-categories"
-                ariaLabel={t.subCategories}
-                placeholder={isPt ? "Categorias..." : "Categories..."}
-                values={formCategoryIds}
-                onValuesChange={setFormCategoryIds}
-                options={categoryOptions}
-                selectAllLabel={t.allMonths}
-                searchPlaceholder={t.searchPlaceholder}
-                emptyText={isPt ? "Sem opções" : "No options"}
-                selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
-              />
-            </div>
+            {/* Row 7: FormActionRow */}
+            <FormActionRow
+              submitting={saveMutation.isPending}
+              deleting={deleteMutation.isPending}
+              extraActions={
+                !isEdit ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-w-44 sm:min-w-52"
+                      disabled={!description.trim() || !activeFormCardId || saveMutation.isPending}
+                      onClick={() => saveMutation.mutate({ finishChain: true })}
+                    >
+                      {isPt ? "Finalizar cadeia" : "Finish Chain"}
+                    </Button>
+                    <SafeLink
+                      to={backHref}
+                      className="inline-flex h-10 min-w-44 items-center justify-center rounded-lg border border-slate-300/90 bg-white px-4 py-2 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground sm:min-w-56 dark:border-slate-700/90 dark:bg-slate-900/60 dark:shadow-none dark:hover:border-slate-600 dark:hover:bg-slate-800"
+                    >
+                      {isPt ? "Finalizar sem salvar" : "Finish Chain without Saving"}
+                    </SafeLink>
+                  </>
+                ) : (
+                  <SafeLink
+                    to={`/card-transactions/new?duplicate_from=${transactionId}&user_card_id=${activeFormCardId}`}
+                    className="inline-flex h-10 min-w-44 items-center justify-center gap-2 rounded-lg border border-orange-500/60 bg-orange-500/10 px-4 py-2 text-sm font-medium text-orange-800 transition-colors hover:bg-orange-500/20 sm:min-w-48 dark:text-orange-300"
+                  >
+                    <Copy className="h-4 w-4" />
+                    <span>{isPt ? "Duplicar" : "Duplicate"}</span>
+                  </SafeLink>
+                )
+              }
+              onDelete={
+                isEdit && transactionId !== undefined ? () => setEditDeleteOpen(true) : undefined
+              }
+            />
+          </form>
 
-            <div className="space-y-1">
-              <Label htmlFor="card-tx-entities">{t.subEntities}</Label>
-              <MultiSelect
-                id="card-tx-entities"
-                ariaLabel={t.subEntities}
-                placeholder={isPt ? "Entidades..." : "Entities..."}
-                values={formEntityIds}
-                onValuesChange={setFormEntityIds}
-                options={entityOptions}
-                selectAllLabel={t.allMonths}
-                searchPlaceholder={t.searchPlaceholder}
-                emptyText={isPt ? "Sem opções" : "No options"}
-                selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
-              />
-            </div>
-          </div>
+          <TransactionQuickJump
+            formRef={formRef}
+            fields={quickJumpFields}
+            onToggleChain={!isEdit ? () => setContinueChain((prev) => !prev) : undefined}
+            chainLabel={!isEdit ? chainLabel : undefined}
+          />
+        </FormScreenShell>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="submit" disabled={!activeFormCardId || saveMutation.isPending}>
-              {isEdit ? t.saveChanges : t.createTransaction}
-            </Button>
-          </div>
-        </form>
-      </FormScreenShell>
+        {isEdit && transactionId !== undefined && (
+          <ConfirmDeleteDialog
+            open={editDeleteOpen}
+            targetName={editTx?.description ?? description}
+            pending={deleteMutation.isPending}
+            onClose={() => setEditDeleteOpen(false)}
+            onConfirm={() =>
+              deleteMutation.mutate({
+                id: transactionId,
+                confirmHistory: confirmPaidHistory,
+              })
+            }
+          />
+        )}
+      </>
     );
   }
 

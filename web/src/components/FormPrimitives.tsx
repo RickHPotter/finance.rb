@@ -1,5 +1,5 @@
-import { Trash2 } from "lucide-react";
-import { useEffect, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { Quote, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth-context";
 import { cn } from "@/lib/utils";
@@ -213,6 +213,58 @@ export function FormActionRow({
           <span>{deleteLabel ?? (isPt ? "Excluir" : "Delete")}</span>
         </Button>
       )}
+    </div>
+  );
+}
+
+export function AutoGrowTextarea({
+  className,
+  placeholder,
+  value,
+  blinkPlaceholder = true,
+  rows = 2,
+  ...props
+}: TextareaHTMLAttributes<HTMLTextAreaElement> & {
+  blinkPlaceholder?: boolean;
+}) {
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [cursorOn, setCursorOn] = useState(true);
+  const isEmpty = value === undefined || value === null || String(value) === "";
+
+  useEffect(() => {
+    if (!blinkPlaceholder || !placeholder || !isEmpty) return;
+    const timer = window.setInterval(() => {
+      setCursorOn((prev) => !prev);
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [blinkPlaceholder, placeholder, isEmpty]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(el.scrollHeight, 56)}px`;
+  }, [value]);
+
+  const effectivePlaceholder =
+    blinkPlaceholder && placeholder && isEmpty
+      ? `${placeholder}${cursorOn ? "█" : " "}`
+      : placeholder;
+
+  return (
+    <div className="relative w-full">
+      <Quote className="pointer-events-none absolute top-3.5 left-3.5 h-4 w-4 text-muted-foreground/70" />
+      <textarea
+        ref={textareaRef}
+        rows={rows}
+        value={value}
+        placeholder={effectivePlaceholder}
+        className={cn(
+          "w-full resize-none overflow-hidden rounded-lg border border-slate-300/90 bg-white py-3 pr-4 pl-10 text-sm text-foreground shadow-sm transition-[border-color,box-shadow,background-color] placeholder:text-muted-foreground/80 hover:border-slate-400/90 focus-visible:border-sky-500/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/25 disabled:cursor-not-allowed disabled:bg-muted/60 disabled:opacity-60 dark:border-slate-700/90 dark:bg-slate-900/70 dark:text-slate-200 dark:italic dark:placeholder:text-slate-500 dark:hover:border-slate-600 dark:focus-visible:border-sky-400/80 dark:focus-visible:ring-sky-400/25",
+          className,
+        )}
+        {...props}
+      />
     </div>
   );
 }

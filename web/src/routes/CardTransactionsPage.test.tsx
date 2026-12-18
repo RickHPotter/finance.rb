@@ -651,7 +651,60 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
     );
 
     await waitFor(() => {
-      expect(document.getElementById("card-tx-entities")).toHaveTextContent("Bookshop");
+      expect(screen.getByRole("button", { name: "Bookshop" })).toBeInTheDocument();
+    });
+  });
+
+  it("renders B #new and #edit with OutdoorInput, AutoGrowTextarea, Split Purchase, Entity Exchange Modal, Installments, Quick Jump, and Chain Actions", async () => {
+    setAccessToken("test-token");
+    buildMockFetch();
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <CardTransactionsPage view="new" urlSearch="?entity_id=7&user_card_id=5" />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Creating")).toBeInTheDocument();
+      expect(document.getElementById("card-tx-desc")).toBeInTheDocument();
+      expect(document.getElementById("card-tx-comment")).toBeInTheDocument();
+      expect(document.getElementById("card-tx-card")).toBeInTheDocument();
+      expect(document.getElementById("card-tx-category-add")).toBeEnabled();
+      expect(document.getElementById("card-tx-entity-add")).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Bookshop" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Attachments \(0\)/i })).toBeInTheDocument();
+      expect(screen.getByText("Installments (1)")).toBeInTheDocument();
+      expect(screen.getByLabelText("Create more")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Finish Chain" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Finish Chain without Saving" })).toBeInTheDocument();
+    });
+
+    // Clicking an entity chip opens the Entity Exchange modal
+    fireEvent.click(screen.getByRole("button", { name: "Bookshop" }));
+    await waitFor(() => {
+      expect(screen.getByRole("dialog", { name: /Entity Exchange/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    // Switching to Split Purchase disables top-row Category & Entity selects
+    fireEvent.click(screen.getByRole("button", { name: "Split Purchase" }));
+    expect(document.getElementById("card-tx-category-add")).toBeDisabled();
+    expect(document.getElementById("card-tx-entity-add")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add Item" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add Discount" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Defaults" })).toBeInTheDocument();
+
+    // Pressing Escape inside the form opens Quick Jump overlay
+    const descInput = document.getElementById("card-tx-desc")!;
+    descInput.focus();
+    fireEvent.keyDown(descInput, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.getByText("Quick Jump")).toBeInTheDocument();
     });
   });
 });
