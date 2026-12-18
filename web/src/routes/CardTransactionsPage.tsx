@@ -566,13 +566,14 @@ export function CardTransactionsPage({
         ? []
         : formEntityIds.map(Number).filter((n) => Number.isFinite(n));
 
+      const normalizedDate = date.split("T")[0] || date;
       const res =
         view === "edit" && transactionId !== undefined
           ? await updateCardTransactionApi(transactionId, {
               user_card_id: activeFormCardId,
               description: description.trim(),
               comment: comment.trim() || null,
-              date,
+              date: normalizedDate,
               price: priceCents,
               category_ids: parsedCategories,
               entity_ids: parsedEntities,
@@ -582,7 +583,7 @@ export function CardTransactionsPage({
               user_card_id: activeFormCardId,
               description: description.trim(),
               comment: comment.trim() || undefined,
-              date,
+              date: normalizedDate,
               price: priceCents,
               installments_count: isFormNonCredit ? 1 : Number(installmentsCount) || 1,
               category_ids: parsedCategories,

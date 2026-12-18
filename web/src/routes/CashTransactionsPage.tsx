@@ -752,12 +752,13 @@ export function CashTransactionsPage({
         ? []
         : formEntityIds.map(Number).filter((n) => Number.isFinite(n));
 
+      const normalizedDate = date.split("T")[0] || date;
       const res =
         view === "edit" && transactionId !== undefined
           ? await updateCashTransactionApi(transactionId, {
               description: description.trim(),
               comment: comment.trim() || null,
-              date,
+              date: normalizedDate,
               price: priceCents,
               user_bank_account_id: formAccountId ? Number(formAccountId) : null,
               category_ids: parsedCategories,
@@ -767,7 +768,7 @@ export function CashTransactionsPage({
           : await createCashTransactionApi({
               description: description.trim(),
               comment: comment.trim() || undefined,
-              date,
+              date: normalizedDate,
               price: priceCents,
               installments_count: Number(installmentsCount) || 1,
               user_bank_account_id: formAccountId ? Number(formAccountId) : null,
