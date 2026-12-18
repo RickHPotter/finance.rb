@@ -85,14 +85,23 @@ Mirrors **B** (`OutdoorInput`, `AutoGrowTextarea`, single-row Row 3 controls, `T
    - `exchange_return`: categories/entities, split purchase, and Duplicate are disabled/hidden; `#index` links `exchange_return` rows to `/cash/:id/edit` (only `card_advance` links to `/card-transactions?user_card_id=...` and `investment` to `/piggy-banks`).
    - `piggy_bank_return`: categories/entities, price, installments, split purchase, and Duplicate are disabled/hidden.
 
-C2
-Check ruby on rails version and keep updating this after our small improvements.
+C2 (DONE)
+Mirrors Rails `app/views/budgets/form.rb` using `FormScreenShell` (`mode`: `new`/`edit`/`duplicate`), `OutdoorInput` (read-only auto-generated description), and `FormActionRow`:
+1. Quick-add `+ Category` / `+ Entity` row auto-selects newly created allocations into the budget.
+2. Period control uses multi-month `MultiSelect` (`month_years`) on `#new`/`duplicate` and `<input type="month">` on `#edit`.
+3. `CurrencyInput` (`forceExpense`, `compactSign`) with `Calculator` Adjust Budget Value modal (`+/-` delta) and disabled live-projected `Remaining Value`.
+4. Three option toggles (`inclusive`, `first_installment_only`, `active`), 2-column Categories & Entities selectors with removable colour/avatar badges, `Duplicate` link + `Delete` confirmation on `#edit`, and `ESC` `TransactionQuickJump`.
 
-C3
-Check ruby on rails version and keep updating this after our small improvements.
+C3 (DONE)
+Mirrors Rails `app/views/investments/form.rb` using `FormScreenShell` (`mode`: `new`/`edit`/`duplicate`), `OutdoorInput` (description), and `FormActionRow`:
+1. 4-column row: `Select` User Bank Account, `Select` Investment Type, `DatetimePickerInput` (`showTime={false}`, date normalized to `YYYY-MM-DD` on submit), and `CurrencyInput` (`compactSign`).
+2. Chain continuation checkbox (`Continue duplicating/creating`) with `Save`, `Finish`, and `Finish without saving` on `#new`, plus `Duplicate` link and `Delete` confirmation on `#edit`, and `ESC` `TransactionQuickJump`.
 
-C4
-Check ruby on rails version and keep updating this after our small improvements.
+C4 (DONE)
+Mirrors Rails `app/views/subscriptions/form.rb` using `FormScreenShell` (`mode`: `new`/`edit`), `OutdoorInput` (description), `AutoGrowTextarea` (comment), and `FormActionRow`:
+1. 4-column row: `Main Category` (`Select` filtered to subscription families `SUBSCRIPTION`, `SALARY`/`SALARIO`, `OTHER`, `OTHER INCOME`, auto-syncing `subscription_kind`), `Categories` (`MultiSelect`), `Entities` (`MultiSelect`), and `Status` (`active`/`paused`/`finished`, triggering lifecycle transitions on `#edit` when changed).
+2. `TRANSACTIONS` section with count badge, total price badge, `Next` and `New` modal buttons (creating & attaching Cash or Card transactions on `#edit`), and scrollable attached transactions list with links.
+3. Conditional `Delete` (`can_be_destroyed`) with `ConfirmDeleteDialog` and `ESC` `TransactionQuickJump`.
 
 ---
 
