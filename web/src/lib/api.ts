@@ -1235,7 +1235,7 @@ export function deleteAttachmentApi(id: number): Promise<void> {
 }
 
 export async function fetchAttachmentBlob(id: number): Promise<Blob> {
-  const path = `/api/v1/attachments/${id}/download`;
+  const path = `/api/v1/attachments/${id}`;
   const init: RequestInit = { method: "GET", headers: { Accept: "*/*" } };
   let response = await fetch(`${apiBaseUrl()}${path}`, {
     ...init,

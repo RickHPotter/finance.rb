@@ -518,7 +518,7 @@ describe("SettingsPage", () => {
           ),
         );
       }
-      if (url.endsWith("/api/v1/attachments/55/download")) {
+      if (url.endsWith("/api/v1/attachments/55") && (!init?.method || init.method === "GET")) {
         return Promise.resolve(
           new Response(new Blob(["png-bytes"], { type: "image/png" }), {
             status: 200,
