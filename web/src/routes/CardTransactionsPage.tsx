@@ -871,7 +871,7 @@ export function CardTransactionsPage({
         label: t.amountLabel,
         focus: () => document.getElementById("card-tx-price")?.focus(),
       },
-      ...(!isEdit && !isFormNonCredit
+      ...(!isFormNonCredit
         ? [
             {
               key: "installments",
@@ -1065,7 +1065,7 @@ export function CardTransactionsPage({
                   type="number"
                   min={1}
                   max={120}
-                  disabled={isEdit || isFormNonCredit}
+                  disabled={isFormNonCredit}
                   value={isFormNonCredit ? "1" : installmentsCount}
                   onChange={(e) => {
                     setInstallmentsCount(e.target.value);
@@ -1349,7 +1349,7 @@ export function CardTransactionsPage({
                   {isPt ? "Ver na lista" : "View in list"}
                 </SafeLink>
                 <SafeLink
-                  to={`/card-transactions/${tx.id}/edit`}
+                  to={`/card-transactions/${tx.id}/edit?user_card_id=${tx.user_card_id}`}
                   className="inline-flex h-9 items-center gap-1.5 rounded-md border border-sky-500 bg-sky-100 px-3 text-sm font-medium text-sky-900 hover:bg-sky-500 hover:text-white dark:bg-sky-950/60 dark:text-sky-200"
                 >
                   <Pencil className="h-3.5 w-3.5" />
@@ -2294,7 +2294,11 @@ export function CardTransactionsPage({
                                     />
                                   )}
                                   <SafeLink
-                                    to={`/card-transactions/${row.card_transaction_id}/edit`}
+                                    to={
+                                      isBx
+                                        ? `/card-transactions/${row.card_transaction_id}/edit?user_card_id=${filterCardId}`
+                                        : `/card-transactions/${row.card_transaction_id}/edit`
+                                    }
                                     title={row.comment ?? undefined}
                                     className="truncate font-medium underline underline-offset-3 hover:opacity-80"
                                   >
@@ -2302,7 +2306,11 @@ export function CardTransactionsPage({
                                   </SafeLink>
                                   {row.attachments_count > 0 && (
                                     <SafeLink
-                                      to={`/card-transactions/${row.card_transaction_id}#attachments`}
+                                      to={
+                                        isBx
+                                          ? `/card-transactions/${row.card_transaction_id}?user_card_id=${filterCardId}#attachments`
+                                          : `/card-transactions/${row.card_transaction_id}#attachments`
+                                      }
                                       title={
                                         isPt
                                           ? `Anexos (${row.attachments_count})`

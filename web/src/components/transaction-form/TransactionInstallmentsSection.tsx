@@ -73,6 +73,17 @@ export function calculateCardBillingDueDate(
   };
 }
 
+function formatMonthYearBadge(month: number, year: number, intlLocale: string): string {
+  const dt = new Date(Date.UTC(year, month - 1, 15));
+  return new Intl.DateTimeFormat(intlLocale, {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  })
+    .format(dt)
+    .toUpperCase();
+}
+
 export function buildInstallmentDrafts({
   persistedInstallments,
   priceCents,
@@ -90,8 +101,10 @@ export function buildInstallmentDrafts({
   dueDateDay?: number | null;
   daysUntilDueDate?: number | null;
 }): InstallmentDraftItem[] {
+  const count = isNonCredit ? 1 : Math.max(1, Math.min(120, Math.floor(installmentsCount) || 1));
+
   if (persistedInstallments && persistedInstallments.length > 0) {
-    return [...persistedInstallments]
+    const base: InstallmentDraftItem[] = [...persistedInstallments]
       .sort((a, b) => a.number - b.number)
       .map((inst) => ({
         key: String(inst.id),
@@ -103,9 +116,60 @@ export function buildInstallmentDrafts({
         paid: inst.paid,
         locked: inst.paid,
       }));
+
+    if (count === base.length) return base;
+
+    const next = [...base];
+    if (count < next.length) {
+      while (next.length > count) {
+        let removeIdx = -1;
+        for (let i = next.length - 1; i >= 0; i--) {
+          if (!next[i].locked) {
+            removeIdx = i;
+            break;
+          }
+        }
+        if (removeIdx === -1) break;
+        next.splice(removeIdx, 1);
+      }
+    } else {
+      for (let num = next.length + 1; num <= count; num++) {
+        const prev = next.at(-1);
+        const shifted = prev
+          ? addMonthsToIso(prev.date, 1, dueDateDay)
+          : addMonthsToIso(date, num - 1, dueDateDay);
+        next.push({
+          key: `draft-${num}`,
+          number: num,
+          date: shifted.date,
+          month: shifted.month,
+          year: shifted.year,
+          priceCents: 0,
+          paid: false,
+          locked: false,
+        });
+      }
+    }
+
+    const lockedSum = next.reduce((sum, item) => sum + (item.locked ? item.priceCents : 0), 0);
+    const unlockedIndices = next
+      .map((item, idx) => (!item.locked ? idx : -1))
+      .filter((idx) => idx !== -1);
+    if (unlockedIndices.length > 0) {
+      const remaining = priceCents - lockedSum;
+      const sign = remaining < 0 ? -1 : 1;
+      const absRem = Math.abs(remaining);
+      const baseShare = Math.floor(absRem / unlockedIndices.length);
+      const remainder = absRem - baseShare * unlockedIndices.length;
+      unlockedIndices.forEach((idx, pos) => {
+        const share = pos === unlockedIndices.length - 1 ? baseShare + remainder : baseShare;
+        next[idx] = { ...next[idx], priceCents: sign * share };
+      });
+    }
+
+    return next;
   }
 
-  const count = isNonCredit ? 1 : Math.max(1, Math.min(120, Math.floor(installmentsCount) || 1));
   const sign = priceCents < 0 ? -1 : 1;
   const absTotal = Math.abs(priceCents);
   const baseShare = Math.floor(absTotal / count);
@@ -163,9 +227,10 @@ export function TransactionInstallmentsSection({
     () =>
       items.map((item) => {
         const offset = monthOffsets[item.key] ?? 0;
-        const shifted = offset !== 0 ? addMonthsToIso(`${item.year}-${String(item.month).padStart(2, "0")}-01`, offset) : null;
+        const shifted = offset !== 0 ? addMonthsToIso(item.date, offset) : null;
         return {
           ...item,
+          date: shifted ? shifted.date : item.date,
           month: shifted ? shifted.month : item.month,
           year: shifted ? shifted.year : item.year,
           locked: lockedKeys[item.key] ?? item.locked,
@@ -220,14 +285,14 @@ export function TransactionInstallmentsSection({
             <div
               key={inst.key}
               className={cn(
-                "shrink-0 space-y-2 rounded-xl border bg-card p-2.5 shadow-xs transition-colors",
-                !expanded && "w-52",
+                "shrink-0 space-y-1.5 rounded-xl border bg-card p-2 shadow-xs transition-shadow hover:shadow-sm",
+                !expanded && "w-56",
                 inst.locked
                   ? "border-emerald-400/70 dark:border-emerald-500/50"
-                  : "border-rose-300/80 dark:border-slate-700",
+                  : "border-red-300/80 dark:border-red-500/40",
               )}
             >
-              <div className="flex items-center justify-between gap-1 text-xs">
+              <div className="flex items-center justify-between rounded-lg border border-border bg-muted/50 px-2 py-1 text-xs">
                 <button
                   type="button"
                   disabled={inst.locked}
@@ -240,23 +305,23 @@ export function TransactionInstallmentsSection({
                   }
                   className="cursor-pointer rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  ←
+                  <ChevronLeft className="h-3.5 w-3.5" />
                 </button>
                 <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-muted-foreground/70">{inst.number}</span>
+                  <span className="font-mono text-muted-foreground">{inst.number}</span>
                   <button
                     type="button"
                     aria-label={inst.paid ? "Paid" : "Unpaid"}
                     title={inst.paid ? (isPt ? "Pago" : "Paid") : (isPt ? "Pendente" : "Unpaid")}
                     onClick={() => onTogglePaid?.(inst)}
                     className={cn(
-                      "size-2.5 rounded-full transition-transform",
+                      "size-2.5 rounded-full border border-white/80 shadow-xs transition-transform",
                       onTogglePaid ? "cursor-pointer hover:scale-125" : "cursor-default",
-                      inst.paid ? "bg-emerald-500" : "bg-rose-500",
+                      inst.paid ? "bg-emerald-500" : "bg-amber-500",
                     )}
                   />
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wide text-foreground/85">
-                    {String(inst.month).padStart(2, "0")}/{inst.year}
+                  <span className="font-mono font-semibold uppercase tracking-wide text-foreground">
+                    {formatMonthYearBadge(inst.month, inst.year, intlLocale)}
                   </span>
                 </div>
                 <button
@@ -271,12 +336,12 @@ export function TransactionInstallmentsSection({
                   }
                   className="cursor-pointer rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  →
+                  <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
 
               <div className="space-y-1.5">
-                <div className="rounded-md border border-border/70 bg-muted/25 px-2.5 py-1.5 font-mono text-xs text-muted-foreground">
+                <div className="rounded-lg border border-border/70 bg-muted/25 px-2.5 py-1.5 font-mono text-xs text-muted-foreground">
                   {inst.date}
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -293,12 +358,12 @@ export function TransactionInstallmentsSection({
                         const abs = digits ? Number.parseInt(digits, 10) : 0;
                         onChangeItemPrice(inst.key, neg ? -abs : abs);
                       }}
-                      className="h-8 min-w-0 flex-1 rounded-md border border-border/70 bg-background px-2.5 py-1 font-mono text-xs font-semibold text-foreground focus-visible:border-sky-500/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/25"
+                      className="h-9 min-w-0 flex-1 rounded-lg border border-border/80 bg-background px-2.5 py-1 font-mono text-xs font-semibold text-foreground focus-visible:border-sky-500/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/25"
                     />
                   ) : (
                     <div
                       className={cn(
-                        "flex-1 rounded-md border border-border/70 px-2.5 py-1.5 font-mono text-xs font-semibold",
+                        "flex h-9 flex-1 items-center rounded-lg border border-border/80 px-2.5 font-mono text-xs font-semibold",
                         inst.locked ? "bg-muted/40 text-muted-foreground" : "bg-background text-foreground",
                       )}
                     >
@@ -315,10 +380,10 @@ export function TransactionInstallmentsSection({
                       }))
                     }
                     className={cn(
-                      "flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border transition-colors",
+                      "flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-colors",
                       inst.locked
-                        ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                        : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+                        ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                        : "border-red-500/50 bg-red-500/10 text-red-700 hover:bg-red-500/20 dark:text-red-300",
                     )}
                   >
                     {inst.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}

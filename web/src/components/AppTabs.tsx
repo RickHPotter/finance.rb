@@ -21,6 +21,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
+  fetchCardTransaction,
   fetchDuePayments,
   listConversations,
   listFriendships,
@@ -76,6 +77,13 @@ function parseCardIdFromSearch(searchStr: string): number | null {
   }
 }
 
+function parseCardTransactionIdFromPath(pathname: string): number | null {
+  const match = pathname.match(/^\/card-transactions\/(\d+)(?:\/edit)?$/);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
 export function resolveActiveMainMenu(pathname: string): MainMenuKey {
   if (
     pathname.startsWith("/accounts") ||
@@ -114,6 +122,16 @@ export function AppTabs() {
   const pathname = location.pathname;
   const searchStr = typeof location.searchStr === "string" ? location.searchStr : "";
   const activeCardIdParam = parseCardIdFromSearch(searchStr);
+  const activeCardTxId = parseCardTransactionIdFromPath(pathname);
+
+  const cardTxDetailQuery = useQuery({
+    queryKey: ["card_transaction", activeCardTxId],
+    queryFn: () => fetchCardTransaction(activeCardTxId!),
+    enabled: isAuthenticated && activeCardTxId !== null && activeCardIdParam === null,
+  });
+
+  const effectiveCardId =
+    activeCardIdParam ?? cardTxDetailQuery.data?.transaction.user_card_id ?? null;
 
   const cardsQuery = useQuery({
     queryKey: ["user_cards"],
@@ -197,7 +215,7 @@ export function AppTabs() {
             icon: CreditCard,
             active:
               pathname.startsWith("/card-transactions") &&
-              activeCardIdParam === card.id,
+              effectiveCardId === card.id,
           })),
           {
             key: "card-search",
@@ -206,7 +224,7 @@ export function AppTabs() {
             icon: Search,
             active:
               pathname.startsWith("/card-transactions") &&
-              activeCardIdParam === null,
+              effectiveCardId === null,
           },
         ]
       : [

@@ -954,13 +954,13 @@ export function EntityExchangeModal({
                         <div
                           key={`${group.key}-ex-${idx}`}
                           className={cn(
-                            "space-y-2 rounded-xl border bg-background/60 p-3 shadow-xs",
+                            "space-y-1.5 rounded-xl border bg-card p-2 shadow-xs transition-shadow hover:shadow-sm",
                             isLocked
-                              ? "border-emerald-500/50 dark:border-emerald-500/40"
-                              : "border-red-400/60 dark:border-red-500/40",
+                              ? "border-emerald-400/70 dark:border-emerald-500/50"
+                              : "border-red-300/80 dark:border-red-500/40",
                           )}
                         >
-                          <div className="flex items-center justify-between rounded-lg border border-border bg-muted/40 px-2 py-1">
+                          <div className="flex items-center justify-between rounded-lg border border-border bg-muted/50 px-2 py-1 text-xs">
                             <button
                               type="button"
                               disabled={isLocked}
