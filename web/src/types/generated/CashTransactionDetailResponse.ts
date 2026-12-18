@@ -2,7 +2,8 @@
 import type { CashInstallmentDto } from "./CashInstallmentDto";
 import type { CashTransactionDto } from "./CashTransactionDto";
 import type { CashTransactionLinksDto } from "./CashTransactionLinksDto";
+import type { PiggyBankReturnSummaryDto } from "./PiggyBankReturnSummaryDto";
 import type { TxCategoryChipDto } from "./TxCategoryChipDto";
 import type { TxEntityChipDto } from "./TxEntityChipDto";
 
-export type CashTransactionDetailResponse = { transaction: CashTransactionDto, installments: Array<CashInstallmentDto>, categories: Array<TxCategoryChipDto>, entities: Array<TxEntityChipDto>, links: CashTransactionLinksDto, };
+export type CashTransactionDetailResponse = { transaction: CashTransactionDto, installments: Array<CashInstallmentDto>, categories: Array<TxCategoryChipDto>, entities: Array<TxEntityChipDto>, links: CashTransactionLinksDto, piggy_bank_return_summary: PiggyBankReturnSummaryDto | null, };

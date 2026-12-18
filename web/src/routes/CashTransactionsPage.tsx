@@ -10,6 +10,7 @@ import {
   Paperclip,
   Pencil,
   Plus,
+  Scale,
   Trash2,
   X,
 } from "lucide-react";
@@ -39,6 +40,7 @@ import { ConfirmDeleteDialog } from "@/components/DataResourceTable";
 import { MobileFloatingNav } from "@/components/MobileFloatingNav";
 import { ModalDialog } from "@/components/ModalDialog";
 import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelector";
+import { PiggyBankReconcileModal } from "@/components/PiggyBankReconcileModal";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
 import {
   ShowDashboardShell,
@@ -258,6 +260,7 @@ export function CashTransactionsPage({
     number: number;
     total: number;
   } | null>(null);
+  const [reconcileModalOpen, setReconcileModalOpen] = useState(false);
   const [deleteBudgetTarget, setDeleteBudgetTarget] = useState<BudgetDto | null>(null);
   const [allocationsOpen, setAllocationsOpen] = useState(false);
   const [payModalOpen, setPayModalOpen] = useState(false);
@@ -1106,7 +1109,7 @@ export function CashTransactionsPage({
                         to={`/accounts/${tx.user_bank_account_id}`}
                         className="text-sky-700 hover:underline dark:text-sky-400"
                       >
-                        {accountInfo?.user_bank_account_name ?? `#${tx.user_bank_account_id}`}
+                        {accountInfo?.name || accountInfo?.bank_name || `#${tx.user_bank_account_id}`}
                       </SafeLink>
                     ) : (
                       "-"
@@ -1174,6 +1177,97 @@ export function CashTransactionsPage({
                 </div>
               </div>
             </ShowSectionCard>
+
+            {detail.piggy_bank_return_summary &&
+              (() => {
+                const pb = detail.piggy_bank_return_summary;
+                const paidReturnCents = detail.installments
+                  .filter((i) => i.paid)
+                  .reduce((acc, i) => acc + i.price, 0);
+                const remainingCents = tx.price - paidReturnCents;
+                const hasUnpaidInstallment = detail.installments.some((i) => !i.paid);
+                return (
+                  <ShowSectionCard
+                    title={isPt ? "Retorno de Cofrinho" : "Piggy Bank Return"}
+                    defaultOpen
+                  >
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="grid flex-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                          <ShowStatCard
+                            label={isPt ? "Principal" : "Baseline"}
+                            value={formatCents(pb.baseline_cents, intlLocale)}
+                          />
+                          <ShowStatCard
+                            label={
+                              isPt
+                                ? `Ajustes (${pb.valuations.length})`
+                                : `Adjustments (${pb.valuations.length})`
+                            }
+                            value={formatCents(pb.adjustments_cents, intlLocale)}
+                          />
+                          <ShowStatCard
+                            label={isPt ? "Retorno Pago" : "Paid Return"}
+                            value={formatCents(paidReturnCents, intlLocale)}
+                          />
+                          <ShowStatCard
+                            label={t.remainingLabel}
+                            value={formatCents(remainingCents, intlLocale)}
+                            emphasis
+                          />
+                        </div>
+                        {hasUnpaidInstallment && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => setReconcileModalOpen(true)}
+                            className="shrink-0 bg-emerald-600 text-white hover:bg-emerald-500"
+                          >
+                            <Scale className="h-3.5 w-3.5" />
+                            <span>
+                              {isPt ? "Conciliar Saldo" : "Reconcile Valuation"}
+                            </span>
+                          </Button>
+                        )}
+                      </div>
+
+                      {pb.valuations.length > 0 && (
+                        <div className="max-h-56 overflow-y-auto rounded-2xl border border-border bg-card">
+                          <table className="w-full border-collapse text-xs">
+                            <thead className="sticky top-0 z-10">
+                              <tr className="bg-zinc-950 text-[10px] font-bold uppercase tracking-[0.16em] text-white dark:bg-zinc-900">
+                                <th className="px-3 py-2 text-left">{t.dateLabel}</th>
+                                <th className="px-3 py-2 text-left">{t.descriptionLabel}</th>
+                                <th className="px-3 py-2 text-right">{t.amountLabel}</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-border/70">
+                              {pb.valuations.map((v) => (
+                                <tr key={v.id} className="hover:bg-muted/30">
+                                  <td className="px-3 py-1.5 whitespace-nowrap">
+                                    {formatShorterDate(v.date, locale)}
+                                  </td>
+                                  <td className="px-3 py-1.5 font-medium">
+                                    <SafeLink
+                                      to={`/piggy-banks/${v.id}`}
+                                      className="text-sky-700 hover:underline dark:text-sky-400"
+                                    >
+                                      {v.description || `#${v.id}`}
+                                    </SafeLink>
+                                  </td>
+                                  <td className="px-3 py-1.5 text-right font-mono font-bold whitespace-nowrap">
+                                    {formatCents(v.price, intlLocale)}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  </ShowSectionCard>
+                );
+              })()}
 
             {lineItems.length > 0 && (
               <TransactionLineItemsSection
@@ -1599,6 +1693,27 @@ export function CashTransactionsPage({
             </Button>
           </div>
         </ModalDialog>
+        {tx && detail?.piggy_bank_return_summary && (
+          <PiggyBankReconcileModal
+            open={reconcileModalOpen}
+            onClose={() => setReconcileModalOpen(false)}
+            returnCashTransactionId={tx.id}
+            targetLabel={tx.description}
+            initialObservedNetCents={tx.price}
+            intlLocale={intlLocale}
+            isPt={isPt}
+            onApplied={async () => {
+              notifySuccess(
+                isPt ? "Conciliação aplicada." : "Reconciliation applied.",
+              );
+              await invalidateCashQueries();
+              await queryClient.invalidateQueries({
+                queryKey: ["cash_transaction", tx.id],
+              });
+            }}
+            onError={handleApiError}
+          />
+        )}
       </div>
     );
   }

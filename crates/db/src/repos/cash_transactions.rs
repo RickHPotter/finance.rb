@@ -1598,6 +1598,27 @@ async fn resolve_typed_reference(
     }))
 }
 
+async fn fetch_exchange_source_reference(
+    pool: &PgPool,
+    context_id: i64,
+    cash_transaction_id: i64,
+) -> Result<Option<crate::repos::card_transactions::TypedLinkedRecordRef>, DbError> {
+    let Some(src) = sqlx::query_as::<_, ExchangeSourceRow>(
+        "SELECT et.transactable_type, et.transactable_id \
+         FROM exchanges e \
+         JOIN entity_transactions et ON et.id = e.entity_transaction_id \
+         WHERE e.cash_transaction_id = $1 \
+         ORDER BY e.id ASC LIMIT 1",
+    )
+    .bind(cash_transaction_id)
+    .fetch_optional(pool)
+    .await?
+    else {
+        return Ok(None);
+    };
+    resolve_typed_reference(pool, context_id, &src.transactable_type, src.transactable_id).await
+}
+
 pub async fn fetch_cash_transaction_links(
     pool: &PgPool,
     context_id: i64,
@@ -1634,25 +1655,9 @@ pub async fn fetch_cash_transaction_links(
         }
     }
 
-    if links.reference.is_none()
-        && let Some(src) = sqlx::query_as::<_, ExchangeSourceRow>(
-            "SELECT et.transactable_type, et.transactable_id \
-             FROM exchanges e \
-             JOIN entity_transactions et ON et.id = e.entity_transaction_id \
-             WHERE e.cash_transaction_id = $1 \
-             ORDER BY e.id ASC LIMIT 1",
-        )
-        .bind(cash_transaction_id)
-        .fetch_optional(pool)
-        .await?
-    {
-        links.reference = resolve_typed_reference(
-            pool,
-            context_id,
-            &src.transactable_type,
-            src.transactable_id,
-        )
-        .await?;
+    if links.reference.is_none() {
+        links.reference =
+            fetch_exchange_source_reference(pool, context_id, cash_transaction_id).await?;
     }
 
     links.piggy_bank_return = sqlx::query_as::<_, LinkedRecordRef>(
@@ -1678,6 +1683,16 @@ pub async fn fetch_cash_transaction_links(
     .bind(context_id)
     .fetch_all(pool)
     .await?;
+
+    if let Some(ref ref_link) = links.reference
+        && ref_link.record_type == "CashTransaction"
+        && links
+            .piggy_bank_contributions
+            .iter()
+            .any(|c| c.id == ref_link.id)
+    {
+        links.reference = None;
+    }
 
     for table in ["card_transactions", "cash_transactions"] {
         let record_type = if table == "card_transactions" {
@@ -1706,6 +1721,61 @@ pub async fn fetch_cash_transaction_links(
     }
 
     Ok(links)
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct PiggyBankValuationItemRecord {
+    pub id: i64,
+    pub description: Option<String>,
+    pub date: NaiveDateTime,
+    pub price: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct PiggyBankReturnSummaryRecord {
+    pub baseline_cents: i64,
+    pub adjustments_cents: i64,
+    pub valuations: Vec<PiggyBankValuationItemRecord>,
+}
+
+pub async fn fetch_piggy_bank_return_summary(
+    pool: &PgPool,
+    context_id: i64,
+    cash_transaction_id: i64,
+) -> Result<Option<PiggyBankReturnSummaryRecord>, DbError> {
+    let (baseline_cents, contrib_count): (i64, i64) = sqlx::query_as(
+        "SELECT COALESCE(SUM(pb.return_price), 0)::bigint, COUNT(pb.id)::bigint \
+         FROM piggy_banks pb \
+         JOIN cash_transactions ct ON ct.id = pb.return_cash_transaction_id \
+         WHERE pb.return_cash_transaction_id = $1 AND ct.context_id = $2",
+    )
+    .bind(cash_transaction_id)
+    .bind(context_id)
+    .fetch_one(pool)
+    .await?;
+
+    let valuations = sqlx::query_as::<_, PiggyBankValuationItemRecord>(
+        "SELECT id, description, date, price \
+         FROM investments \
+         WHERE context_id = $1 AND piggy_bank_return_cash_transaction_id = $2 \
+         ORDER BY date DESC, id DESC",
+    )
+    .bind(context_id)
+    .bind(cash_transaction_id)
+    .fetch_all(pool)
+    .await?;
+
+    if contrib_count == 0 && valuations.is_empty() {
+        return Ok(None);
+    }
+
+    let adjustments_cents: i64 = valuations.iter().map(|v| i64::from(v.price)).sum();
+
+    Ok(Some(PiggyBankReturnSummaryRecord {
+        baseline_cents,
+        adjustments_cents,
+        valuations,
+    }))
 }
 
 #[cfg(test)]

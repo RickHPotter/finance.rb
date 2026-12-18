@@ -5,8 +5,9 @@ use chrono::{NaiveDate, NaiveDateTime};
 use finance_db::{
     CashInstallmentIndexFilter, CashInstallmentRecord, CashTransactionFilter,
     CashTransactionLinksRecord, CashTransactionRecord, CashTxError, CreateCashTransactionInput,
-    UpdateCashTransactionInput, create_cash_transaction, delete_cash_transaction,
-    fetch_allocations_for_tx_ids, fetch_cash_transaction_links,
+    PiggyBankReturnSummaryRecord, PiggyBankValuationItemRecord, UpdateCashTransactionInput,
+    create_cash_transaction, delete_cash_transaction, fetch_allocations_for_tx_ids,
+    fetch_cash_transaction_links, fetch_piggy_bank_return_summary,
     find_cash_transaction_with_installments, list_cash_installment_index, list_cash_transactions,
     pay_multiple_cash_installments, toggle_cash_installment_paid,
     transfer_multiple_cash_installments, update_cash_transaction,
@@ -234,12 +235,58 @@ impl From<&CashTransactionLinksRecord> for CashTransactionLinksDto {
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
+pub struct PiggyBankValuationItemDto {
+    #[ts(type = "number")]
+    pub id: i64,
+    pub description: Option<String>,
+    pub date: String,
+    pub price: Cents,
+}
+
+impl From<&PiggyBankValuationItemRecord> for PiggyBankValuationItemDto {
+    fn from(r: &PiggyBankValuationItemRecord) -> Self {
+        Self {
+            id: r.id,
+            description: r.description.clone(),
+            date: r.date.date().to_string(),
+            price: Cents::from(r.price),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct PiggyBankReturnSummaryDto {
+    #[ts(type = "number")]
+    pub baseline_cents: i64,
+    #[ts(type = "number")]
+    pub adjustments_cents: i64,
+    pub valuations: Vec<PiggyBankValuationItemDto>,
+}
+
+impl From<&PiggyBankReturnSummaryRecord> for PiggyBankReturnSummaryDto {
+    fn from(r: &PiggyBankReturnSummaryRecord) -> Self {
+        Self {
+            baseline_cents: r.baseline_cents,
+            adjustments_cents: r.adjustments_cents,
+            valuations: r
+                .valuations
+                .iter()
+                .map(PiggyBankValuationItemDto::from)
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
 pub struct CashTransactionDetailResponse {
     pub transaction: CashTransactionDto,
     pub installments: Vec<CashInstallmentDto>,
     pub categories: Vec<TxCategoryChipDto>,
     pub entities: Vec<TxEntityChipDto>,
     pub links: CashTransactionLinksDto,
+    pub piggy_bank_return_summary: Option<PiggyBankReturnSummaryDto>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -499,6 +546,8 @@ async fn detail_response(
 ) -> Result<CashTransactionDetailResponse, ApiError> {
     let (cats, ents) = fetch_allocations_for_tx_ids(&state.db, "CashTransaction", &[parent.id]).await?;
     let links_record = fetch_cash_transaction_links(&state.db, parent.context_id, parent.id).await?;
+    let pb_summary =
+        fetch_piggy_bank_return_summary(&state.db, parent.context_id, parent.id).await?;
     Ok(CashTransactionDetailResponse {
         categories: cats
             .get(&parent.id)
@@ -509,6 +558,7 @@ async fn detail_response(
         transaction: CashTransactionDto::from(&parent),
         installments: installments.iter().map(CashInstallmentDto::from).collect(),
         links: CashTransactionLinksDto::from(&links_record),
+        piggy_bank_return_summary: pb_summary.as_ref().map(PiggyBankReturnSummaryDto::from),
     })
 }
 

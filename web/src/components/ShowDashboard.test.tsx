@@ -660,20 +660,18 @@ describe("Group A (#show) Dashboard Parity", () => {
         return jsonResp({ user: { id: 1, email: "test@example.com" }, preference: { locale: "en" } });
       }
       if (url.includes("/api/v1/user_bank_accounts")) {
-        return jsonResp({
-          accounts: [
-            {
-              id: 1,
-              user_bank_account_name: "Main Checking",
-              bank_id: 1,
-              bank_name: "Bank",
-              active: true,
-              starting_balance: 0,
-              balance: 250000,
-              credit: false,
-            },
-          ],
-        });
+        return jsonResp([
+          {
+            id: 1,
+            name: "Main Checking",
+            bank_id: 1,
+            bank_name: "Bank",
+            active: true,
+            starting_balance: 0,
+            balance: 250000,
+            credit: false,
+          },
+        ]);
       }
       if (url.includes("/api/v1/categories")) return jsonResp({ categories: [] });
       if (url.includes("/api/v1/entities")) {
@@ -711,6 +709,17 @@ describe("Group A (#show) Dashboard Parity", () => {
               balance: 250000,
               paid: true,
             },
+            {
+              id: 602,
+              number: 2,
+              date: "2027-01-10",
+              month: 1,
+              year: 2027,
+              starting_price: -180000,
+              price: -180000,
+              balance: 250000,
+              paid: false,
+            },
           ],
           categories: [],
           entities: [],
@@ -720,6 +729,18 @@ describe("Group A (#show) Dashboard Parity", () => {
             piggy_bank_return: null,
             piggy_bank_contributions: [],
             descendants: [],
+          },
+          piggy_bank_return_summary: {
+            baseline_cents: 4800000,
+            adjustments_cents: 94119,
+            valuations: [
+              {
+                id: 2061,
+                description: "OBSERVED NET RECONCILIATION",
+                date: "2026-12-14",
+                price: 1704,
+              },
+            ],
           },
         });
       }
@@ -734,6 +755,21 @@ describe("Group A (#show) Dashboard Parity", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "PIX Transfer Rent" })).toBeInTheDocument();
     });
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "Main Checking" })).toHaveAttribute(
+        "href",
+        "/accounts/1",
+      );
+    });
+    expect(screen.getByText("Piggy Bank Return")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "OBSERVED NET RECONCILIATION" })).toHaveAttribute(
+      "href",
+      "/piggy-banks/2061",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reconcile Valuation" }));
+    expect(screen.getByRole("dialog", { name: "Reconcile Piggy Bank Net" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
     expect(screen.getByText("No exchanges.")).toBeInTheDocument();
     expect(screen.getByText("No attachments.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Apartment Rent/i })).toHaveAttribute(
