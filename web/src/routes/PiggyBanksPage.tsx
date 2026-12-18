@@ -10,11 +10,13 @@ import {
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { ConfirmDeleteDialog } from "@/components/DataResourceTable";
 import { DatetimePickerInput } from "@/components/DatetimePickerInput";
+import { FormActionRow, OutdoorInput } from "@/components/FormPrimitives";
 import { MobileFloatingNav } from "@/components/MobileFloatingNav";
 import { ModalDialog } from "@/components/ModalDialog";
 import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelector";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { ShowDashboardShell, ShowSectionCard, ShowStatCard } from "@/components/ShowDashboard";
+import { TransactionQuickJump, type QuickJumpField } from "@/components/transaction-form/TransactionQuickJump";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -123,6 +125,7 @@ export function PiggyBanksPage({
   const [showMonthGrid, setShowMonthGrid] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<InvestmentDto | null>(null);
   const [showDeleteOpen, setShowDeleteOpen] = useState(false);
+  const invFormRef = useRef<HTMLFormElement | null>(null);
 
   // Piggy Banks & Reconciliation modal state (moved out of inline #index)
   const [pbModalOpen, setPbModalOpen] = useState(false);
@@ -389,10 +392,11 @@ export function PiggyBanksPage({
 
   const saveInvestmentMutation = useMutation({
     mutationFn: async (_vars?: { finishChain?: boolean }) => {
+      const normalizedDate = date.split("T")[0] || date;
       if (view === "edit" && investmentId !== undefined) {
         return updateInvestmentApi(investmentId, {
           description: description.trim(),
-          date,
+          date: normalizedDate,
           price: priceCents,
           user_bank_account_id: activeFormBankId,
           investment_type_id: activeFormTypeId,
@@ -400,7 +404,7 @@ export function PiggyBanksPage({
       }
       return createInvestmentApi({
         description: description.trim(),
-        date,
+        date: normalizedDate,
         price: priceCents,
         user_bank_account_id: activeFormBankId,
         investment_type_id: activeFormTypeId,
@@ -503,129 +507,194 @@ export function PiggyBanksPage({
     const isEdit = view === "edit";
     const isChainMode =
       !isEdit && (continueChain || newParams.chainMode === "duplicate" || newParams.nextDay);
+    const focusTriggerButton = (id: string) => {
+      const el = document.getElementById(id);
+      if (el instanceof HTMLElement) {
+        el.focus();
+        el.click();
+      }
+    };
+    const quickJumpFields: QuickJumpField[] = [
+      {
+        key: "1",
+        label: t.descriptionLabel,
+        focus: () => document.getElementById("inv-desc")?.focus(),
+      },
+      {
+        key: "2",
+        label: t.bankAccountLabel,
+        focus: () => focusTriggerButton("inv-bank"),
+      },
+      {
+        key: "3",
+        label: isPt ? "Tipo de Investimento" : "Investment Type",
+        focus: () => focusTriggerButton("inv-type"),
+      },
+      {
+        key: "4",
+        label: t.dateLabel,
+        focus: () => document.getElementById("inv-date")?.focus(),
+      },
+      {
+        key: "5",
+        label: t.amountLabel,
+        focus: () => setFocusTrigger((n) => n + 1),
+      },
+    ];
     return (
       <FormScreenShell
-        title={
-          isEdit
-            ? `${t.editLabel}: ${detailQuery.data?.description ?? `#${investmentId}`}`
-            : newParams.nextDay
-              ? isPt
-                ? "Duplicar Investimento (Próximo Dia)"
-                : "Next-Day Duplicate Investment"
-              : duplicateFrom
-                ? isPt
-                  ? "Duplicar Investimento"
-                  : "Duplicate Investment"
-                : isPt
-                  ? "Novo Investimento"
-                  : "New Investment"
-        }
+        mode={isEdit ? "edit" : duplicateFrom || newParams.nextDay ? "duplicate" : "new"}
         backTo="/piggy-banks"
         errorText={errorText}
       >
         <form
-          className="grid gap-4 sm:grid-cols-2"
+          ref={invFormRef}
+          className="space-y-4"
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
             if (!activeFormBankId || !activeFormTypeId) return;
             saveInvestmentMutation.mutate();
           }}
         >
-          <div className="space-y-1 sm:col-span-2">
-            <Label htmlFor="inv-desc">{t.descriptionLabel}</Label>
-            <Input
-              id="inv-desc"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              required
-            />
-          </div>
-
-          <DatetimePickerInput
-            id="inv-date"
-            label={t.dateLabel}
-            value={date}
-            onChange={setDate}
+          <OutdoorInput
+            id="inv-desc"
+            aria-label={t.descriptionLabel}
+            placeholder={t.descriptionLabel}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
             required
           />
 
-          <CurrencyInput
-            id="inv-price"
-            label={t.amountLabel}
-            valueCents={priceCents}
-            onChangeCents={setPriceCents}
-            autoFocus={!isEdit && (newParams.nextDay || duplicateFrom !== undefined)}
-            focusTrigger={focusTrigger}
-          />
+          <div className="grid items-end gap-3 sm:grid-cols-12">
+            <div className="space-y-1 sm:col-span-3">
+              <Label htmlFor="inv-bank">{t.bankAccountLabel}</Label>
+              <Select
+                id="inv-bank"
+                ariaLabel={t.bankAccountLabel}
+                value={String(activeFormBankId || "")}
+                onValueChange={setFormBankId}
+                options={bankOptions}
+                searchable
+                portal
+                triggerClassName="rounded-sm"
+              />
+            </div>
 
-          <div className="space-y-1">
-            <Label htmlFor="inv-bank">{t.bankAccountLabel}</Label>
-            <Select
-              id="inv-bank"
-              ariaLabel={t.bankAccountLabel}
-              value={String(activeFormBankId || "")}
-              onValueChange={setFormBankId}
-              options={bankOptions}
-            />
-          </div>
+            <div className="space-y-1 sm:col-span-3">
+              <Label htmlFor="inv-type">
+                {isPt ? "Tipo de Investimento" : "Investment Type"}
+              </Label>
+              <Select
+                id="inv-type"
+                ariaLabel={isPt ? "Tipo de Investimento" : "Investment Type"}
+                value={String(activeFormTypeId || "")}
+                onValueChange={setFormTypeId}
+                options={typeOptions}
+                searchable
+                portal
+                triggerClassName="rounded-sm"
+              />
+            </div>
 
-          <div className="space-y-1">
-            <Label htmlFor="inv-type">{isPt ? "Tipo de Investimento" : "Investment Type"}</Label>
-            <Select
-              id="inv-type"
-              ariaLabel={isPt ? "Tipo de Investimento" : "Investment Type"}
-              value={String(activeFormTypeId || "")}
-              onValueChange={setFormTypeId}
-              options={typeOptions}
-            />
+            <div className="sm:col-span-3">
+              <DatetimePickerInput
+                id="inv-date"
+                label={t.dateLabel}
+                showTime={false}
+                value={date}
+                onChange={setDate}
+                required
+              />
+            </div>
+
+            <div className="sm:col-span-3">
+              <CurrencyInput
+                id="inv-price"
+                label={t.amountLabel}
+                compactSign
+                valueCents={priceCents}
+                onChangeCents={setPriceCents}
+                autoFocus={!isEdit && (newParams.nextDay || duplicateFrom !== undefined)}
+                focusTrigger={focusTrigger}
+                inputClassName="rounded-sm"
+              />
+            </div>
           </div>
 
           {!isEdit && (
-            <div className="flex items-center gap-2 sm:col-span-2">
+            <label className="flex cursor-pointer items-center gap-2 text-sm">
               <input
                 id="inv-continue-chain"
                 type="checkbox"
                 checked={continueChain}
                 onChange={(e) => setContinueChain(e.target.checked)}
-                className="h-4 w-4 rounded border-border"
+                className="h-4 w-4 rounded-sm border-border accent-primary"
               />
-              <Label htmlFor="inv-continue-chain" className="cursor-pointer font-normal">
+              <span>
                 {isPt ? "Continuar duplicando/criando" : "Continue duplicating/creating"}
-              </Label>
-            </div>
+              </span>
+            </label>
           )}
 
-          <div className="flex flex-wrap justify-end gap-2 sm:col-span-2">
-            <Button
-              type="submit"
-              disabled={!activeFormBankId || !activeFormTypeId || saveInvestmentMutation.isPending}
-            >
-              {isEdit ? t.saveChanges : isPt ? "Salvar" : "Save"}
-            </Button>
-            {isChainMode && (
+          <FormActionRow
+            submitting={saveInvestmentMutation.isPending}
+            deleting={deleteInvestmentMutation.isPending}
+            submitLabel={isEdit ? t.saveChanges : isPt ? "Salvar" : "Save"}
+            onDelete={isEdit ? () => setShowDeleteOpen(true) : undefined}
+            extraActions={
               <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={
-                    !activeFormBankId || !activeFormTypeId || saveInvestmentMutation.isPending
-                  }
-                  onClick={() => saveInvestmentMutation.mutate({ finishChain: true })}
-                >
-                  {isPt ? "Salvar e finalizar" : "Finish"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={saveInvestmentMutation.isPending}
-                  onClick={() => navigate("/piggy-banks")}
-                >
-                  {isPt ? "Finalizar sem salvar" : "Finish without saving"}
-                </Button>
+                {isChainMode && (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="rounded-sm"
+                      disabled={
+                        !activeFormBankId || !activeFormTypeId || saveInvestmentMutation.isPending
+                      }
+                      onClick={() => saveInvestmentMutation.mutate({ finishChain: true })}
+                    >
+                      {isPt ? "Salvar e finalizar" : "Finish"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="rounded-sm"
+                      disabled={saveInvestmentMutation.isPending}
+                      onClick={() => navigate("/piggy-banks")}
+                    >
+                      {isPt ? "Finalizar sem salvar" : "Finish without saving"}
+                    </Button>
+                  </>
+                )}
+                {isEdit && investmentId !== undefined && (
+                  <SafeLink
+                    to={`/piggy-banks/new?duplicate_from=${investmentId}`}
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-sm border border-border bg-background px-4 text-sm font-semibold hover:bg-accent"
+                  >
+                    <Copy className="h-4 w-4" />
+                    <span>{isPt ? "Duplicar" : "Duplicate"}</span>
+                  </SafeLink>
+                )}
               </>
-            )}
-          </div>
+            }
+          />
         </form>
+
+        <TransactionQuickJump
+          formRef={invFormRef}
+          fields={quickJumpFields}
+          onToggleChain={!isEdit ? () => setContinueChain((c) => !c) : undefined}
+          chainLabel={isPt ? "Continuar" : "Chain"}
+        />
+
+        <ConfirmDeleteDialog
+          open={isEdit && showDeleteOpen}
+          targetName={detailQuery.data?.description ?? `#${investmentId}`}
+          pending={deleteInvestmentMutation.isPending}
+          onClose={() => setShowDeleteOpen(false)}
+          onConfirm={() => investmentId !== undefined && deleteInvestmentMutation.mutate(investmentId)}
+        />
       </FormScreenShell>
     );
   }
