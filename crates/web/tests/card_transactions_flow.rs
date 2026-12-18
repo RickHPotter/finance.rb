@@ -485,6 +485,8 @@ async fn card_installment_index_filters_sorts_and_pay_in_advance() {
     let seeded = seed_user_with_cards(&pool, &cfg.jwt_secret).await;
     let app = build_router(AppState::new(cfg, pool.clone()));
 
+    let now_br = finance_domain::now_brasilia();
+    let tx_date = now_br.date_naive().format("%Y-%m-%d").to_string();
     let (_, created) = post_json(
         &app,
         "/api/v1/card_transactions",
@@ -493,7 +495,7 @@ async fn card_installment_index_filters_sorts_and_pay_in_advance() {
             "user_card_id": seeded.credit_card_id,
             "description": "Winter Flight",
             "comment": "Airport transfer note",
-            "date": "2027-01-05",
+            "date": tx_date,
             "price": -12000,
             "installments_count": 2
         }),
@@ -578,6 +580,26 @@ async fn card_installment_index_filters_sorts_and_pay_in_advance() {
     .await;
     assert_eq!(over_status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(over_body["error_key"], "card_advance_exceeds_bill");
+
+    // Paying more than 6 hours in the future is rejected
+    let too_far = (now_br.naive_local() + chrono::Duration::hours(7))
+        .format("%Y-%m-%dT%H:%M")
+        .to_string();
+    let (future_status, future_body) = post_json(
+        &app,
+        "/api/v1/card_transactions/pay_in_advance",
+        &seeded.token,
+        serde_json::json!({
+            "user_card_id": seeded.credit_card_id,
+            "month": target_month,
+            "year": target_year,
+            "date": too_far,
+            "price": 1000
+        }),
+    )
+    .await;
+    assert_eq!(future_status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(future_body["error_key"], "card_advance_future_date");
 
     // Cycle with a paid CARD ADVANCE blocks deleting transactions in that cycle
     let created_id = created["transaction"]["id"].as_i64().unwrap();

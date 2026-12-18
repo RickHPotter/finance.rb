@@ -1,7 +1,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use chrono::NaiveDate;
+use chrono::{Duration, NaiveDate, NaiveDateTime};
 use finance_db::{
     CardInstallmentIndexFilter, CardInstallmentRecord, CardTransactionFilter,
     CardTransactionRecord, CardTxError, CreateCardTransactionInput, PayCardInAdvanceInput,
@@ -566,14 +566,38 @@ fn build_installment_index_response(
     }
 }
 
+fn parse_advance_payment_datetime(raw: &str) -> Result<NaiveDateTime, ApiError> {
+    let trimmed = raw.trim();
+    for fmt in [
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+    ] {
+        if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, fmt) {
+            return Ok(dt);
+        }
+    }
+    let date = parse_date(trimmed)?;
+    Ok(date.and_hms_opt(0, 0, 0).unwrap_or_default())
+}
+
 pub async fn pay_in_advance(
     State(state): State<AppState>,
     active: ActiveContext,
     Json(payload): Json<PayCardInAdvanceRequest>,
 ) -> Result<(StatusCode, Json<CardTransactionDetailResponse>), ApiError> {
     active.ensure_writable()?;
-    let date_prefix = payload.date.trim().split('T').next().unwrap_or("");
-    let date = parse_date(date_prefix)?;
+    let payment_dt = parse_advance_payment_datetime(&payload.date)?;
+    let max_allowed = finance_domain::now_brasilia().naive_local() + Duration::hours(6);
+    if payment_dt > max_allowed {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::Validation,
+            "card_advance_future_date",
+        ));
+    }
+    let date = payment_dt.date();
 
     let (parent, installments) = pay_card_in_advance(
         &state.db,
@@ -776,6 +800,15 @@ mod tests {
     fn maps_card_tx_errors_and_dates() {
         assert!(parse_date("2026-12-15").is_ok());
         assert_eq!(parse_date("bad").unwrap_err().error_key, "invalid_date");
+        assert!(parse_advance_payment_datetime("2026-12-15").is_ok());
+        assert!(parse_advance_payment_datetime("2026-12-15T14:30").is_ok());
+        assert!(parse_advance_payment_datetime("2026-12-15 14:30:00").is_ok());
+        assert_eq!(
+            parse_advance_payment_datetime("bad")
+                .unwrap_err()
+                .error_key,
+            "invalid_date"
+        );
         assert_eq!(
             map_card_tx_error(CardTxError::NoncreditSingleInstallment).error_key,
             "noncredit_single_installment"

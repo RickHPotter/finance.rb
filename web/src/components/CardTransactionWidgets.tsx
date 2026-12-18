@@ -1240,6 +1240,23 @@ export function CashAdvancedFilterModal({
   );
 }
 
+const MAX_CARD_ADVANCE_FUTURE_MS = 6 * 60 * 60 * 1000;
+
+function parseLocalDateTime(raw: string): Date | null {
+  const m = raw
+    .trim()
+    .match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]) - 1;
+  const day = Number(m[3]);
+  const hour = m[4] ? Number(m[4]) : 0;
+  const minute = m[5] ? Number(m[5]) : 0;
+  const second = m[6] ? Number(m[6]) : 0;
+  const dt = new Date(year, month, day, hour, minute, second);
+  return Number.isNaN(dt.getTime()) ? null : dt;
+}
+
 export function PayInAdvanceModal({
   windowInfo,
   isPt,
@@ -1264,6 +1281,10 @@ export function PayInAdvanceModal({
   }, [windowInfo]);
 
   if (!windowInfo) return null;
+
+  const parsedDate = parseLocalDateTime(date);
+  const isTooFarInFuture =
+    parsedDate !== null && parsedDate.getTime() > Date.now() + MAX_CARD_ADVANCE_FUTURE_MS;
 
   return (
     <ModalDialog
@@ -1293,6 +1314,13 @@ export function PayInAdvanceModal({
           showTime
           required
         />
+        {isTooFarInFuture && (
+          <p className="text-xs font-medium text-destructive" role="alert">
+            {isPt
+              ? "A data do adiantamento não pode ser mais de 6 horas no futuro."
+              : "Advance payment date cannot be more than 6 hours in the future."}
+          </p>
+        )}
 
         <CurrencyInput
           id="advance-pay-price"
@@ -1306,7 +1334,10 @@ export function PayInAdvanceModal({
           <Button type="button" variant="outline" onClick={onClose}>
             {isPt ? "Cancelar" : "Cancel"}
           </Button>
-          <Button type="submit" disabled={pending || !date || priceCents <= 0}>
+          <Button
+            type="submit"
+            disabled={pending || !date || priceCents <= 0 || isTooFarInFuture}
+          >
             {isPt ? "Confirmar pagamento" : "Confirm advance payment"}
           </Button>
         </div>

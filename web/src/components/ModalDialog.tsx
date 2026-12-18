@@ -1,7 +1,13 @@
 import { X } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
+
+const AUTOFOCUS_FIELD_SELECTOR = [
+  'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(:disabled):not([readonly])',
+  "textarea:not(:disabled):not([readonly])",
+  "select:not(:disabled)",
+].join(", ");
 
 export function ModalDialog({
   open,
@@ -16,6 +22,7 @@ export function ModalDialog({
 }) {
   const { locale } = useAuth();
   const t = getTranslations(locale);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -25,6 +32,38 @@ export function ModalDialog({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    const frameId = window.requestAnimationFrame(() => {
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+
+      const explicitTarget = dialog.querySelector<HTMLElement>(
+        "[data-autofocus]:not(:disabled)",
+      );
+      if (explicitTarget) {
+        explicitTarget.focus();
+        return;
+      }
+
+      const firstInput = dialog.querySelector<HTMLElement>(AUTOFOCUS_FIELD_SELECTOR);
+      if (firstInput) {
+        firstInput.focus();
+        return;
+      }
+
+      const actionButtons = Array.from(
+        dialog.querySelectorAll<HTMLButtonElement>(
+          'button:not([data-modal-close="true"]):not(:disabled)',
+        ),
+      );
+      const fallbackButton = actionButtons.at(-1);
+      fallbackButton?.focus();
+    });
+
+    return () => window.cancelAnimationFrame(frameId);
+  }, [open]);
 
   if (!open) {
     return null;
@@ -39,6 +78,7 @@ export function ModalDialog({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -48,6 +88,7 @@ export function ModalDialog({
           <h3 className="text-lg font-semibold">{title}</h3>
           <button
             type="button"
+            data-modal-close="true"
             aria-label={t.closeLabel}
             onClick={onClose}
             className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"

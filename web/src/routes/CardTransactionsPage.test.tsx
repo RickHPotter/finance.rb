@@ -183,7 +183,7 @@ function buildMockFetch() {
                 available: true,
                 min_date: "2026-12-03",
                 max_date: "2027-01-10",
-                default_date: "2027-01-05",
+                default_date: "2026-12-15",
               },
             ]
           : [],

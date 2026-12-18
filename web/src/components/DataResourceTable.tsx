@@ -288,7 +288,13 @@ export function ConfirmDeleteDialog({
           <Button type="button" variant="outline" onClick={onClose}>
             {t.closeLabel}
           </Button>
-          <Button type="button" variant="destructive" disabled={pending} onClick={onConfirm}>
+          <Button
+            type="button"
+            variant="destructive"
+            data-autofocus=""
+            disabled={pending}
+            onClick={onConfirm}
+          >
             {t.deleteItem}
           </Button>
         </div>
