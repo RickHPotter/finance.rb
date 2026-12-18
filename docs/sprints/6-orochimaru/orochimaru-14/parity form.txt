@@ -22,8 +22,18 @@ E3. Profile - Conversations
 
 ---
 
-A1
-Check ruby on rails version and keep updating this after our small improvements.
+SHARED (DONE)
+A any, B any, C any, D2, E1
+1. `OutdoorInput` (`web/src/components/FormPrimitives.tsx`): mirrors `outdoor_input_class` with blinking `█` placeholder cursor and darkened placeholder contrast (`placeholder:text-slate-600 dark:placeholder:text-slate-700`).
+2. `FormModeBadge` (`web/src/components/FormPrimitives.tsx`) inside a compact `FormScreenShell` header (`px-6 py-2.5`): displays `Creating` / `Updating` / `Duplicating` (`Criando` / `Atualizando` / `Duplicando` in `pt-BR`) instead of `"Add ..."` / `"Edit: ..."`.
+3. `ActiveStatusCard` (`web/src/components/FormPrimitives.tsx`): dedicated full-width horizontal toggle strip (`role="switch"`) with label, helper description, and live `Active`/`Inactive` status text.
+4. `FormActionRow` (`web/src/components/FormPrimitives.tsx`): centered action row with `"Save"` (`"Salvar"`) for both `#new` and `#edit`, plus `"Delete"` (`"Excluir"`) on `#edit`.
+
+A1 (DONE)
+1. First row: bank account name in `OutdoorInput`.
+2. Second row: 3-column grid with Bank (`Select`), Agency (`Input`), and Account number (`Input`). Initial balance removed.
+3. Third row: dedicated `ActiveStatusCard` switch row.
+4. Fourth row: `FormActionRow` with `"Save"` on `#new`/`#edit` and `"Delete"` (with confirmation dialog) on `#edit`.
 
 A2
 Check ruby on rails version and keep updating this after our small improvements.
