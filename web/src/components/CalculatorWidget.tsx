@@ -114,7 +114,7 @@ const KEYS = [
   "+",
 ];
 
-export function CalculatorWidget() {
+export function CalculatorWidget({ inline = false }: { inline?: boolean } = {}) {
   const { locale } = useAuth();
   const t = getTranslations(locale);
 
@@ -139,20 +139,32 @@ export function CalculatorWidget() {
 
   return (
     <>
-      <button
-        type="button"
-        aria-label={t.calculatorTitle}
-        onClick={() => setOpen((prev) => !prev)}
-        className="fixed right-4 bottom-4 z-50 hidden h-11 w-11 items-center justify-center rounded-full bg-orange-600 text-black shadow-lg transition-transform hover:bg-orange-500 active:scale-95 sm:flex"
-      >
-        <Calculator className="h-5 w-5" />
-      </button>
+      {inline ? (
+        <button
+          type="button"
+          aria-label={t.calculatorTitle}
+          onClick={() => setOpen((prev) => !prev)}
+          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-orange-500/50 bg-orange-500/15 px-3 text-xs font-semibold text-orange-200 transition-colors hover:bg-orange-500/25 hover:text-white"
+        >
+          <Calculator className="h-3.5 w-3.5" />
+          <span>{t.calculatorTitle}</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          aria-label={t.calculatorTitle}
+          onClick={() => setOpen((prev) => !prev)}
+          className="fixed right-4 bottom-4 z-50 hidden h-11 w-11 items-center justify-center rounded-full bg-orange-600 text-black shadow-lg transition-transform hover:bg-orange-500 active:scale-95 sm:flex"
+        >
+          <Calculator className="h-5 w-5" />
+        </button>
+      )}
 
       {open && (
         <div
           role="dialog"
           aria-label={t.calculatorTitle}
-          className="fixed right-4 bottom-20 z-50 flex w-[92vw] max-w-2xl flex-col overflow-hidden rounded-2xl border border-gray-700 bg-gray-900 text-white shadow-2xl sm:flex-row"
+          className="fixed right-4 bottom-16 z-50 flex w-[92vw] max-w-2xl flex-col overflow-hidden rounded-2xl border border-gray-700 bg-gray-900 text-white shadow-2xl sm:flex-row"
         >
           <div className="flex-1 p-5">
             <div className="mb-3 flex items-center justify-between">

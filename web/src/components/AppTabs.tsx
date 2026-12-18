@@ -383,7 +383,7 @@ export function AppTabs() {
                 search={item.search}
                 role="tab"
                 aria-selected={item.active}
-                className={`flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-nowrap transition-all duration-200 md:text-sm ${
+                className={`flex min-h-8 items-center justify-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold text-nowrap transition-all duration-200 md:text-[13px] ${
                   item.active
                     ? "bg-sky-500 text-white shadow-sm shadow-sky-950/50"
                     : "text-slate-200 ring-1 ring-gray-800/80 hover:bg-slate-800/80"
@@ -402,18 +402,18 @@ export function AppTabs() {
       <ul
         role="tablist"
         aria-label="Sub navigation"
-        className="mt-2 flex list-none flex-wrap justify-center gap-1 overflow-x-auto rounded-xl border border-slate-700/60 bg-slate-900/45 p-1 [scrollbar-width:none]"
+        className="mt-1 flex list-none gap-1 overflow-x-auto rounded-xl border border-slate-700/60 bg-slate-900/45 p-1 [scrollbar-width:none]"
       >
         {currentMain.subTabs.map((sub) => {
           const Icon = sub.icon;
           return (
-            <li key={sub.key} className="shrink-0">
+            <li key={sub.key} className="flex-1 shrink-0 text-center">
               <Link
                 to={sub.to}
                 search={sub.search}
                 role="tab"
                 aria-selected={sub.active}
-                className={`flex min-h-8 items-center justify-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium text-nowrap transition-all duration-200 ${
+                className={`flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-nowrap transition-all duration-200 md:text-[13px] ${
                   sub.active
                     ? "bg-sky-500 text-white shadow-sm"
                     : "bg-slate-900/70 text-slate-300 ring-1 ring-slate-700/70 hover:bg-slate-800 hover:text-white"

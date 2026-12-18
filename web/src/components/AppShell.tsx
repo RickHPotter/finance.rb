@@ -1,10 +1,5 @@
-import { Link, useNavigate } from "@tanstack/react-router";
-import { Heart, LogIn, LogOut } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { AppFooter } from "@/components/AppFooter";
-import { CalculatorWidget } from "@/components/CalculatorWidget";
-import { useAuth } from "@/lib/auth-context";
-import { getTranslations } from "@/lib/i18n";
 
 export function PageCard({ children }: { children: ReactNode }) {
   return (
@@ -29,10 +24,6 @@ export function AppShell({
   navSlot?: ReactNode;
   children: ReactNode;
 }) {
-  const { isAuthenticated, me, locale, logout } = useAuth();
-  const navigate = useNavigate();
-  const t = getTranslations(locale);
-
   useEffect(() => {
     const handleKeyUp = (e: KeyboardEvent) => {
       if (!e.key) return;
@@ -105,64 +96,9 @@ export function AppShell({
 
   return (
     <div className="flex min-h-screen flex-col bg-linear-to-r from-gray-600 via-gray-900 to-gray-900 text-white antialiased">
-      {/* Desktop sticky corner pills mirroring Views::Layouts::Application */}
-      {isAuthenticated && me?.active_context && (
-        <div
-          id="desktop_context_info"
-          className="pointer-events-none fixed top-4 left-4 z-40 hidden items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900/80 px-3 py-1.5 text-xs text-gray-400 shadow-md backdrop-blur-xs md:flex"
-        >
-          <span className="text-[11px] uppercase text-gray-500">
-            {t.contextShortLabel}:
-          </span>
-          <span className="font-semibold text-slate-200">
-            {me.active_context.name}
-          </span>
-        </div>
-      )}
-
-      <div
-        id="desktop_logout"
-        className="fixed top-4 right-4 z-40 hidden items-center md:flex"
-      >
-        {isAuthenticated ? (
-          <button
-            type="button"
-            onClick={() => {
-              logout();
-              void navigate({ to: "/login" });
-            }}
-            className="flex items-center gap-2 rounded-full border border-slate-700/80 bg-slate-900/80 px-3 py-1.5 text-sm text-white shadow-md backdrop-blur-xs transition-colors hover:bg-gray-700/80"
-          >
-            <span>{t.signOut}</span>
-            <LogOut className="h-4 w-4" />
-          </button>
-        ) : (
-          <Link
-            to="/login"
-            className="flex items-center gap-2 rounded-full border border-slate-700/80 bg-slate-900/80 px-3 py-1.5 text-sm text-white shadow-md backdrop-blur-xs transition-colors hover:bg-gray-700/80"
-          >
-            <span>{t.signIn}</span>
-            <LogIn className="h-4 w-4" />
-          </Link>
-        )}
-      </div>
-
-      <div
-        id="desktop_donate"
-        className="fixed bottom-4 left-4 z-40 hidden items-center md:flex"
-      >
-        <Link
-          to="/donate"
-          className="flex items-center gap-2 rounded-full border border-slate-700/80 bg-slate-900/80 px-3 py-1.5 text-sm text-white shadow-md backdrop-blur-xs transition-colors hover:bg-gray-700/80"
-        >
-          <span>{t.donateLabel}</span>
-          <Heart className="h-4 w-4 text-rose-400" />
-        </Link>
-      </div>
-
-      <main className="mx-auto flex w-full max-w-[1420px] flex-1 flex-col pt-4 antialiased md:pt-6">
+      <main className="mx-auto flex w-full max-w-[1420px] flex-1 flex-col pt-4 pb-4 antialiased md:pt-5">
         {navSlot && (
-          <div id="tabs" className="mb-5 flex shrink-0 justify-center px-2">
+          <div id="tabs" className="mb-4 flex shrink-0 justify-center px-2">
             {navSlot}
           </div>
         )}
@@ -174,7 +110,6 @@ export function AppShell({
       </main>
 
       <AppFooter />
-      {isAuthenticated && <CalculatorWidget />}
     </div>
   );
 }
