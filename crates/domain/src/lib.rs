@@ -50,4 +50,6 @@ pub use ledger::{
     latest_paid_installment_date, split_installments,
 };
 pub use money::Cents;
-pub use time::{APP_TIMEZONE, now_brasilia, to_brasilia, utc_from_naive};
+pub use time::{
+    APP_TIMEZONE, brasilia_naive_to_utc_naive, now_brasilia, to_brasilia, utc_from_naive,
+};

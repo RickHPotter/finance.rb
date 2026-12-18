@@ -21,6 +21,17 @@ pub fn utc_from_naive(naive: NaiveDateTime) -> DateTime<Utc> {
     naive.and_utc()
 }
 
+/// Converts a Brasilia local `NaiveDateTime` to UTC `NaiveDateTime` for storage in
+/// Rails `timestamp(6) without time zone` columns.
+#[must_use]
+pub fn brasilia_naive_to_utc_naive(local: NaiveDateTime) -> NaiveDateTime {
+    use chrono::TimeZone;
+    APP_TIMEZONE
+        .from_local_datetime(&local)
+        .earliest()
+        .map_or(local, |dt| dt.with_timezone(&Utc).naive_utc())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -36,5 +47,20 @@ mod tests {
         let brt = to_brasilia(utc);
 
         assert_eq!(brt.format("%Y-%m-%d %H:%M").to_string(), "2026-12-15 12:00");
+    }
+
+    #[test]
+    fn round_trips_brasilia_local_time_through_utc_naive() {
+        let local = NaiveDate::from_ymd_opt(2026, 12, 18)
+            .unwrap()
+            .and_hms_opt(15, 0, 0)
+            .unwrap();
+        let utc_naive = brasilia_naive_to_utc_naive(local);
+        assert_eq!(
+            utc_naive.format("%Y-%m-%d %H:%M").to_string(),
+            "2026-12-18 18:00"
+        );
+        let back = to_brasilia(utc_from_naive(utc_naive));
+        assert_eq!(back.format("%Y-%m-%d %H:%M").to_string(), "2026-12-18 15:00");
     }
 }

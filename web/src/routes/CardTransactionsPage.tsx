@@ -619,6 +619,7 @@ export function CardTransactionsPage({
               label={t.dateLabel}
               value={date}
               onChange={setDate}
+              showTime
               required
             />
 

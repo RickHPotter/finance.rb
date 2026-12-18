@@ -1,10 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use chrono::{Datelike, NaiveDate, NaiveDateTime};
+use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime};
 use finance_domain::{
     APP_TIMEZONE, AuditSource, CardKind, Cents, InstallmentSnapshot, TextColourMode,
-    add_months_clamped, assess_contrast, calculate_reference_dates, can_destroy_with_history,
-    can_edit_unpaid_future_installments, has_paid_history, split_installments,
+    add_months_clamped, assess_contrast, brasilia_naive_to_utc_naive, calculate_reference_dates,
+    can_destroy_with_history, can_edit_unpaid_future_installments, has_paid_history,
+    split_installments, to_brasilia, utc_from_naive,
 };
 use serde_json::json;
 use sqlx::{FromRow, PgPool};
@@ -69,6 +70,7 @@ pub struct CreateCardTransactionInput {
     pub description: String,
     pub comment: Option<String>,
     pub date: NaiveDate,
+    pub time: Option<NaiveTime>,
     pub price: Cents,
     pub installments_count: u32,
     pub paid: Option<bool>,
@@ -193,6 +195,7 @@ pub struct PayCardInAdvanceInput {
     pub month: i32,
     pub year: i32,
     pub date: NaiveDate,
+    pub time: Option<NaiveTime>,
     pub price: Cents,
 }
 
@@ -202,6 +205,7 @@ pub struct UpdateCardTransactionInput {
     pub description: Option<String>,
     pub comment: Option<Option<String>>,
     pub date: Option<NaiveDate>,
+    pub time: Option<NaiveTime>,
     pub price: Option<Cents>,
     pub category_ids: Option<Vec<i64>>,
     pub entity_ids: Option<Vec<i64>>,
@@ -385,10 +389,10 @@ pub async fn create_card_transaction(
 
     let today = chrono::Utc::now().with_timezone(&APP_TIMEZONE).date_naive();
     let count_i32 = i32::try_from(input.installments_count).unwrap_or(1);
-    let tx_ts = input
-        .date
-        .and_hms_opt(12, 0, 0)
-        .unwrap_or_else(|| input.date.and_hms_opt(0, 0, 0).unwrap_or_default());
+    let local_time = input
+        .time
+        .unwrap_or_else(|| NaiveTime::from_hms_opt(12, 0, 0).unwrap_or_default());
+    let tx_ts = brasilia_naive_to_utc_naive(input.date.and_time(local_time));
 
     let mut tx = pool.begin().await?;
     let mut touched_cash_ids = BTreeSet::new();
@@ -654,10 +658,10 @@ pub async fn update_card_transaction(
     };
 
     let next_comment = input.comment.unwrap_or(existing.comment);
-    let next_date = input.date.unwrap_or_else(|| existing.date.date());
-    let next_date_ts = next_date
-        .and_hms_opt(12, 0, 0)
-        .unwrap_or(existing.date);
+    let existing_brt = to_brasilia(utc_from_naive(existing.date));
+    let next_date = input.date.unwrap_or_else(|| existing_brt.date_naive());
+    let next_time = input.time.unwrap_or_else(|| existing_brt.time());
+    let next_date_ts = brasilia_naive_to_utc_naive(next_date.and_time(next_time));
 
     let today = chrono::Utc::now().with_timezone(&APP_TIMEZONE).date_naive();
 
@@ -1874,6 +1878,7 @@ async fn validate_update_card_allocations(
         description: existing.description.clone(),
         comment: None,
         date: existing.date.date(),
+        time: None,
         price: Cents::from(existing.price),
         installments_count: 1,
         paid: existing.paid,
@@ -2626,10 +2631,10 @@ pub async fn pay_card_in_advance(
     }
 
     let today = chrono::Utc::now().with_timezone(&APP_TIMEZONE).date_naive();
-    let payment_ts = input
-        .date
-        .and_hms_opt(12, 0, 0)
-        .unwrap_or_else(|| input.date.and_hms_opt(0, 0, 0).unwrap_or_default());
+    let local_time = input
+        .time
+        .unwrap_or_else(|| NaiveTime::from_hms_opt(12, 0, 0).unwrap_or_default());
+    let payment_ts = brasilia_naive_to_utc_naive(input.date.and_time(local_time));
     let due_day = u32::try_from(card.due_date_day.unwrap_or(10)).unwrap_or(10);
     let fallback_due = curr_due.unwrap_or_else(|| {
         NaiveDate::from_ymd_opt(input.year, u32::try_from(input.month).unwrap_or(1), due_day)

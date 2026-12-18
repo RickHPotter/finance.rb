@@ -1,7 +1,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use chrono::{Duration, NaiveDate, NaiveDateTime};
+use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime};
 use finance_db::{
     CardInstallmentIndexFilter, CardInstallmentRecord, CardTransactionFilter,
     CardTransactionRecord, CardTxError, CreateCardTransactionInput, PayCardInAdvanceInput,
@@ -282,7 +282,9 @@ impl From<&CardTransactionRecord> for CardTransactionDto {
             user_card_id: r.user_card_id,
             description: r.description.clone(),
             comment: r.comment.clone(),
-            date: r.date.date().to_string(),
+            date: finance_domain::to_brasilia(finance_domain::utc_from_naive(r.date))
+                .format("%Y-%m-%dT%H:%M")
+                .to_string(),
             month: r.month,
             year: r.year,
             starting_price: Cents::from(r.starting_price),
@@ -566,7 +568,7 @@ fn build_installment_index_response(
     }
 }
 
-fn parse_advance_payment_datetime(raw: &str) -> Result<NaiveDateTime, ApiError> {
+fn parse_date_and_optional_time(raw: &str) -> Result<(NaiveDate, Option<NaiveTime>), ApiError> {
     let trimmed = raw.trim();
     for fmt in [
         "%Y-%m-%dT%H:%M:%S",
@@ -575,11 +577,11 @@ fn parse_advance_payment_datetime(raw: &str) -> Result<NaiveDateTime, ApiError> 
         "%Y-%m-%d %H:%M",
     ] {
         if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, fmt) {
-            return Ok(dt);
+            return Ok((dt.date(), Some(dt.time())));
         }
     }
     let date = parse_date(trimmed)?;
-    Ok(date.and_hms_opt(0, 0, 0).unwrap_or_default())
+    Ok((date, None))
 }
 
 pub async fn pay_in_advance(
@@ -588,7 +590,8 @@ pub async fn pay_in_advance(
     Json(payload): Json<PayCardInAdvanceRequest>,
 ) -> Result<(StatusCode, Json<CardTransactionDetailResponse>), ApiError> {
     active.ensure_writable()?;
-    let payment_dt = parse_advance_payment_datetime(&payload.date)?;
+    let (date, time) = parse_date_and_optional_time(&payload.date)?;
+    let payment_dt = date.and_time(time.unwrap_or_default());
     let max_allowed = finance_domain::now_brasilia().naive_local() + Duration::hours(6);
     if payment_dt > max_allowed {
         return Err(ApiError::new(
@@ -597,7 +600,6 @@ pub async fn pay_in_advance(
             "card_advance_future_date",
         ));
     }
-    let date = payment_dt.date();
 
     let (parent, installments) = pay_card_in_advance(
         &state.db,
@@ -608,6 +610,7 @@ pub async fn pay_in_advance(
             month: payload.month,
             year: payload.year,
             date,
+            time,
             price: payload.price,
         },
     )
@@ -659,8 +662,7 @@ pub async fn create(
     Json(payload): Json<CreateCardTransactionRequest>,
 ) -> Result<(StatusCode, Json<CardTransactionDetailResponse>), ApiError> {
     active.ensure_writable()?;
-    let date_prefix = payload.date.trim().split('T').next().unwrap_or("");
-    let date = parse_date(date_prefix)?;
+    let (date, time) = parse_date_and_optional_time(&payload.date)?;
 
     let (parent, installments) = create_card_transaction(
         &state.db,
@@ -671,6 +673,7 @@ pub async fn create(
             description: payload.description,
             comment: payload.comment,
             date,
+            time,
             price: payload.price,
             installments_count: payload.installments_count.unwrap_or(1),
             paid: payload.paid,
@@ -705,9 +708,12 @@ pub async fn update(
 ) -> Result<Json<CardTransactionDetailResponse>, ApiError> {
     active.ensure_writable()?;
 
-    let date = match payload.date {
-        Some(raw) => Some(parse_date(&raw)?),
-        None => None,
+    let (date, time) = match payload.date {
+        Some(raw) => {
+            let (d, t) = parse_date_and_optional_time(&raw)?;
+            (Some(d), t)
+        }
+        None => (None, None),
     };
 
     let (parent, installments) = update_card_transaction(
@@ -720,6 +726,7 @@ pub async fn update(
             description: payload.description,
             comment: payload.comment,
             date,
+            time,
             price: payload.price,
             category_ids: payload.category_ids,
             entity_ids: payload.entity_ids,
@@ -800,15 +807,48 @@ mod tests {
     fn maps_card_tx_errors_and_dates() {
         assert!(parse_date("2026-12-15").is_ok());
         assert_eq!(parse_date("bad").unwrap_err().error_key, "invalid_date");
-        assert!(parse_advance_payment_datetime("2026-12-15").is_ok());
-        assert!(parse_advance_payment_datetime("2026-12-15T14:30").is_ok());
-        assert!(parse_advance_payment_datetime("2026-12-15 14:30:00").is_ok());
         assert_eq!(
-            parse_advance_payment_datetime("bad")
-                .unwrap_err()
-                .error_key,
+            parse_date_and_optional_time("2026-12-15").unwrap(),
+            (NaiveDate::from_ymd_opt(2026, 12, 15).unwrap(), None)
+        );
+        assert_eq!(
+            parse_date_and_optional_time("2026-12-15T15:00").unwrap(),
+            (
+                NaiveDate::from_ymd_opt(2026, 12, 15).unwrap(),
+                Some(NaiveTime::from_hms_opt(15, 0, 0).unwrap())
+            )
+        );
+        assert_eq!(
+            parse_date_and_optional_time("2026-12-15 14:30:00").unwrap(),
+            (
+                NaiveDate::from_ymd_opt(2026, 12, 15).unwrap(),
+                Some(NaiveTime::from_hms_opt(14, 30, 0).unwrap())
+            )
+        );
+        assert_eq!(
+            parse_date_and_optional_time("bad").unwrap_err().error_key,
             "invalid_date"
         );
+        let rec = CardTransactionRecord {
+            id: 1,
+            user_id: 1,
+            context_id: 1,
+            user_card_id: 1,
+            description: "Advance".to_owned(),
+            comment: None,
+            date: NaiveDate::from_ymd_opt(2026, 12, 18)
+                .unwrap()
+                .and_hms_opt(18, 0, 0)
+                .unwrap(),
+            month: 12,
+            year: 2026,
+            starting_price: 1000,
+            price: 1000,
+            paid: Some(false),
+            imported: None,
+            card_installments_count: 1,
+        };
+        assert_eq!(CardTransactionDto::from(&rec).date, "2026-12-18T15:00");
         assert_eq!(
             map_card_tx_error(CardTxError::NoncreditSingleInstallment).error_key,
             "noncredit_single_installment"
