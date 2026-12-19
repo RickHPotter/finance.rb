@@ -37,6 +37,12 @@ fn auth_and_social_routes() -> Router<AppState> {
     Router::new()
         .route("/health", get(health::liveness))
         .route("/health/ready", get(health::readiness))
+        .route("/health_check/diagnostics", get(health::diagnostics))
+        .route(
+            "/health_check/checks/{check_key}/repair",
+            post(health::repair_check),
+        )
+        .route("/health_check/repair_all", post(health::repair_all))
         .route("/contract", get(contract::show))
         .route("/auth/login", post(auth::login))
         .route("/auth/refresh", post(auth::refresh))

@@ -117,6 +117,11 @@ pub use repos::friendships::{
     find_friendship_by_public_id, list_friendships_for_user, merge_auto_accept_policy,
     parse_auto_accept_policy, remove_friendship, update_friendship, validate_state_transition,
 };
+pub use repos::health_check::{
+    HealthCheckDashboardRecord, HealthCheckError, HealthCheckFindingRecord,
+    HealthCheckRepairOutcome, HealthCheckResultRecord, repair_all_health_checks,
+    repair_health_check, run_health_check_diagnostics,
+};
 pub use repos::identity::{
     ContextRecord, UserPreferenceRecord, UserProfileRecord, UserRecord,
     find_active_context_by_id, find_main_context_by_user_id, find_preference_by_user_id,

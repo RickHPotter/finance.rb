@@ -16,6 +16,7 @@ pub mod exchanges;
 pub mod fiscal_drafts;
 pub mod fiscal_links;
 pub mod friendships;
+pub mod health_check;
 pub mod identity;
 pub mod investments;
 pub mod line_items;

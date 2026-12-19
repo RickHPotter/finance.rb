@@ -69,6 +69,8 @@ import type { FiscalReceiptDraftDto } from "@/types/generated/FiscalReceiptDraft
 import type { FiscalReceiptDraftListResponse } from "@/types/generated/FiscalReceiptDraftListResponse";
 import type { FriendshipDto } from "@/types/generated/FriendshipDto";
 import type { FriendshipListResponse } from "@/types/generated/FriendshipListResponse";
+import type { HealthCheckDashboardResponse } from "@/types/generated/HealthCheckDashboardResponse";
+import type { HealthCheckRepairResponse } from "@/types/generated/HealthCheckRepairResponse";
 import type { HealthResponse } from "@/types/generated/HealthResponse";
 import type { InvestmentDto } from "@/types/generated/InvestmentDto";
 import type { InvestmentListResponse } from "@/types/generated/InvestmentListResponse";
@@ -323,6 +325,23 @@ export function fetchHealth(): Promise<HealthResponse> {
 
 export function fetchReadiness(): Promise<ReadinessResponse> {
   return apiFetch<ReadinessResponse>("/api/v1/health/ready");
+}
+
+export function fetchHealthCheckDiagnostics(): Promise<HealthCheckDashboardResponse> {
+  return apiFetch<HealthCheckDashboardResponse>("/api/v1/health_check/diagnostics");
+}
+
+export function repairHealthCheckApi(checkKey: string): Promise<HealthCheckRepairResponse> {
+  return apiFetch<HealthCheckRepairResponse>(
+    `/api/v1/health_check/checks/${encodeURIComponent(checkKey)}/repair`,
+    { method: "POST" },
+  );
+}
+
+export function repairAllHealthChecksApi(): Promise<HealthCheckRepairResponse> {
+  return apiFetch<HealthCheckRepairResponse>("/api/v1/health_check/repair_all", {
+    method: "POST",
+  });
 }
 
 export function loginApi(payload: LoginRequest): Promise<AuthTokensResponse> {
