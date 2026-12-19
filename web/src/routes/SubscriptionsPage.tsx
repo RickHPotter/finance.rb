@@ -42,6 +42,8 @@ import {
   createCardTransactionApi,
   createCashTransactionApi,
   createSubscriptionApi,
+  deleteCardTransactionApi,
+  deleteCashTransactionApi,
   deleteSubscriptionApi,
   getSubscriptionDetail,
   listCategories,
@@ -50,12 +52,15 @@ import {
   listUserBankAccounts,
   listUserCards,
   transitionSubscriptionApi,
+  updateCardTransactionApi,
+  updateCashTransactionApi,
   updateSubscriptionApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateCategoryName, translateErrorKey } from "@/lib/i18n";
 import { formatCents, formatShorterDate, todayIsoDate } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
+import type { AttachedSubscriptionTxDto } from "@/types/generated/AttachedSubscriptionTxDto";
 import type { SubscriptionDto } from "@/types/generated/SubscriptionDto";
 import type { SubscriptionKind } from "@/types/generated/SubscriptionKind";
 import type { SubscriptionLifecycleEvent } from "@/types/generated/SubscriptionLifecycleEvent";
@@ -247,6 +252,14 @@ export function SubscriptionsPage({
   const [addTxCardId, setAddTxCardId] = useState("");
   const [addTxDate, setAddTxDate] = useState(() => todayIsoDate());
   const [addTxPriceCents, setAddTxPriceCents] = useState(0);
+  const [paidConfirmAction, setPaidConfirmAction] = useState<{
+    mode: "edit" | "delete";
+    tx: AttachedSubscriptionTxDto;
+  } | null>(null);
+  const [editingAttachedTx, setEditingAttachedTx] = useState<AttachedSubscriptionTxDto | null>(null);
+  const [editTxDate, setEditTxDate] = useState(() => todayIsoDate());
+  const [editTxPriceCents, setEditTxPriceCents] = useState(0);
+  const [deletingAttachedTx, setDeletingAttachedTx] = useState<AttachedSubscriptionTxDto | null>(null);
 
   const categoriesQuery = useQuery({ queryKey: ["categories"], queryFn: listCategories });
   const entitiesQuery = useQuery({ queryKey: ["entities"], queryFn: listEntities });
@@ -474,6 +487,48 @@ export function SubscriptionsPage({
     onError: onErr,
   });
 
+  const updateAttachedTxMutation = useMutation({
+    mutationFn: async () => {
+      if (!editingAttachedTx) throw new Error("Missing transaction");
+      const normalizedDate = editTxDate.split("T")[0] || editTxDate;
+      if (editingAttachedTx.transactable_type === "CardTransaction") {
+        return updateCardTransactionApi(editingAttachedTx.transactable_id, {
+          date: normalizedDate,
+          price: editTxPriceCents,
+        });
+      }
+      return updateCashTransactionApi(editingAttachedTx.transactable_id, {
+        date: normalizedDate,
+        price: editTxPriceCents,
+        historical_correction_confirmation: editingAttachedTx.paid,
+      });
+    },
+    onSuccess: async () => {
+      setErrorText(null);
+      setEditingAttachedTx(null);
+      notifySuccess(isPt ? "Transação atualizada." : "Transaction updated.");
+      await invalidateSubQueries();
+    },
+    onError: onErr,
+  });
+
+  const deleteAttachedTxMutation = useMutation({
+    mutationFn: async (tx: AttachedSubscriptionTxDto) => {
+      if (tx.transactable_type === "CardTransaction") {
+        return deleteCardTransactionApi(tx.transactable_id);
+      }
+      return deleteCashTransactionApi(tx.transactable_id, tx.paid);
+    },
+    onSuccess: async () => {
+      setErrorText(null);
+      setDeletingAttachedTx(null);
+      setPaidConfirmAction(null);
+      notifySuccess(isPt ? "Transação excluída." : "Transaction deleted.");
+      await invalidateSubQueries();
+    },
+    onError: onErr,
+  });
+
   const transitionMutation = useMutation({
     mutationFn: (p: { id: number; event: SubscriptionLifecycleEvent }) =>
       transitionSubscriptionApi(p.id, { event: p.event }),
@@ -559,7 +614,13 @@ export function SubscriptionsPage({
   // --- Dedicated #new / #edit view ---
   if (view === "new" || view === "edit") {
     const isEdit = view === "edit";
-    const attachedTransactions = detailQuery.data?.attached_transactions ?? [];
+    const attachedTransactions = [...(detailQuery.data?.attached_transactions ?? [])].sort(
+      (a, b) => {
+        const keyA = `${a.reference_month_year || a.date.slice(0, 7)}-${a.date.slice(0, 10)}-${String(a.transactable_id).padStart(10, "0")}`;
+        const keyB = `${b.reference_month_year || b.date.slice(0, 7)}-${b.date.slice(0, 10)}-${String(b.transactable_id).padStart(10, "0")}`;
+        return keyB.localeCompare(keyA);
+      },
+    );
     const totalAttachedCents =
       detailQuery.data?.subscription.price ??
       attachedTransactions.reduce((sum, tx) => sum + tx.price, 0);
@@ -941,6 +1002,62 @@ export function SubscriptionsPage({
                         <span className="font-mono text-xs font-bold tabular-nums">
                           {formatCents(tx.price, intlLocale)}
                         </span>
+                        <button
+                          type="button"
+                          aria-label={
+                            isPt ? `Editar ${tx.description}` : `Edit ${tx.description}`
+                          }
+                          title={
+                            isCard && tx.paid
+                              ? isPt
+                                ? "Fatura já paga — não é possível editar ou excluir"
+                                : "Invoice already paid — cannot edit or delete"
+                              : isPt
+                                ? "Editar transação"
+                                : "Edit transaction"
+                          }
+                          disabled={isCard && tx.paid}
+                          className={`${ACTION_ICON_BTN} disabled:cursor-not-allowed disabled:opacity-40`}
+                          onClick={() => {
+                            if (isCard && tx.paid) return;
+                            if (tx.paid) {
+                              setPaidConfirmAction({ mode: "edit", tx });
+                              return;
+                            }
+                            setEditTxDate(tx.date.slice(0, 10));
+                            setEditTxPriceCents(tx.price);
+                            setEditingAttachedTx(tx);
+                          }}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={
+                            isPt ? `Excluir ${tx.description}` : `Delete ${tx.description}`
+                          }
+                          title={
+                            isCard && tx.paid
+                              ? isPt
+                                ? "Fatura já paga — não é possível editar ou excluir"
+                                : "Invoice already paid — cannot edit or delete"
+                              : isPt
+                                ? "Excluir transação"
+                                : "Delete transaction"
+                          }
+                          disabled={isCard && tx.paid}
+                          className={`${ACTION_ICON_BTN} text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40`}
+                          onClick={() => {
+                            if (isCard && tx.paid) return;
+                            if (tx.paid) {
+                              setPaidConfirmAction({ mode: "delete", tx });
+                              return;
+                            }
+                            setDeletingAttachedTx(tx);
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     </div>
                   );
@@ -1151,6 +1268,110 @@ export function SubscriptionsPage({
           pending={deleteMutation.isPending}
           onClose={() => setShowDeleteOpen(false)}
           onConfirm={() => subscriptionId !== undefined && deleteMutation.mutate(subscriptionId)}
+        />
+
+        <ModalDialog
+          open={paidConfirmAction !== null}
+          title={
+            paidConfirmAction?.mode === "delete"
+              ? isPt
+                ? "Confirmar exclusão de transação paga"
+                : "Confirm deleting paid transaction"
+              : isPt
+                ? "Confirmar edição de transação paga"
+                : "Confirm editing paid transaction"
+          }
+          onClose={() => setPaidConfirmAction(null)}
+          maxWidthClass="max-w-md"
+        >
+          <p className="text-sm text-muted-foreground">
+            {isPt
+              ? "Esta transação já está marcada como paga. Deseja realmente continuar com esta alteração?"
+              : "This transaction is already marked as paid. Are you sure you want to continue?"}
+          </p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setPaidConfirmAction(null)}
+            >
+              {isPt ? "Cancelar" : "Cancel"}
+            </Button>
+            <Button
+              type="button"
+              variant={paidConfirmAction?.mode === "delete" ? "destructive" : "default"}
+              disabled={deleteAttachedTxMutation.isPending}
+              onClick={() => {
+                if (!paidConfirmAction) return;
+                const { mode, tx } = paidConfirmAction;
+                if (mode === "delete") {
+                  deleteAttachedTxMutation.mutate(tx);
+                } else {
+                  setPaidConfirmAction(null);
+                  setEditTxDate(tx.date.slice(0, 10));
+                  setEditTxPriceCents(tx.price);
+                  setEditingAttachedTx(tx);
+                }
+              }}
+            >
+              {isPt ? "Confirmar" : "Confirm"}
+            </Button>
+          </div>
+        </ModalDialog>
+
+        <ModalDialog
+          open={editingAttachedTx !== null}
+          title={
+            isPt
+              ? `Editar Transação: ${editingAttachedTx?.description ?? ""}`
+              : `Edit Transaction: ${editingAttachedTx?.description ?? ""}`
+          }
+          onClose={() => setEditingAttachedTx(null)}
+          maxWidthClass="max-w-md"
+        >
+          <div className="space-y-3 py-1">
+            <DatetimePickerInput
+              id="sub-edit-tx-date"
+              label={t.dateLabel}
+              showTime={false}
+              value={editTxDate}
+              onChange={setEditTxDate}
+            />
+            <CurrencyInput
+              id="sub-edit-tx-price"
+              label={t.amountLabel}
+              compactSign
+              valueCents={editTxPriceCents}
+              onChangeCents={setEditTxPriceCents}
+              inputClassName="rounded-sm"
+            />
+          </div>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setEditingAttachedTx(null)}
+            >
+              {isPt ? "Cancelar" : "Cancel"}
+            </Button>
+            <Button
+              type="button"
+              disabled={updateAttachedTxMutation.isPending}
+              onClick={() => updateAttachedTxMutation.mutate()}
+            >
+              {t.saveChanges}
+            </Button>
+          </div>
+        </ModalDialog>
+
+        <ConfirmDeleteDialog
+          open={deletingAttachedTx !== null}
+          targetName={deletingAttachedTx?.description ?? null}
+          pending={deleteAttachedTxMutation.isPending}
+          onClose={() => setDeletingAttachedTx(null)}
+          onConfirm={() =>
+            deletingAttachedTx && deleteAttachedTxMutation.mutate(deletingAttachedTx)
+          }
         />
       </FormScreenShell>
     );

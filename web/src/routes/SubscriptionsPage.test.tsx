@@ -235,6 +235,15 @@ describe("SubscriptionsPage", () => {
               price: -4900,
               paid: true,
             },
+            {
+              transactable_type: "CardTransaction",
+              transactable_id: 92,
+              description: "Cloud Card Paid",
+              date: "2027-03-01",
+              reference_month_year: "2027-03",
+              price: -4900,
+              paid: true,
+            },
           ],
         });
       }
@@ -280,6 +289,22 @@ describe("SubscriptionsPage", () => {
       "/cash/91/edit",
     );
     expect(screen.getByText("2027-02")).toBeInTheDocument();
+    expect(screen.getByText("2027-03")).toBeInTheDocument();
+
+    // Newest ref_month_year (2027-03) appears before 2027-02
+    const links = screen
+      .getAllByRole("link")
+      .filter((el) => el.getAttribute("href")?.includes("/edit"));
+    expect(links.map((l) => l.textContent)).toEqual(["Cloud Card Paid", "Cloud Hosting"]);
+
+    // Paid CardTransaction cannot be edited or deleted
+    expect(screen.getByRole("button", { name: "Edit Cloud Card Paid" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete Cloud Card Paid" })).toBeDisabled();
+
+    // Paid CashTransaction opens paid confirmation modal before editing
+    fireEvent.click(screen.getByRole("button", { name: "Edit Cloud Hosting" }));
+    expect(screen.getByText("Confirm editing paid transaction")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "New" })).toBeEnabled();
 

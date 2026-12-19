@@ -202,7 +202,8 @@ pub async fn find_subscription(
     let detail = hydrate_detail_conn(&mut conn, row).await?;
     let cash: Vec<AttachedTransactionRow> = sqlx::query_as(
         "SELECT 'CashTransaction'::text AS transactable_type, id AS transactable_id, \
-                description, date, month, year, price, paid \
+                description, date, month, year, price, \
+                (COALESCE(paid, false) OR EXISTS (SELECT 1 FROM installments WHERE cash_transaction_id = cash_transactions.id AND paid = true)) AS paid \
          FROM cash_transactions WHERE subscription_id = $1 ORDER BY year DESC, month DESC, date DESC, id DESC",
     )
     .bind(subscription_id)
@@ -210,7 +211,8 @@ pub async fn find_subscription(
     .await?;
     let card: Vec<AttachedTransactionRow> = sqlx::query_as(
         "SELECT 'CardTransaction'::text AS transactable_type, id AS transactable_id, \
-                description, date, month, year, price, paid \
+                description, date, month, year, price, \
+                (COALESCE(paid, false) OR EXISTS (SELECT 1 FROM installments WHERE card_transaction_id = card_transactions.id AND paid = true)) AS paid \
          FROM card_transactions WHERE subscription_id = $1 ORDER BY year DESC, month DESC, date DESC, id DESC",
     )
     .bind(subscription_id)
