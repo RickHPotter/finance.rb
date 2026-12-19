@@ -1965,7 +1965,7 @@ export function SubscriptionsPage({
 
                     <td className="px-3 py-2.5 text-center">
                       <SafeLink
-                        to={`/subscriptions/${sub.id}`}
+                        to={`/subscriptions/${sub.id}/edit`}
                         title={sub.comment ?? undefined}
                         className="font-semibold underline underline-offset-3 hover:opacity-80"
                       >
@@ -2022,14 +2022,6 @@ export function SubscriptionsPage({
                           title={`Show ${sub.description}`}
                         >
                           <Eye className="h-3.5 w-3.5" />
-                        </SafeLink>
-                        <SafeLink
-                          to={`/subscriptions/${sub.id}/edit`}
-                          className={ACTION_ICON_BTN}
-                          aria-label={`Edit ${sub.description}`}
-                          title={`Edit ${sub.description}`}
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
                         </SafeLink>
                         {sub.status === "active" && (
                           <button

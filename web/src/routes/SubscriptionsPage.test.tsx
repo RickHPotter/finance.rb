@@ -142,15 +142,16 @@ describe("SubscriptionsPage", () => {
     const expensePill = screen.getByText("Expense").parentElement;
     expect(expensePill).toHaveClass("rounded-full", "bg-rose-50/95");
 
-    // Compact icon action links/buttons instead of text links; Delete hidden when can_be_destroyed == false
+    // Description links to #edit; compact icon actions include Show (Edit removed as redundant); Delete hidden when can_be_destroyed == false
+    expect(screen.getByRole("link", { name: "Cloud Hosting" })).toHaveAttribute(
+      "href",
+      "/subscriptions/7/edit",
+    );
     expect(screen.getByRole("link", { name: "Show Cloud Hosting" })).toHaveAttribute(
       "href",
       "/subscriptions/7",
     );
-    expect(screen.getByRole("link", { name: "Edit Cloud Hosting" })).toHaveAttribute(
-      "href",
-      "/subscriptions/7/edit",
-    );
+    expect(screen.queryByRole("link", { name: "Edit Cloud Hosting" })).toBeNull();
     expect(screen.getByRole("button", { name: "Pause Cloud Hosting" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Finish Cloud Hosting" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete Cloud Hosting" })).toBeNull();
