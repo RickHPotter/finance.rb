@@ -42,8 +42,6 @@ import {
   ApiClientError,
   bulkBudgetsApi,
   createBudgetsApi,
-  createCategoryApi,
-  createEntityApi,
   deleteBudgetApi,
   fetchBudget,
   listBudgets,
@@ -97,8 +95,6 @@ export function BudgetsPage({
   const [showDeleteOpen, setShowDeleteOpen] = useState(false);
 
   // #new / #edit form state
-  const [newCatName, setNewCatName] = useState("");
-  const [newEntName, setNewEntName] = useState("");
   const [year, setYear] = useState(() => String(new Date().getFullYear()));
   const [month, setMonth] = useState(() => String(new Date().getMonth() + 1));
   const [selectedNewMonths, setSelectedNewMonths] = useState<string[]>(() => {
@@ -252,32 +248,6 @@ export function BudgetsPage({
       await queryClient.invalidateQueries({ queryKey: ["budget", budgetId] });
     }
   };
-
-  const catMutation = useMutation({
-    mutationFn: () => createCategoryApi({ category_name: newCatName.trim() }),
-    onSuccess: async (created) => {
-      setErrorText(null);
-      setNewCatName("");
-      if (created?.id !== undefined) {
-        setFormCategoryIds((prev) => (prev.includes(String(created.id)) ? prev : [...prev, String(created.id)]));
-      }
-      await queryClient.invalidateQueries({ queryKey: ["categories"] });
-    },
-    onError: handleApiError,
-  });
-
-  const entMutation = useMutation({
-    mutationFn: () => createEntityApi({ entity_name: newEntName.trim() }),
-    onSuccess: async (created) => {
-      setErrorText(null);
-      setNewEntName("");
-      if (created?.id !== undefined) {
-        setFormEntityIds((prev) => (prev.includes(String(created.id)) ? prev : [...prev, String(created.id)]));
-      }
-      await queryClient.invalidateQueries({ queryKey: ["entities"] });
-    },
-    onError: handleApiError,
-  });
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -499,57 +469,6 @@ export function BudgetsPage({
         errorText={errorText}
       >
         <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="flex gap-2">
-              <Input
-                placeholder={t.addCategory}
-                value={newCatName}
-                className="rounded-sm"
-                onChange={(e) => setNewCatName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && newCatName.trim()) {
-                    e.preventDefault();
-                    catMutation.mutate();
-                  }
-                }}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                className="rounded-sm shrink-0"
-                disabled={catMutation.isPending || !newCatName.trim()}
-                onClick={() => newCatName.trim() && catMutation.mutate()}
-              >
-                <Plus className="mr-1 h-4 w-4" />
-                {t.addCategory}
-              </Button>
-            </div>
-            <div className="flex gap-2">
-              <Input
-                placeholder={t.addEntity}
-                value={newEntName}
-                className="rounded-sm"
-                onChange={(e) => setNewEntName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && newEntName.trim()) {
-                    e.preventDefault();
-                    entMutation.mutate();
-                  }
-                }}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                className="rounded-sm shrink-0"
-                disabled={entMutation.isPending || !newEntName.trim()}
-                onClick={() => newEntName.trim() && entMutation.mutate()}
-              >
-                <Plus className="mr-1 h-4 w-4" />
-                {t.addEntity}
-              </Button>
-            </div>
-          </div>
-
           <form
             ref={budgetFormRef}
             className="space-y-4"
