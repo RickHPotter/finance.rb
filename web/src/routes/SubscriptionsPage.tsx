@@ -61,6 +61,62 @@ import type { SubscriptionKind } from "@/types/generated/SubscriptionKind";
 import type { SubscriptionLifecycleEvent } from "@/types/generated/SubscriptionLifecycleEvent";
 import type { SubscriptionStatus } from "@/types/generated/SubscriptionStatus";
 
+interface PendingSubscriptionTx {
+  tempId: string;
+  kind: "cash" | "card";
+  date: string;
+  referenceMonthYear: string;
+  priceCents: number;
+  userBankAccountId?: number | null;
+  userCardId?: number;
+  sourceLabel?: string;
+}
+
+function currentMonthYearIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function addMonthsToMonthStr(ym: string, deltaMonths: number): string {
+  const [yStr, mStr] = ym.split("-");
+  const y = Number(yStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(y) || !Number.isFinite(m)) return ym;
+  const dt = new Date(Date.UTC(y, m - 1 + deltaMonths, 1));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function clampDateToMonthStr(baseDate: string, targetYm: string): string {
+  const [yStr, mStr] = targetYm.split("-");
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const dayRaw = Number(baseDate.split("-")[2]);
+  if (!Number.isFinite(y) || !Number.isFinite(m)) return baseDate;
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const d = Math.max(1, Math.min(lastDay, Number.isFinite(dayRaw) ? dayRaw : 1));
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+function generateOccurrenceSchedule(
+  startYm: string,
+  endYm: string,
+  intervalMonths: number,
+  startDate: string,
+): Array<{ referenceMonthYear: string; date: string }> {
+  if (!startYm || !endYm || startYm > endYm) return [];
+  const step = Math.max(1, intervalMonths);
+  const out: Array<{ referenceMonthYear: string; date: string }> = [];
+  let cursor = startYm;
+  for (let i = 0; i < 120 && cursor <= endYm; i += 1) {
+    out.push({
+      referenceMonthYear: cursor,
+      date: clampDateToMonthStr(startDate, cursor),
+    });
+    cursor = addMonthsToMonthStr(cursor, step);
+  }
+  return out;
+}
+
 const ACTION_ICON_BTN =
   "inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background/90 text-foreground shadow-2xs transition-colors hover:bg-accent hover:text-accent-foreground";
 
@@ -180,9 +236,13 @@ export function SubscriptionsPage({
   const [errorText, setErrorText] = useState<string | null>(null);
   const subFormRef = useRef<HTMLFormElement | null>(null);
 
-  // Attached transaction modal state (#edit)
+  // Attached & staged transaction modal state (#new / #edit)
+  const [pendingTransactions, setPendingTransactions] = useState<PendingSubscriptionTx[]>([]);
   const [addTxModalOpen, setAddTxModalOpen] = useState(false);
   const [addTxKind, setAddTxKind] = useState<"cash" | "card">("cash");
+  const [addTxIntervalMonths, setAddTxIntervalMonths] = useState(1);
+  const [addTxStartMonthYear, setAddTxStartMonthYear] = useState(() => currentMonthYearIso());
+  const [addTxEndMonthYear, setAddTxEndMonthYear] = useState(() => currentMonthYearIso());
   const [addTxBankId, setAddTxBankId] = useState("");
   const [addTxCardId, setAddTxCardId] = useState("");
   const [addTxDate, setAddTxDate] = useState(() => todayIsoDate());
@@ -193,12 +253,12 @@ export function SubscriptionsPage({
   const bankAccountsQuery = useQuery({
     queryKey: ["user_bank_accounts"],
     queryFn: listUserBankAccounts,
-    enabled: view === "edit",
+    enabled: view === "new" || view === "edit",
   });
   const userCardsQuery = useQuery({
     queryKey: ["user_cards"],
     queryFn: listUserCards,
-    enabled: view === "edit",
+    enabled: view === "new" || view === "edit",
   });
 
   const detailQuery = useQuery({
@@ -329,8 +389,9 @@ export function SubscriptionsPage({
       const parsedCats = formCategoryIds.map(Number).filter((n) => Number.isFinite(n));
       const parsedEnts = formEntityIds.map(Number).filter((n) => Number.isFinite(n));
       const mainCatNum = mainCategoryId ? Number(mainCategoryId) : undefined;
+      let targetSub: SubscriptionDto;
       if (view === "edit" && subscriptionId !== undefined) {
-        const updated = await updateSubscriptionApi(subscriptionId, {
+        targetSub = await updateSubscriptionApi(subscriptionId, {
           description: description.trim(),
           comment: comment.trim() || null,
           main_category_id: mainCatNum,
@@ -341,22 +402,63 @@ export function SubscriptionsPage({
         if (prevStatus && status !== prevStatus) {
           const event: SubscriptionLifecycleEvent =
             status === "paused" ? "pause" : status === "finished" ? "finish" : "resume";
-          return transitionSubscriptionApi(subscriptionId, { event });
+          targetSub = await transitionSubscriptionApi(subscriptionId, { event });
         }
-        return updated;
+      } else {
+        targetSub = await createSubscriptionApi({
+          description: description.trim(),
+          comment: comment.trim() || undefined,
+          subscription_kind: kind,
+          status,
+          main_category_id: mainCatNum,
+          category_ids: parsedCats,
+          entity_ids: parsedEnts,
+        });
       }
-      return createSubscriptionApi({
-        description: description.trim(),
-        comment: comment.trim() || undefined,
-        subscription_kind: kind,
-        status,
-        main_category_id: mainCatNum,
-        category_ids: parsedCats,
-        entity_ids: parsedEnts,
-      });
+
+      if (pendingTransactions.length > 0) {
+        const txDesc = description.trim() || targetSub.description || "Subscription";
+        const attachTargets: Array<{ transactable_type: string; transactable_id: number }> = [];
+        for (const staged of [...pendingTransactions].reverse()) {
+          if (staged.kind === "card" && staged.userCardId) {
+            const created = await createCardTransactionApi({
+              user_card_id: staged.userCardId,
+              description: txDesc,
+              date: staged.date,
+              reference_month_year: staged.referenceMonthYear,
+              price: staged.priceCents,
+              category_ids: parsedCats,
+              entity_ids: parsedEnts,
+            });
+            attachTargets.push({
+              transactable_type: "CardTransaction",
+              transactable_id: created.transaction.id,
+            });
+          } else {
+            const created = await createCashTransactionApi({
+              description: txDesc,
+              date: staged.date,
+              reference_month_year: staged.referenceMonthYear,
+              price: staged.priceCents,
+              user_bank_account_id: staged.userBankAccountId ?? null,
+              category_ids: parsedCats,
+              entity_ids: parsedEnts,
+            });
+            attachTargets.push({
+              transactable_type: "CashTransaction",
+              transactable_id: created.transaction.id,
+            });
+          }
+        }
+        if (attachTargets.length > 0) {
+          await attachSubscriptionTransactionsApi(targetSub.id, { transactions: attachTargets });
+        }
+      }
+      return targetSub;
     },
     onSuccess: async () => {
       setErrorText(null);
+      setPendingTransactions([]);
       notifySuccess(
         view === "edit"
           ? isPt
@@ -368,58 +470,6 @@ export function SubscriptionsPage({
       );
       await invalidateSubQueries();
       navigate("/subscriptions");
-    },
-    onError: onErr,
-  });
-
-  const addAttachedTxMutation = useMutation({
-    mutationFn: async () => {
-      if (subscriptionId === undefined) throw new Error("Missing subscription");
-      const parsedCats = formCategoryIds.map(Number).filter((n) => Number.isFinite(n));
-      const parsedEnts = formEntityIds.map(Number).filter((n) => Number.isFinite(n));
-      const txDesc = description.trim() || detailQuery.data?.subscription.description || "Subscription";
-      const normalizedDate = addTxDate.split("T")[0] || addTxDate;
-
-      if (addTxKind === "card") {
-        const cardIdNum = Number(addTxCardId);
-        if (!Number.isFinite(cardIdNum) || cardIdNum <= 0) {
-          throw new Error("Missing card");
-        }
-        const created = await createCardTransactionApi({
-          user_card_id: cardIdNum,
-          description: txDesc,
-          date: normalizedDate,
-          price: addTxPriceCents,
-          category_ids: parsedCats,
-          entity_ids: parsedEnts,
-        });
-        return attachSubscriptionTransactionsApi(subscriptionId, {
-          transactions: [
-            { transactable_type: "CardTransaction", transactable_id: created.transaction.id },
-          ],
-        });
-      }
-
-      const bankIdNum = addTxBankId ? Number(addTxBankId) : null;
-      const created = await createCashTransactionApi({
-        description: txDesc,
-        date: normalizedDate,
-        price: addTxPriceCents,
-        user_bank_account_id: bankIdNum,
-        category_ids: parsedCats,
-        entity_ids: parsedEnts,
-      });
-      return attachSubscriptionTransactionsApi(subscriptionId, {
-        transactions: [
-          { transactable_type: "CashTransaction", transactable_id: created.transaction.id },
-        ],
-      });
-    },
-    onSuccess: async () => {
-      setErrorText(null);
-      setAddTxModalOpen(false);
-      notifySuccess(isPt ? "Transação vinculada à assinatura." : "Transaction attached to subscription.");
-      await invalidateSubQueries();
     },
     onError: onErr,
   });
@@ -566,31 +616,79 @@ export function SubscriptionsPage({
     ];
 
     const openNextAttachedModal = () => {
-      const latest = attachedTransactions[0];
-      const nextDate = (() => {
-        if (!latest?.date) return todayIsoDate();
-        const parts = latest.date.split("T")[0].split("-").map(Number);
-        if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return todayIsoDate();
-        const [y, m, d] = parts;
-        const dt = new Date(Date.UTC(y, m, d));
-        return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
-      })();
-      setAddTxKind(latest?.transactable_type === "CardTransaction" ? "card" : "cash");
+      const latestPending = pendingTransactions[0];
+      const latestAttached = attachedTransactions[0];
+      const latestDate = latestPending?.date ?? latestAttached?.date;
+      const latestKind = latestPending
+        ? latestPending.kind
+        : latestAttached?.transactable_type === "CardTransaction"
+          ? "card"
+          : "cash";
+      const latestPrice = latestPending?.priceCents ?? latestAttached?.price;
+      const baseMonth = latestPending?.referenceMonthYear ?? (latestDate ? latestDate.slice(0, 7) : currentMonthYearIso());
+      const nextMonth = addMonthsToMonthStr(baseMonth, addTxIntervalMonths);
+      const nextDate = latestDate ? clampDateToMonthStr(latestDate.split("T")[0], nextMonth) : todayIsoDate();
+
+      setAddTxKind(kind === "income" ? "cash" : latestKind);
+      setAddTxStartMonthYear(nextMonth);
+      setAddTxEndMonthYear(nextMonth);
       setAddTxDate(nextDate);
-      setAddTxPriceCents(latest?.price ?? (kind === "income" ? 10000 : -10000));
+      setAddTxPriceCents(latestPrice ?? (kind === "income" ? 10000 : -10000));
       setAddTxBankId((prev) => prev || bankOptions[0]?.value || "");
       setAddTxCardId((prev) => prev || cardOptions[0]?.value || "");
       setAddTxModalOpen(true);
     };
 
     const openNewAttachedModal = () => {
+      const nowYm = currentMonthYearIso();
       setAddTxKind("cash");
+      setAddTxIntervalMonths(1);
+      setAddTxStartMonthYear(nowYm);
+      setAddTxEndMonthYear(nowYm);
       setAddTxDate(todayIsoDate());
       setAddTxPriceCents(kind === "income" ? 10000 : -10000);
       setAddTxBankId((prev) => prev || bankOptions[0]?.value || "");
       setAddTxCardId((prev) => prev || cardOptions[0]?.value || "");
       setAddTxModalOpen(true);
     };
+
+    const generatedOccurrences = generateOccurrenceSchedule(
+      addTxStartMonthYear,
+      addTxEndMonthYear,
+      addTxIntervalMonths,
+      addTxDate.split("T")[0] || todayIsoDate(),
+    );
+    const computedEndDate =
+      generatedOccurrences.length > 0
+        ? generatedOccurrences[generatedOccurrences.length - 1].date
+        : addTxDate.split("T")[0] || todayIsoDate();
+
+    const handleConfirmStageTransactions = () => {
+      if (generatedOccurrences.length === 0) return;
+      if (addTxKind === "card" && !addTxCardId) return;
+      const sourceLabel =
+        addTxKind === "card"
+          ? cardOptions.find((c) => c.value === addTxCardId)?.label
+          : bankOptions.find((b) => b.value === addTxBankId)?.label;
+      const stagedBatch: PendingSubscriptionTx[] = [...generatedOccurrences]
+        .reverse()
+        .map((occ, idx) => ({
+          tempId: `${Date.now()}-${idx}-${occ.referenceMonthYear}`,
+          kind: addTxKind,
+          date: occ.date,
+          referenceMonthYear: occ.referenceMonthYear,
+          priceCents: addTxPriceCents,
+          userBankAccountId: addTxKind === "cash" && addTxBankId ? Number(addTxBankId) : null,
+          userCardId: addTxKind === "card" && addTxCardId ? Number(addTxCardId) : undefined,
+          sourceLabel,
+        }));
+      setPendingTransactions((prev) => [...stagedBatch, ...prev]);
+      setAddTxModalOpen(false);
+    };
+
+    const totalTransactionsCount = attachedTransactions.length + pendingTransactions.length;
+    const totalPendingCents = pendingTransactions.reduce((sum, tx) => sum + tx.priceCents, 0);
+    const combinedTotalCents = totalAttachedCents + totalPendingCents;
 
     return (
       <FormScreenShell
@@ -711,10 +809,10 @@ export function SubscriptionsPage({
                   {isPt ? "TRANSAÇÕES" : "TRANSACTIONS"}
                 </h3>
                 <span className="rounded-full bg-muted px-2.5 py-0.5 font-mono text-xs font-semibold text-muted-foreground">
-                  {attachedTransactions.length}
+                  {totalTransactionsCount}
                 </span>
                 <span className="rounded-full bg-muted px-2.5 py-0.5 font-mono text-xs font-semibold text-foreground">
-                  {formatCents(totalAttachedCents, intlLocale)}
+                  {formatCents(combinedTotalCents, intlLocale)}
                 </span>
               </div>
 
@@ -723,7 +821,7 @@ export function SubscriptionsPage({
                   type="button"
                   size="sm"
                   className="rounded-sm bg-emerald-600 text-white hover:bg-emerald-700"
-                  disabled={!isEdit || attachedTransactions.length === 0}
+                  disabled={totalTransactionsCount === 0}
                   onClick={openNextAttachedModal}
                 >
                   {isPt ? "Próxima" : "Next"}
@@ -732,8 +830,6 @@ export function SubscriptionsPage({
                   type="button"
                   size="sm"
                   className="rounded-sm bg-blue-600 text-white hover:bg-blue-700"
-                  disabled={!isEdit}
-                  title={!isEdit ? (isPt ? "Salve a assinatura primeiro" : "Save subscription first") : undefined}
                   onClick={openNewAttachedModal}
                 >
                   <Plus className="mr-1 h-4 w-4" />
@@ -743,18 +839,65 @@ export function SubscriptionsPage({
             </div>
 
             <div className="min-h-44 max-h-60 space-y-2 overflow-y-auto rounded-sm border border-border bg-card p-3 shadow-inner">
-              {attachedTransactions.length === 0 ? (
+              {totalTransactionsCount === 0 ? (
                 <p className="py-10 text-center text-xs text-muted-foreground">
-                  {isEdit
-                    ? isPt
-                      ? "Nenhuma transação vinculada."
-                      : "No attached transactions yet."
-                    : isPt
-                      ? "Salve a assinatura para vincular transações."
-                      : "Save subscription to attach transactions."}
+                  {isPt
+                    ? "Nenhuma transação vinculada. Clique em Nova para adicionar."
+                    : "No transactions yet. Click New to add one or more."}
                 </p>
               ) : (
-                attachedTransactions.map((tx) => {
+                <>
+                  {pendingTransactions.map((tx) => (
+                    <div
+                      key={tx.tempId}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-sky-300/80 bg-sky-50/50 px-3 py-2 text-sm dark:border-sky-800/70 dark:bg-sky-950/30"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="rounded-sm border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase">
+                          {tx.kind === "card"
+                            ? isPt
+                              ? "Cartão"
+                              : "Card"
+                            : isPt
+                              ? "Dinheiro"
+                              : "Cash"}
+                        </span>
+                        <span className="truncate font-semibold text-foreground">
+                          {description.trim() || (isPt ? "Nova transação" : "New transaction")}
+                        </span>
+                        {tx.sourceLabel && (
+                          <span className="text-xs text-muted-foreground">({tx.sourceLabel})</span>
+                        )}
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {formatShorterDate(tx.date, intlLocale)}
+                        </span>
+                        <span className="rounded-sm border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
+                          {tx.referenceMonthYear}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-sm bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800 dark:bg-sky-950/70 dark:text-sky-200">
+                          {isPt ? "Pendente salvar" : "Staged"}
+                        </span>
+                        <span className="font-mono text-xs font-bold tabular-nums">
+                          {formatCents(tx.priceCents, intlLocale)}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={isPt ? "Remover transação" : "Remove staged transaction"}
+                          className="rounded-sm p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                          onClick={() =>
+                            setPendingTransactions((prev) =>
+                              prev.filter((item) => item.tempId !== tx.tempId),
+                            )
+                          }
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {attachedTransactions.map((tx) => {
                   const isCard = tx.transactable_type === "CardTransaction";
                   const txPath = isCard
                     ? `/card-transactions/${tx.transactable_id}/edit`
@@ -794,7 +937,8 @@ export function SubscriptionsPage({
                       </div>
                     </div>
                   );
-                })
+                })}
+                </>
               )}
             </div>
           </section>
@@ -817,10 +961,10 @@ export function SubscriptionsPage({
           open={addTxModalOpen}
           title={isPt ? "Nova Transação da Assinatura" : "New Subscription Transaction"}
           onClose={() => setAddTxModalOpen(false)}
-          maxWidthClass="max-w-md"
+          maxWidthClass="max-w-lg"
         >
-          <div className="space-y-3 py-1">
-            <div className="space-y-1">
+          <div className="grid grid-cols-1 gap-3 py-1 sm:grid-cols-2">
+            <div className="space-y-1 sm:col-span-2">
               <Label htmlFor="sub-add-tx-kind">{isPt ? "Tipo" : "Type"}</Label>
               <Select
                 id="sub-add-tx-kind"
@@ -831,13 +975,113 @@ export function SubscriptionsPage({
                 triggerClassName="rounded-sm"
                 options={[
                   { value: "cash", label: isPt ? "Dinheiro" : "Cash" },
-                  { value: "card", label: isPt ? "Cartão" : "Card" },
+                  ...(kind === "income"
+                    ? []
+                    : [{ value: "card", label: isPt ? "Cartão" : "Card" }]),
                 ]}
               />
             </div>
 
+            <div className="space-y-1">
+              <Label htmlFor="sub-add-tx-interval">
+                {isPt ? "Intervalo" : "Interval"}
+              </Label>
+              <Select
+                id="sub-add-tx-interval"
+                ariaLabel={isPt ? "Intervalo" : "Interval"}
+                searchable={false}
+                value={String(addTxIntervalMonths)}
+                onValueChange={(v) => setAddTxIntervalMonths(Number(v) || 1)}
+                triggerClassName="rounded-sm"
+                options={[
+                  { value: "1", label: isPt ? "Mensal" : "Monthly" },
+                  { value: "2", label: isPt ? "A cada 2 meses" : "Every 2 months" },
+                  { value: "3", label: isPt ? "A cada 3 meses" : "Every 3 months" },
+                  { value: "6", label: isPt ? "A cada 6 meses" : "Every 6 months" },
+                  { value: "12", label: isPt ? "Anual" : "Yearly" },
+                  { value: "24", label: isPt ? "A cada 2 anos" : "Every 2 years" },
+                ]}
+              />
+            </div>
+
+            <div>
+              <CurrencyInput
+                id="sub-add-tx-price"
+                label={t.amountLabel}
+                compactSign
+                valueCents={addTxPriceCents}
+                onChangeCents={setAddTxPriceCents}
+                inputClassName="rounded-sm"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="sub-add-tx-start-my">
+                {isPt ? "Mês/Ano Inicial (Ref.)" : "Start Reference Month/Year"}
+              </Label>
+              <Input
+                id="sub-add-tx-start-my"
+                type="month"
+                className="rounded-sm font-mono"
+                value={addTxStartMonthYear}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setAddTxStartMonthYear(next);
+                  if (next && addTxEndMonthYear < next) {
+                    setAddTxEndMonthYear(next);
+                  }
+                }}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="sub-add-tx-end-my">
+                {isPt ? "Mês/Ano Final (Ref.)" : "End Reference Month/Year"}
+              </Label>
+              <Input
+                id="sub-add-tx-end-my"
+                type="month"
+                className="rounded-sm font-mono"
+                value={addTxEndMonthYear}
+                min={addTxStartMonthYear}
+                onChange={(e) => setAddTxEndMonthYear(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <DatetimePickerInput
+                id="sub-add-tx-date"
+                label={isPt ? "Data Inicial" : "Start Date"}
+                showTime={false}
+                value={addTxDate}
+                onChange={(next) => {
+                  setAddTxDate(next);
+                  const ym = next.slice(0, 7);
+                  if (/^\d{4}-\d{2}$/.test(ym)) {
+                    setAddTxStartMonthYear(ym);
+                    if (addTxEndMonthYear < ym) {
+                      setAddTxEndMonthYear(ym);
+                    }
+                  }
+                }}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="sub-add-tx-end-date">
+                {isPt ? "Data Final" : "End Date"}
+              </Label>
+              <Input
+                id="sub-add-tx-end-date"
+                type="date"
+                className="rounded-sm font-mono"
+                value={computedEndDate}
+                disabled
+              />
+            </div>
+
             {addTxKind === "card" ? (
-              <div className="space-y-1">
+              <div className="space-y-1 sm:col-span-2">
                 <Label htmlFor="sub-add-tx-card">{t.cardLabel}</Label>
                 <Select
                   id="sub-add-tx-card"
@@ -850,7 +1094,7 @@ export function SubscriptionsPage({
                 />
               </div>
             ) : (
-              <div className="space-y-1">
+              <div className="space-y-1 sm:col-span-2">
                 <Label htmlFor="sub-add-tx-bank">{t.bankAccountLabel}</Label>
                 <Select
                   id="sub-add-tx-bank"
@@ -867,22 +1111,11 @@ export function SubscriptionsPage({
               </div>
             )}
 
-            <DatetimePickerInput
-              id="sub-add-tx-date"
-              label={t.dateLabel}
-              showTime={false}
-              value={addTxDate}
-              onChange={setAddTxDate}
-            />
-
-            <CurrencyInput
-              id="sub-add-tx-price"
-              label={t.amountLabel}
-              compactSign
-              valueCents={addTxPriceCents}
-              onChangeCents={setAddTxPriceCents}
-              inputClassName="rounded-sm"
-            />
+            <div className="rounded-sm border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground sm:col-span-2">
+              {isPt
+                ? `${generatedOccurrences.length} ocorrência(s) serão adicionadas.`
+                : `${generatedOccurrences.length} occurrence(s) will be added.`}
+            </div>
           </div>
           <div className="mt-4 flex justify-end gap-2">
             <Button
@@ -894,10 +1127,13 @@ export function SubscriptionsPage({
             </Button>
             <Button
               type="button"
-              disabled={addAttachedTxMutation.isPending}
-              onClick={() => addAttachedTxMutation.mutate()}
+              disabled={
+                generatedOccurrences.length === 0 ||
+                (addTxKind === "card" && !addTxCardId)
+              }
+              onClick={handleConfirmStageTransactions}
             >
-              {isPt ? "Adicionar" : "Add"}
+              {isPt ? "Confirmar" : "Confirm"}
             </Button>
           </div>
         </ModalDialog>

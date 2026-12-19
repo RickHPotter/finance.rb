@@ -76,6 +76,7 @@ pub struct CreateCardTransactionInput {
     pub paid: Option<bool>,
     pub category_ids: Vec<i64>,
     pub entity_ids: Vec<i64>,
+    pub reference_month_year: Option<(i32, i32)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -405,6 +406,7 @@ pub async fn create_card_transaction(
         &plan,
         input.paid,
         today,
+        input.reference_month_year,
     )
     .await?
     {
@@ -478,6 +480,7 @@ struct ScheduledCardInstallment {
     reference_due_date: Option<NaiveDate>,
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn build_initial_schedule(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     card: &UserCardRecord,
@@ -486,6 +489,7 @@ async fn build_initial_schedule(
     plan: &[finance_domain::InstallmentPlanItem],
     explicit_paid: Option<bool>,
     today: NaiveDate,
+    reference_month_year: Option<(i32, i32)>,
 ) -> Result<Result<Vec<ScheduledCardInstallment>, CardTxError>, DbError> {
     let mut scheduled = Vec::with_capacity(plan.len());
     for item in plan {
@@ -494,9 +498,24 @@ async fn build_initial_schedule(
         })?;
         let paid = default_paid_for_date(item.date, explicit_paid, today);
 
+        let override_ym = reference_month_year.map(|(base_y, base_m)| {
+            let base = NaiveDate::from_ymd_opt(base_y, u32::try_from(base_m).unwrap_or(1), 1)
+                .unwrap_or(item.date);
+            let shifted = base
+                .checked_add_months(chrono::Months::new(item.number.saturating_sub(1)))
+                .unwrap_or(base);
+            (
+                shifted.year(),
+                i32::try_from(shifted.month()).unwrap_or(1),
+            )
+        });
+
         if card_kind == CardKind::Credit {
-            let reference = match find_or_create_reference_tx(tx, card, context_id, item.date).await?
-            {
+            let reference = match if let Some((ref_y, ref_m)) = override_ym {
+                find_or_create_reference_for_month_year_tx(tx, card, context_id, ref_y, ref_m).await?
+            } else {
+                find_or_create_reference_tx(tx, card, context_id, item.date).await?
+            } {
                 Ok(r) => r,
                 Err(err) => return Ok(Err(err)),
             };
@@ -510,11 +529,17 @@ async fn build_initial_schedule(
                 reference_due_date: Some(reference.reference_date),
             });
         } else {
+            let (inst_year, inst_month) = override_ym.unwrap_or_else(|| {
+                (
+                    item.date.year(),
+                    i32::try_from(item.date.month()).unwrap_or(1),
+                )
+            });
             scheduled.push(ScheduledCardInstallment {
                 number: i32::try_from(item.number).unwrap_or(1),
                 date: item.date,
-                month: i32::try_from(item.date.month()).unwrap_or(1),
-                year: item.date.year(),
+                month: inst_month,
+                year: inst_year,
                 price: inst_price,
                 paid,
                 reference_due_date: None,
@@ -1491,6 +1516,69 @@ pub(crate) async fn find_or_create_reference_tx(
     Ok(Ok(created))
 }
 
+async fn find_or_create_reference_for_month_year_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    card: &UserCardRecord,
+    context_id: i64,
+    year: i32,
+    month: i32,
+) -> Result<Result<ReferenceRecord, CardTxError>, DbError> {
+    let existing = sqlx::query_as::<_, ReferenceRecord>(
+        r#"SELECT id, user_card_id, context_id, month, year, reference_closing_date, reference_date
+           FROM "references"
+           WHERE context_id = $1 AND user_card_id = $2 AND month = $3 AND year = $4
+           LIMIT 1"#,
+    )
+    .bind(context_id)
+    .bind(card.id)
+    .bind(month)
+    .bind(year)
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    if let Some(found) = existing {
+        return Ok(Ok(found));
+    }
+
+    let (Some(due_day_i32), Some(days_until_i32)) = (card.due_date_day, card.days_until_due_date)
+    else {
+        return Ok(Err(CardTxError::CreditCardFieldsMissing));
+    };
+    let Ok(due_day) = u32::try_from(due_day_i32) else {
+        return Ok(Err(CardTxError::CreditCardFieldsMissing));
+    };
+    let month_u32 = u32::try_from(month.clamp(1, 12)).unwrap_or(1);
+    let first_of_month = NaiveDate::from_ymd_opt(year, month_u32, 1)
+        .ok_or(DbError::InvalidPoolSetting { detail: "invalid reference year/month" })?;
+    let next_month = first_of_month
+        .checked_add_months(chrono::Months::new(1))
+        .unwrap_or(first_of_month);
+    let last_day = next_month
+        .pred_opt()
+        .map_or(28, |d| d.day());
+    let clamped_due_day = due_day.clamp(1, last_day);
+    let due_date = NaiveDate::from_ymd_opt(year, month_u32, clamped_due_day)
+        .unwrap_or(first_of_month);
+    let closing_date = due_date - chrono::Duration::days(i64::from(days_until_i32));
+
+    let created = sqlx::query_as::<_, ReferenceRecord>(
+        r#"INSERT INTO "references"
+               (user_card_id, context_id, month, year, reference_closing_date, reference_date, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())
+           RETURNING id, user_card_id, context_id, month, year, reference_closing_date, reference_date"#,
+    )
+    .bind(card.id)
+    .bind(context_id)
+    .bind(month)
+    .bind(year)
+    .bind(closing_date)
+    .bind(due_date)
+    .fetch_one(&mut **tx)
+    .await?;
+
+    Ok(Ok(created))
+}
+
 async fn find_existing_projection_cash_tx_id(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: i64,
@@ -1884,6 +1972,7 @@ async fn validate_update_card_allocations(
         paid: existing.paid,
         category_ids: input.category_ids.clone().unwrap_or_default(),
         entity_ids: input.entity_ids.clone().unwrap_or_default(),
+        reference_month_year: None,
     };
     validate_card_allocations(pool, user_id, target_kind, &validation_probe).await
 }

@@ -85,6 +85,8 @@ pub struct CreateCashTransactionRequest {
     pub category_ids: Option<Vec<i64>>,
     #[ts(type = "number[]", optional)]
     pub entity_ids: Option<Vec<i64>>,
+    #[ts(optional)]
+    pub reference_month_year: Option<String>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -594,6 +596,16 @@ pub async fn create(
 ) -> Result<(StatusCode, Json<CashTransactionDetailResponse>), ApiError> {
     active.ensure_writable()?;
     let date = parse_date(&payload.date)?;
+    let reference_month_year = payload.reference_month_year.as_deref().and_then(|raw| {
+        let (y_s, m_s) = raw.trim().split_once('-')?;
+        let y = y_s.parse::<i32>().ok()?;
+        let m = m_s.parse::<i32>().ok()?;
+        if (1..=12).contains(&m) {
+            Some((y, m))
+        } else {
+            None
+        }
+    });
 
     let (parent, installments) = create_cash_transaction(
         &state.db,
@@ -609,6 +621,7 @@ pub async fn create(
             user_bank_account_id: payload.user_bank_account_id,
             category_ids: payload.category_ids.unwrap_or_default(),
             entity_ids: payload.entity_ids.unwrap_or_default(),
+            reference_month_year,
         },
     )
     .await?

@@ -284,4 +284,59 @@ describe("SubscriptionsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "New" }));
     expect(screen.getByText("New Subscription Transaction")).toBeInTheDocument();
   });
+
+  it("enables New on #new and stages multiple monthly occurrences with reference_month_year", async () => {
+    setAccessToken("test-token");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/auth/me")) {
+        return jsonResp({
+          user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
+          profile: {
+            display_name: "Alice",
+            first_name: "Alice",
+            last_name: null,
+            locale: "en",
+            timezone: "UTC",
+            sex: "not_specified",
+          },
+          preference: null,
+          active_context: null,
+        });
+      }
+      if (url.includes("/api/v1/categories")) return jsonResp({ categories: [] });
+      if (url.includes("/api/v1/entities")) return jsonResp({ entities: [] });
+      if (url.includes("/api/v1/user_bank_accounts")) return jsonResp([]);
+      if (url.includes("/api/v1/user_cards")) return jsonResp([]);
+      return jsonResp({});
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <NotificationProvider>
+            <SubscriptionsPage view="new" />
+          </NotificationProvider>
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    const newBtn = screen.getByRole("button", { name: "New" });
+    expect(newBtn).toBeEnabled();
+    fireEvent.click(newBtn);
+
+    fireEvent.change(screen.getByLabelText("Start Reference Month/Year"), {
+      target: { value: "2027-01" },
+    });
+    fireEvent.change(screen.getByLabelText("End Reference Month/Year"), {
+      target: { value: "2027-03" },
+    });
+    expect(screen.getByText("3 occurrence(s) will be added.")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(screen.getByText("2027-01")).toBeInTheDocument();
+    expect(screen.getByText("2027-02")).toBeInTheDocument();
+    expect(screen.getByText("2027-03")).toBeInTheDocument();
+  });
 });

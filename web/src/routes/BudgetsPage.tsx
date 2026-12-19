@@ -483,7 +483,10 @@ export function BudgetsPage({
               aria-label={t.descriptionLabel}
               value={autoDescription}
               readOnly
+              tabIndex={-1}
               blinkPlaceholder={false}
+              className="cursor-default select-none caret-transparent focus-visible:ring-0"
+              onMouseDown={(e) => e.preventDefault()}
               placeholder={
                 isPt
                   ? "Descrição gerada automaticamente por categorias e entidades..."

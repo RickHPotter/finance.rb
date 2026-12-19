@@ -607,6 +607,7 @@ pub async fn convert_draft_to_cash_transaction(
             user_bank_account_id: None,
             category_ids: vec![input.category_id],
             entity_ids: input.entity_id.into_iter().collect(),
+            reference_month_year: None,
         },
     )
     .await?
@@ -655,6 +656,7 @@ pub async fn convert_draft_to_card_transaction(
             paid: input.paid,
             category_ids: vec![input.category_id],
             entity_ids: input.entity_id.into_iter().collect(),
+            reference_month_year: None,
         },
     )
     .await?

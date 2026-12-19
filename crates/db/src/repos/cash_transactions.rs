@@ -71,6 +71,7 @@ pub struct CreateCashTransactionInput {
     pub user_bank_account_id: Option<i64>,
     pub category_ids: Vec<i64>,
     pub entity_ids: Vec<i64>,
+    pub reference_month_year: Option<(i32, i32)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -330,6 +331,13 @@ pub async fn create_cash_transaction(
         .and_hms_opt(12, 0, 0)
         .unwrap_or_else(|| input.date.and_hms_opt(0, 0, 0).unwrap_or_default());
 
+    let (parent_year, parent_month) = input.reference_month_year.unwrap_or_else(|| {
+        (
+            input.date.year(),
+            i32::try_from(input.date.month()).unwrap_or(1),
+        )
+    });
+
     let mut tx = pool.begin().await?;
 
     let parent = sqlx::query_as::<_, CashTransactionRecord>(
@@ -347,8 +355,8 @@ pub async fn create_cash_transaction(
     .bind(description)
     .bind(input.comment)
     .bind(tx_ts)
-    .bind(i32::try_from(input.date.month()).unwrap_or(1))
-    .bind(input.date.year())
+    .bind(parent_month)
+    .bind(parent_year)
     .bind(price_i32)
     .bind(all_paid)
     .bind(count_i32)
@@ -356,7 +364,16 @@ pub async fn create_cash_transaction(
     .fetch_one(&mut *tx)
     .await?;
 
-    insert_cash_installments_tx(&mut tx, parent.id, &plan, input.paid, today, count_i32).await?;
+    insert_cash_installments_tx(
+        &mut tx,
+        parent.id,
+        &plan,
+        input.paid,
+        today,
+        count_i32,
+        input.reference_month_year,
+    )
+    .await?;
 
     for cat_id in input.category_ids {
         sqlx::query(
@@ -442,6 +459,7 @@ async fn insert_cash_installments_tx(
     explicit_paid: Option<bool>,
     today: NaiveDate,
     count_i32: i32,
+    reference_month_year: Option<(i32, i32)>,
 ) -> Result<(), DbError> {
     for item in plan {
         let inst_paid = default_paid_for_date(item.date, explicit_paid, today);
@@ -452,6 +470,22 @@ async fn insert_cash_installments_tx(
             .date
             .and_hms_opt(12, 0, 0)
             .unwrap_or_else(|| item.date.and_hms_opt(0, 0, 0).unwrap_or_default());
+        let (inst_year, inst_month) = if let Some((base_y, base_m)) = reference_month_year {
+            let base = NaiveDate::from_ymd_opt(base_y, u32::try_from(base_m).unwrap_or(1), 1)
+                .unwrap_or(item.date);
+            let shifted = base
+                .checked_add_months(chrono::Months::new(item.number.saturating_sub(1)))
+                .unwrap_or(base);
+            (
+                shifted.year(),
+                i32::try_from(shifted.month()).unwrap_or(1),
+            )
+        } else {
+            (
+                item.date.year(),
+                i32::try_from(item.date.month()).unwrap_or(1),
+            )
+        };
 
         sqlx::query(
             "INSERT INTO installments \
@@ -463,8 +497,8 @@ async fn insert_cash_installments_tx(
         .bind(parent_id)
         .bind(i32::try_from(item.number).unwrap_or(1))
         .bind(inst_ts)
-        .bind(i32::try_from(item.date.month()).unwrap_or(1))
-        .bind(item.date.year())
+        .bind(inst_month)
+        .bind(inst_year)
         .bind(inst_price)
         .bind(inst_paid)
         .bind(count_i32)
