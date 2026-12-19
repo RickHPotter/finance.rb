@@ -9,8 +9,8 @@ use uuid::Uuid;
 
 use crate::pool::DbError;
 use crate::repos::audits::{
-    BeginAuditOperationInput, RecordAuditVersionInput, begin_audit_operation_tx,
-    record_audit_version_tx,
+    BeginAuditOperationInput, RecordAuditVersionInput, SimpleAuditEntry, begin_audit_operation_tx,
+    record_audit_version_tx, record_simple_audit_tx,
 };
 use crate::repos::cash_transactions::recalculate_context_balances_tx;
 
@@ -144,7 +144,7 @@ pub async fn update_entity(
             }
             trimmed.to_owned()
         }
-        None => existing.entity_name,
+        None => existing.entity_name.clone(),
     };
     let next_active = input.active.unwrap_or(existing.active);
     let next_avatar = input
@@ -152,9 +152,9 @@ pub async fn update_entity(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty() && s.len() <= 255)
-        .map(ToOwned::to_owned)
-        .unwrap_or(existing.avatar_name);
+        .map_or_else(|| existing.avatar_name.clone(), ToOwned::to_owned);
 
+    let mut tx = pool.begin().await?;
     let updated = sqlx::query_as::<_, EntityDetailRecord>(
         "UPDATE entities \
          SET entity_name = $1, active = $2, avatar_name = $3, updated_at = NOW() \
@@ -163,21 +163,48 @@ pub async fn update_entity(
                    card_transactions_count, card_transactions_total, \
                    cash_transactions_count, cash_transactions_total",
     )
-    .bind(next_name)
+    .bind(&next_name)
     .bind(next_active)
-    .bind(next_avatar)
+    .bind(&next_avatar)
     .bind(entity_id)
     .bind(user_id)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await;
 
-    match updated {
-        Ok(row) => Ok(Ok(row)),
+    let row = match updated {
+        Ok(row) => row,
         Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => {
-            Ok(Err(EntityError::DuplicateName))
+            return Ok(Err(EntityError::DuplicateName));
         }
-        Err(e) => Err(DbError::Sqlx(e)),
-    }
+        Err(e) => return Err(DbError::Sqlx(e)),
+    };
+
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: None,
+            action: "update_entity",
+            item_type: "Entity",
+            item_id: entity_id,
+            event: AuditEventKind::Update,
+            object: Some(json!({
+                "id": entity_id,
+                "entity_name": existing.entity_name,
+                "active": existing.active,
+                "avatar_name": existing.avatar_name,
+            })),
+            object_changes: Some(json!({
+                "entity_name": [existing.entity_name, next_name],
+                "active": [existing.active, next_active],
+                "avatar_name": [existing.avatar_name, next_avatar],
+            })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+
+    Ok(Ok(row))
 }
 
 pub async fn delete_entity(
@@ -208,11 +235,33 @@ pub async fn delete_entity(
         return Ok(Err(EntityError::HasDependencies));
     }
 
+    let mut tx = pool.begin().await?;
     sqlx::query("DELETE FROM entities WHERE id = $1 AND user_id = $2")
         .bind(entity_id)
         .bind(user_id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: None,
+            action: "delete_entity",
+            item_type: "Entity",
+            item_id: entity_id,
+            event: AuditEventKind::Destroy,
+            object: Some(json!({
+                "id": entity_id,
+                "entity_name": existing.entity_name,
+                "active": existing.active,
+                "avatar_name": existing.avatar_name,
+            })),
+            object_changes: None,
+        },
+    )
+    .await?;
+    tx.commit().await?;
 
     Ok(Ok(()))
 }

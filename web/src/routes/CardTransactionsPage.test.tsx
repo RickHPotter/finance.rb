@@ -719,7 +719,7 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
     fireEvent.change(document.getElementById("card-tx-price")!, { target: { value: "10000" } });
     fireEvent.change(document.getElementById("card-tx-date")!, { target: { value: "2026-12-18" } });
     fireEvent.change(document.getElementById("card-tx-inst")!, { target: { value: "2" } });
-    expect(screen.getByText("2027-01-10")).toBeInTheDocument();
+    expect(screen.getByLabelText("Installment 1 date")).toHaveValue("2027-01-10");
     expect(screen.getByText("JAN 2027")).toBeInTheDocument();
     const inst1Price = screen.getByLabelText("Installment 1 price") as HTMLInputElement;
     const inst2Price = screen.getByLabelText("Installment 2 price") as HTMLInputElement;

@@ -163,7 +163,7 @@ pub async fn list_audit_operations(
         "SELECT id, actor_id, context_id, request_id, source, result, parent_operation_id, \
                 rollback_of_operation_id, selected_version_id, metadata, created_at \
          FROM audit_operations \
-         WHERE actor_id = $1 AND context_id = $2 \
+         WHERE actor_id = $1 AND (context_id = $2 OR context_id IS NULL) \
          ORDER BY created_at DESC, id DESC \
          LIMIT $3",
     )
@@ -185,7 +185,7 @@ pub async fn find_audit_operation_with_versions(
         "SELECT id, actor_id, context_id, request_id, source, result, parent_operation_id, \
                 rollback_of_operation_id, selected_version_id, metadata, created_at \
          FROM audit_operations \
-         WHERE id = $1 AND actor_id = $2 AND context_id = $3 \
+         WHERE id = $1 AND actor_id = $2 AND (context_id = $3 OR context_id IS NULL) \
          LIMIT 1",
     )
     .bind(operation_id)

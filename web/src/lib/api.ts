@@ -825,6 +825,7 @@ export function listCardTransactions(filters: {
 
 export function listCardInstallmentIndex(filters: {
   user_card_id?: number;
+  card_transaction_ids?: number[];
   year?: number;
   month?: number;
   month_years?: number[];
@@ -847,6 +848,7 @@ export function listCardInstallmentIndex(filters: {
     `/api/v1/card_installments${buildQuery({
       ...filters,
       all_month_years: filters.all_month_years ? true : undefined,
+      card_transaction_ids: csvParam(filters.card_transaction_ids),
       month_years: csvParam(filters.month_years),
       category_ids: csvParam(filters.category_ids),
       entity_ids: csvParam(filters.entity_ids),

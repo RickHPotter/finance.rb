@@ -254,3 +254,91 @@ async fn assert_rollback_cycle(app: &axum::Router, token: &str, pb_id: i64) {
     .await;
     assert_eq!(rb_prev["state"], "read_only");
 }
+
+#[tokio::test]
+async fn global_category_and_entity_audits_are_visible_and_rollbackable() {
+    let config = test_config();
+    let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
+    let (user_id, token) = seed_user(&pool, &config.jwt_secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+
+    let (cat_st, cat_res) = send_json(
+        &app,
+        "POST",
+        "/api/v1/categories",
+        &token,
+        Some(serde_json::json!({ "category_name": "Rollback Cat", "colour": "#336699" })),
+    )
+    .await;
+    assert_eq!(cat_st, StatusCode::CREATED);
+    let cat_id = cat_res["id"].as_i64().unwrap();
+
+    let (ent_st, ent_res) = send_json(
+        &app,
+        "POST",
+        "/api/v1/entities",
+        &token,
+        Some(serde_json::json!({ "entity_name": "Rollback Entity" })),
+    )
+    .await;
+    assert_eq!(ent_st, StatusCode::CREATED);
+    let ent_id = ent_res["id"].as_i64().unwrap();
+
+    let (_, ops_res) = send_json(&app, "GET", "/api/v1/audit_operations", &token, None).await;
+    let ops = ops_res["operations"].as_array().unwrap();
+    let cat_op = ops
+        .iter()
+        .find(|o| o["metadata"]["action"] == "create_category")
+        .expect("create_category audit must be visible")
+        .clone();
+    let ent_op = ops
+        .iter()
+        .find(|o| o["metadata"]["action"] == "create_entity")
+        .expect("create_entity audit must be visible")
+        .clone();
+
+    for (op_id, label) in [
+        (cat_op["id"].as_str().unwrap(), "category"),
+        (ent_op["id"].as_str().unwrap(), "entity"),
+    ] {
+        let (prev_st, prev) = send_json(
+            &app,
+            "POST",
+            &format!("/api/v1/audit_operations/{op_id}/rollback/preview"),
+            &token,
+            None,
+        )
+        .await;
+        assert_eq!(prev_st, StatusCode::OK, "{label} preview status");
+        assert_eq!(prev["state"], "previewable", "{label} preview state");
+        let digest = prev["preview_digest"].as_str().unwrap();
+
+        let (rb_st, rb_res) = send_json(
+            &app,
+            "POST",
+            &format!("/api/v1/audit_operations/{op_id}/rollback"),
+            &token,
+            Some(serde_json::json!({ "preview_digest": digest })),
+        )
+        .await;
+        assert_eq!(rb_st, StatusCode::OK, "{label} rollback status");
+        assert_eq!(rb_res["status"], "applied", "{label} rollback applied");
+    }
+
+    let cat_exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM categories WHERE id = $1)")
+            .bind(cat_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let ent_exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM entities WHERE id = $1)")
+            .bind(ent_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(!cat_exists);
+    assert!(!ent_exists);
+
+    cleanup_user(&pool, user_id).await;
+}

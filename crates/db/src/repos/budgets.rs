@@ -155,6 +155,7 @@ pub async fn create_category_for_user(
         return Ok(Err(BudgetError::InvalidName));
     }
 
+    let mut tx = pool.begin().await?;
     let hex = colour.map_or("#f1f5f9", str::trim);
     let row = sqlx::query_as::<_, CategoryRecord>(
         "INSERT INTO categories (user_id, category_name, built_in, active, colour, created_at, updated_at) \
@@ -164,16 +165,37 @@ pub async fn create_category_for_user(
     .bind(user_id)
     .bind(trimmed)
     .bind(hex)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await;
 
-    match row {
-        Ok(cat) => Ok(Ok(cat)),
+    let cat = match row {
+        Ok(cat) => cat,
         Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => {
-            Ok(Err(BudgetError::DuplicateName))
+            return Ok(Err(BudgetError::DuplicateName));
         }
-        Err(e) => Err(DbError::Sqlx(e)),
-    }
+        Err(e) => return Err(DbError::Sqlx(e)),
+    };
+
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: None,
+            action: "create_category",
+            item_type: "Category",
+            item_id: cat.id,
+            event: AuditEventKind::Create,
+            object: None,
+            object_changes: Some(json!({
+                "id": cat.id,
+                "category_name": cat.category_name,
+                "colour": cat.colour,
+            })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Ok(cat))
 }
 
 pub async fn list_entities_for_user(
@@ -214,6 +236,7 @@ pub async fn create_entity_for_user(
         }
     }
 
+    let mut tx = pool.begin().await?;
     let row = sqlx::query_as::<_, EntityRecord>(
         "INSERT INTO entities (user_id, entity_name, built_in, active, friendship_id, created_at, updated_at) \
          VALUES ($1, $2, false, true, $3, NOW(), NOW()) \
@@ -222,16 +245,37 @@ pub async fn create_entity_for_user(
     .bind(user_id)
     .bind(trimmed)
     .bind(friendship_id)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await;
 
-    match row {
-        Ok(ent) => Ok(Ok(ent)),
+    let ent = match row {
+        Ok(ent) => ent,
         Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => {
-            Ok(Err(BudgetError::DuplicateName))
+            return Ok(Err(BudgetError::DuplicateName));
         }
-        Err(e) => Err(DbError::Sqlx(e)),
-    }
+        Err(e) => return Err(DbError::Sqlx(e)),
+    };
+
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: None,
+            action: "create_entity",
+            item_type: "Entity",
+            item_id: ent.id,
+            event: AuditEventKind::Create,
+            object: None,
+            object_changes: Some(json!({
+                "id": ent.id,
+                "entity_name": ent.entity_name,
+                "friendship_id": ent.friendship_id,
+            })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Ok(ent))
 }
 
 pub async fn list_budgets(

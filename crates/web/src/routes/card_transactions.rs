@@ -3,11 +3,12 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime};
 use finance_db::{
-    CardInstallmentIndexFilter, CardInstallmentRecord, CardTransactionFilter,
-    CardTransactionLinksRecord, CardTransactionRecord, CardTransactionShowExtras, CardTxError,
-    CreateCardTransactionInput, InvoiceCashSummaryRecord, LinkedRecordRef, PayCardInAdvanceInput,
-    TxCategoryChip, TxEntityChip, TxLineItemChip, TypedLinkedRecordRef, UpdateCardTransactionInput,
-    create_card_transaction, delete_card_transaction, fetch_card_allocations_for_tx_ids,
+    CardInstallmentIndexFilter, CardInstallmentMutationInput, CardInstallmentRecord,
+    CardTransactionFilter, CardTransactionLinksRecord, CardTransactionRecord,
+    CardTransactionShowExtras, CardTxError, CreateCardTransactionInput, InvoiceCashSummaryRecord,
+    LinkedRecordRef, PayCardInAdvanceInput, TxCategoryChip, TxEntityChip, TxLineItemChip,
+    TypedLinkedRecordRef, UpdateCardTransactionInput, create_card_transaction,
+    delete_card_transaction, fetch_card_allocations_for_tx_ids,
     fetch_card_transaction_show_extras, find_card_transaction_with_installments,
     list_card_installment_index, list_card_transactions, pay_card_in_advance,
     toggle_card_installment_paid, update_card_transaction,
@@ -34,6 +35,7 @@ pub struct ListCardTransactionsQuery {
 #[derive(Debug, Deserialize)]
 pub struct ListCardInstallmentsQuery {
     pub user_card_id: Option<i64>,
+    pub card_transaction_ids: Option<String>,
     pub year: Option<i32>,
     pub month: Option<i32>,
     pub month_years: Option<String>,
@@ -74,6 +76,18 @@ pub struct DeleteCardTransactionQuery {
 
 #[derive(Debug, Deserialize, TS)]
 #[ts(export)]
+pub struct CardInstallmentMutationRequest {
+    #[ts(type = "number", optional)]
+    pub id: Option<i64>,
+    pub number: i32,
+    pub date: String,
+    pub month: i32,
+    pub year: i32,
+    pub price: Cents,
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[ts(export)]
 pub struct CreateCardTransactionRequest {
     #[ts(type = "number")]
     pub user_card_id: i64,
@@ -92,6 +106,8 @@ pub struct CreateCardTransactionRequest {
     pub entity_ids: Option<Vec<i64>>,
     #[ts(optional)]
     pub reference_month_year: Option<String>,
+    #[ts(optional)]
+    pub installments: Option<Vec<CardInstallmentMutationRequest>>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -113,6 +129,8 @@ pub struct UpdateCardTransactionRequest {
     pub entity_ids: Option<Vec<i64>>,
     #[ts(optional)]
     pub historical_correction_confirmation: Option<bool>,
+    #[ts(optional)]
+    pub installments: Option<Vec<CardInstallmentMutationRequest>>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -347,7 +365,7 @@ impl From<&CardInstallmentRecord> for CardInstallmentDto {
             cash_transaction_id: i.cash_transaction_id,
             number: i.number,
             date: finance_domain::to_brasilia(finance_domain::utc_from_naive(i.date))
-                .date_naive()
+                .format("%Y-%m-%dT%H:%M")
                 .to_string(),
             month: i.month,
             year: i.year,
@@ -596,6 +614,7 @@ pub async fn installments_index(
 ) -> Result<Json<CardInstallmentIndexResponse>, ApiError> {
     let filter = CardInstallmentIndexFilter {
         user_card_id: query.user_card_id,
+        card_transaction_ids: parse_i64_csv(query.card_transaction_ids.as_deref(), None),
         year: query.year,
         month: query.month,
         month_years: parse_i32_csv(query.month_years.as_deref()),
@@ -725,6 +744,35 @@ fn parse_date_and_optional_time(raw: &str) -> Result<(NaiveDate, Option<NaiveTim
     Ok((date, None))
 }
 
+fn parse_custom_installments(
+    raw: Option<Vec<CardInstallmentMutationRequest>>,
+) -> Result<Option<Vec<CardInstallmentMutationInput>>, ApiError> {
+    let Some(items) = raw else {
+        return Ok(None);
+    };
+    let mut parsed = Vec::with_capacity(items.len());
+    for item in items {
+        let (date, time) = parse_date_and_optional_time(&item.date)?;
+        if !(1..=12).contains(&item.month) {
+            return Err(ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                ErrorCode::Validation,
+                "invalid_installment_month",
+            ));
+        }
+        parsed.push(CardInstallmentMutationInput {
+            id: item.id,
+            number: item.number,
+            date,
+            time,
+            month: item.month,
+            year: item.year,
+            price: item.price,
+        });
+    }
+    Ok(Some(parsed))
+}
+
 pub async fn pay_in_advance(
     State(state): State<AppState>,
     active: ActiveContext,
@@ -815,6 +863,8 @@ pub async fn create(
         }
     });
 
+    let custom_installments = parse_custom_installments(payload.installments)?;
+
     let (parent, installments) = create_card_transaction(
         &state.db,
         active.user_id,
@@ -831,6 +881,7 @@ pub async fn create(
             category_ids: payload.category_ids.unwrap_or_default(),
             entity_ids: payload.entity_ids.unwrap_or_default(),
             reference_month_year,
+            custom_installments,
         },
     )
     .await?
@@ -865,6 +916,8 @@ pub async fn update(
         None => (None, None),
     };
 
+    let custom_installments = parse_custom_installments(payload.installments)?;
+
     let (parent, installments) = update_card_transaction(
         &state.db,
         active.user_id,
@@ -882,6 +935,7 @@ pub async fn update(
             historical_correction_confirmation: payload
                 .historical_correction_confirmation
                 .unwrap_or(false),
+            custom_installments,
         },
     )
     .await?

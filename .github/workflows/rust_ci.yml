@@ -243,8 +243,7 @@ jobs:
             EXTRA_ARGS+=(--prerelease)
           fi
 
-          shopt -s nullglob
-          ASSETS=(release-assets/*)
+          mapfile -d '' ASSETS < <(find release-assets -type f -print0)
           if [[ "${#ASSETS[@]}" -eq 0 ]]; then
             echo "ERROR: No desktop installer assets found in release-assets/" >&2
             exit 1

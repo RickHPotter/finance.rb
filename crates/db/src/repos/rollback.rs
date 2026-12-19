@@ -81,6 +81,46 @@ struct LiveInvestmentRow {
     piggy_bank_return_cash_transaction_id: Option<i64>,
 }
 
+#[derive(Debug, Clone, FromRow)]
+struct LiveCardTxRow {
+    id: i64,
+    description: String,
+    price: i32,
+    paid: Option<bool>,
+    user_card_id: i64,
+}
+
+#[derive(Debug, Clone, FromRow)]
+struct LiveCategoryRow {
+    id: i64,
+    category_name: String,
+    colour: Option<String>,
+    active: bool,
+    parent_category_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+struct LiveEntityRow {
+    id: i64,
+    entity_name: String,
+    active: bool,
+    avatar_name: String,
+}
+
+#[derive(Debug, Clone, FromRow)]
+struct LiveBankAccountRow {
+    id: i64,
+    user_bank_account_name: String,
+    active: bool,
+}
+
+#[derive(Debug, Clone, FromRow)]
+struct LiveUserCardRow {
+    id: i64,
+    user_card_name: String,
+    active: bool,
+}
+
 pub async fn preview_operation_rollback(
     pool: &PgPool,
     actor_id: i64,
@@ -118,7 +158,7 @@ pub async fn execute_operation_rollback(
     let Some(op) = sqlx::query_as::<_, AuditOperationRecord>(
         "SELECT id, actor_id, context_id, request_id, source, result, parent_operation_id, \
                 rollback_of_operation_id, selected_version_id, metadata, created_at \
-         FROM audit_operations WHERE id = $1 AND actor_id = $2 AND context_id = $3 FOR UPDATE",
+         FROM audit_operations WHERE id = $1 AND actor_id = $2 AND (context_id = $3 OR context_id IS NULL) FOR UPDATE",
     )
     .bind(operation_id)
     .bind(actor_id)
@@ -232,6 +272,7 @@ async fn apply_compensation_plan_tx(
     Ok(Ok(()))
 }
 
+#[allow(clippy::too_many_lines)]
 async fn compensate_row_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     row: &RollbackPreviewRow,
@@ -301,6 +342,173 @@ async fn compensate_row_tx(
             if let Some(before) = &row.before_state {
                 restore_cash_tx(tx, row.item_id, before, actor_id).await?;
             }
+        }
+        ("CardTransaction", RollbackAction::Destroy) => {
+            let user_card_id: Option<i64> = sqlx::query_scalar(
+                "SELECT user_card_id FROM card_transactions WHERE id = $1 AND user_id = $2",
+            )
+            .bind(row.item_id)
+            .bind(actor_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+
+            let touched_cash_ids: Vec<i64> = sqlx::query_scalar(
+                "SELECT DISTINCT cash_transaction_id FROM installments \
+                 WHERE installment_type = 'CardInstallment' AND card_transaction_id = $1 \
+                   AND cash_transaction_id IS NOT NULL",
+            )
+            .bind(row.item_id)
+            .fetch_all(&mut **tx)
+            .await?;
+
+            let line_item_ids: Vec<i64> = sqlx::query_scalar(
+                "SELECT id FROM line_items WHERE transactable_type = 'CardTransaction' AND transactable_id = $1",
+            )
+            .bind(row.item_id)
+            .fetch_all(&mut **tx)
+            .await?;
+
+            for li_id in line_item_ids {
+                sqlx::query(
+                    "DELETE FROM exchanges WHERE entity_transaction_id IN \
+                     (SELECT id FROM entity_transactions WHERE transactable_type = 'LineItem' AND transactable_id = $1)",
+                )
+                .bind(li_id)
+                .execute(&mut **tx)
+                .await?;
+                sqlx::query("DELETE FROM entity_transactions WHERE transactable_type = 'LineItem' AND transactable_id = $1")
+                    .bind(li_id)
+                    .execute(&mut **tx)
+                    .await?;
+                sqlx::query("DELETE FROM category_transactions WHERE transactable_type = 'LineItem' AND transactable_id = $1")
+                    .bind(li_id)
+                    .execute(&mut **tx)
+                    .await?;
+            }
+            sqlx::query("DELETE FROM line_items WHERE transactable_type = 'CardTransaction' AND transactable_id = $1")
+                .bind(row.item_id)
+                .execute(&mut **tx)
+                .await?;
+            sqlx::query(
+                "DELETE FROM exchanges WHERE entity_transaction_id IN \
+                 (SELECT id FROM entity_transactions WHERE transactable_type = 'CardTransaction' AND transactable_id = $1)",
+            )
+            .bind(row.item_id)
+            .execute(&mut **tx)
+            .await?;
+            sqlx::query("DELETE FROM entity_transactions WHERE transactable_type = 'CardTransaction' AND transactable_id = $1")
+                .bind(row.item_id)
+                .execute(&mut **tx)
+                .await?;
+            sqlx::query("DELETE FROM category_transactions WHERE transactable_type = 'CardTransaction' AND transactable_id = $1")
+                .bind(row.item_id)
+                .execute(&mut **tx)
+                .await?;
+            sqlx::query("DELETE FROM installments WHERE installment_type = 'CardInstallment' AND card_transaction_id = $1")
+                .bind(row.item_id)
+                .execute(&mut **tx)
+                .await?;
+            sqlx::query("DELETE FROM card_transactions WHERE id = $1 AND user_id = $2")
+                .bind(row.item_id)
+                .bind(actor_id)
+                .execute(&mut **tx)
+                .await?;
+
+            for cash_id in touched_cash_ids {
+                let _ = sync_return_projection_tx(tx, cash_id, rb_op_id, actor_id, context_id).await?;
+            }
+            if let Some(uc_id) = user_card_id {
+                sqlx::query(
+                    "UPDATE user_cards SET \
+                        card_transactions_count = (SELECT COUNT(*)::integer FROM card_transactions WHERE user_card_id = $1), \
+                        card_transactions_total = COALESCE((SELECT SUM(price)::integer FROM card_transactions WHERE user_card_id = $1), 0), \
+                        updated_at = NOW() \
+                     WHERE id = $1",
+                )
+                .bind(uc_id)
+                .execute(&mut **tx)
+                .await?;
+            }
+            crate::repos::cash_transactions::recalculate_context_balances_tx(tx, context_id).await?;
+        }
+        ("Category", RollbackAction::Destroy) => {
+            sqlx::query("DELETE FROM categories WHERE id = $1 AND user_id = $2 AND built_in = false")
+                .bind(row.item_id)
+                .bind(actor_id)
+                .execute(&mut **tx)
+                .await?;
+        }
+        ("Category", RollbackAction::Update) => {
+            if let Some(before) = &row.before_state {
+                let name = before.get("category_name").and_then(Value::as_str);
+                let colour = before.get("colour").and_then(Value::as_str);
+                let active = before.get("active").and_then(Value::as_bool);
+                let parent_id = before.get("parent_category_id").and_then(Value::as_i64);
+                sqlx::query(
+                    "UPDATE categories SET \
+                        category_name = COALESCE($1, category_name), \
+                        colour = COALESCE($2, colour), \
+                        active = COALESCE($3, active), \
+                        parent_category_id = $4, \
+                        updated_at = NOW() \
+                     WHERE id = $5 AND user_id = $6",
+                )
+                .bind(name)
+                .bind(colour)
+                .bind(active)
+                .bind(parent_id)
+                .bind(row.item_id)
+                .bind(actor_id)
+                .execute(&mut **tx)
+                .await?;
+            }
+        }
+        ("Entity", RollbackAction::Destroy) => {
+            sqlx::query("DELETE FROM entities WHERE id = $1 AND user_id = $2 AND built_in = false")
+                .bind(row.item_id)
+                .bind(actor_id)
+                .execute(&mut **tx)
+                .await?;
+        }
+        ("Entity", RollbackAction::Update) => {
+            if let Some(before) = &row.before_state {
+                let name = before.get("entity_name").and_then(Value::as_str);
+                let active = before.get("active").and_then(Value::as_bool);
+                let avatar = before.get("avatar_name").and_then(Value::as_str);
+                sqlx::query(
+                    "UPDATE entities SET \
+                        entity_name = COALESCE($1, entity_name), \
+                        active = COALESCE($2, active), \
+                        avatar_name = COALESCE($3, avatar_name), \
+                        updated_at = NOW() \
+                     WHERE id = $4 AND user_id = $5",
+                )
+                .bind(name)
+                .bind(active)
+                .bind(avatar)
+                .bind(row.item_id)
+                .bind(actor_id)
+                .execute(&mut **tx)
+                .await?;
+            }
+        }
+        ("UserBankAccount", RollbackAction::Destroy) => {
+            sqlx::query("DELETE FROM user_bank_accounts WHERE id = $1 AND user_id = $2")
+                .bind(row.item_id)
+                .bind(actor_id)
+                .execute(&mut **tx)
+                .await?;
+        }
+        ("UserCard", RollbackAction::Destroy) => {
+            sqlx::query(r#"DELETE FROM "references" WHERE user_card_id = $1"#)
+                .bind(row.item_id)
+                .execute(&mut **tx)
+                .await?;
+            sqlx::query("DELETE FROM user_cards WHERE id = $1 AND user_id = $2")
+                .bind(row.item_id)
+                .bind(actor_id)
+                .execute(&mut **tx)
+                .await?;
         }
         _ => return Ok(Err("unsupported_compensation".to_owned())),
     }
@@ -601,7 +809,7 @@ async fn inspect_transition_row(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 async fn load_live_state_and_guards(
     conn: &mut PgConnection,
     record_type: &str,
@@ -662,6 +870,124 @@ async fn load_live_state_and_guards(
             check_presence_and_snapshot(action, live.is_some(), before_state, conflicts, support_issues);
             Ok(live.map(|r| json!({ "id": r.id, "price": r.price, "return_id": r.piggy_bank_return_cash_transaction_id })))
         }
+        "CardTransaction" => {
+            let live = sqlx::query_as::<_, LiveCardTxRow>(
+                "SELECT id, description, price, paid, user_card_id FROM card_transactions WHERE id = $1 LIMIT 1",
+            )
+            .bind(item_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+            check_presence_and_snapshot(action, live.is_some(), before_state, conflicts, support_issues);
+            if action == RollbackAction::Update {
+                support_issues.push("unsupported_card_update_rollback".to_owned());
+            }
+            if live.is_some() {
+                let has_paid: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM installments WHERE card_transaction_id = $1 AND paid = true)",
+                )
+                .bind(item_id)
+                .fetch_one(&mut *conn)
+                .await?;
+                if has_paid {
+                    prohibitions.push("paid_history_locked".to_owned());
+                }
+            }
+            Ok(live.map(|r| json!({ "id": r.id, "description": r.description, "price": r.price, "paid": r.paid, "user_card_id": r.user_card_id })))
+        }
+        "Category" => {
+            let live = sqlx::query_as::<_, LiveCategoryRow>(
+                "SELECT id, category_name, colour, active, parent_category_id FROM categories WHERE id = $1 LIMIT 1",
+            )
+            .bind(item_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+            check_presence_and_snapshot(action, live.is_some(), before_state, conflicts, support_issues);
+            if action == RollbackAction::Destroy && live.is_some() {
+                let has_deps: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM category_transactions WHERE category_id = $1) \
+                         OR EXISTS(SELECT 1 FROM budget_categories WHERE category_id = $1) \
+                         OR EXISTS(SELECT 1 FROM categories WHERE parent_category_id = $1)",
+                )
+                .bind(item_id)
+                .fetch_one(&mut *conn)
+                .await?;
+                if has_deps {
+                    prohibitions.push("category_in_use".to_owned());
+                }
+            }
+            Ok(live.map(|r| json!({ "id": r.id, "category_name": r.category_name, "colour": r.colour, "active": r.active, "parent_category_id": r.parent_category_id })))
+        }
+        "Entity" => {
+            let live = sqlx::query_as::<_, LiveEntityRow>(
+                "SELECT id, entity_name, active, avatar_name FROM entities WHERE id = $1 LIMIT 1",
+            )
+            .bind(item_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+            check_presence_and_snapshot(action, live.is_some(), before_state, conflicts, support_issues);
+            if action == RollbackAction::Destroy && live.is_some() {
+                let has_deps: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM entity_transactions WHERE entity_id = $1) \
+                         OR EXISTS(SELECT 1 FROM budget_entities WHERE entity_id = $1)",
+                )
+                .bind(item_id)
+                .fetch_one(&mut *conn)
+                .await?;
+                if has_deps {
+                    prohibitions.push("entity_in_use".to_owned());
+                }
+            }
+            Ok(live.map(|r| json!({ "id": r.id, "entity_name": r.entity_name, "active": r.active, "avatar_name": r.avatar_name })))
+        }
+        "UserBankAccount" => {
+            let live = sqlx::query_as::<_, LiveBankAccountRow>(
+                "SELECT id, user_bank_account_name, active FROM user_bank_accounts WHERE id = $1 LIMIT 1",
+            )
+            .bind(item_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+            check_presence_and_snapshot(action, live.is_some(), before_state, conflicts, support_issues);
+            if action == RollbackAction::Update {
+                support_issues.push("unsupported_update_rollback".to_owned());
+            }
+            if action == RollbackAction::Destroy && live.is_some() {
+                let in_use: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM cash_transactions WHERE user_bank_account_id = $1) \
+                         OR EXISTS(SELECT 1 FROM user_cards WHERE user_bank_account_id = $1)",
+                )
+                .bind(item_id)
+                .fetch_one(&mut *conn)
+                .await?;
+                if in_use {
+                    prohibitions.push("bank_account_in_use".to_owned());
+                }
+            }
+            Ok(live.map(|r| json!({ "id": r.id, "user_bank_account_name": r.user_bank_account_name, "active": r.active })))
+        }
+        "UserCard" => {
+            let live = sqlx::query_as::<_, LiveUserCardRow>(
+                "SELECT id, user_card_name, active FROM user_cards WHERE id = $1 LIMIT 1",
+            )
+            .bind(item_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+            check_presence_and_snapshot(action, live.is_some(), before_state, conflicts, support_issues);
+            if action == RollbackAction::Update {
+                support_issues.push("unsupported_update_rollback".to_owned());
+            }
+            if action == RollbackAction::Destroy && live.is_some() {
+                let in_use: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM card_transactions WHERE user_card_id = $1)",
+                )
+                .bind(item_id)
+                .fetch_one(&mut *conn)
+                .await?;
+                if in_use {
+                    prohibitions.push("user_card_in_use".to_owned());
+                }
+            }
+            Ok(live.map(|r| json!({ "id": r.id, "user_card_name": r.user_card_name, "active": r.active })))
+        }
         _ => {
             if action != RollbackAction::None {
                 support_issues.push("unsupported_record_type".to_owned());
@@ -716,7 +1042,7 @@ async fn fetch_owned_operation(
     sqlx::query_as::<_, AuditOperationRecord>(
         "SELECT id, actor_id, context_id, request_id, source, result, parent_operation_id, \
                 rollback_of_operation_id, selected_version_id, metadata, created_at \
-         FROM audit_operations WHERE id = $1 AND actor_id = $2 AND context_id = $3 LIMIT 1",
+         FROM audit_operations WHERE id = $1 AND actor_id = $2 AND (context_id = $3 OR context_id IS NULL) LIMIT 1",
     )
     .bind(operation_id)
     .bind(actor_id)

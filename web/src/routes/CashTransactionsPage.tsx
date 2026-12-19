@@ -752,7 +752,7 @@ export function CashTransactionsPage({
         ? []
         : formEntityIds.map(Number).filter((n) => Number.isFinite(n));
 
-      const normalizedDate = date.split("T")[0] || date;
+      const normalizedDate = date;
       const res =
         view === "edit" && transactionId !== undefined
           ? await updateCashTransactionApi(transactionId, {

@@ -657,6 +657,7 @@ pub async fn convert_draft_to_card_transaction(
             category_ids: vec![input.category_id],
             entity_ids: input.entity_id.into_iter().collect(),
             reference_month_year: None,
+            custom_installments: None,
         },
     )
     .await?

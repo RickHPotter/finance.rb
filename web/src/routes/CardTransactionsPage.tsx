@@ -120,6 +120,7 @@ function readCardUrlParams(urlSearch?: string) {
   if (typeof window === "undefined" && urlSearch === undefined) {
     return {
       cardId: "",
+      cardTransactionIds: [] as number[],
       categoryIds: [] as string[],
       entityIds: [] as string[],
       duplicateFrom: undefined as number | undefined,
@@ -130,12 +131,24 @@ function readCardUrlParams(urlSearch?: string) {
   const catRaw = qs.get("category_id");
   const entRaw = qs.get("entity_id");
   const dupRaw = qs.get("duplicate_from");
+  const txIdsRaw = qs.get("card_transaction_ids");
+  const cardTransactionIds = txIdsRaw
+    ? txIdsRaw
+        .split(",")
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isFinite(n) && n > 0)
+    : [];
   return {
     cardId: qs.get("user_card_id") ?? "",
+    cardTransactionIds,
     categoryIds: catRaw ? [catRaw] : [],
     entityIds: entRaw ? [entRaw] : [],
     duplicateFrom: dupRaw && Number.isFinite(Number(dupRaw)) ? Number(dupRaw) : undefined,
-    allMonths: qs.get("all_months") === "1" || Boolean(catRaw) || Boolean(entRaw),
+    allMonths:
+      qs.get("all_months") === "1" ||
+      Boolean(catRaw) ||
+      Boolean(entRaw) ||
+      cardTransactionIds.length > 0,
   };
 }
 
@@ -159,6 +172,9 @@ export function CardTransactionsPage({
 
   const initialParams = readCardUrlParams(urlSearch);
   const [filterCardId, setFilterCardId] = useState(initialParams.cardId);
+  const [filterCardTxIds, setFilterCardTxIds] = useState<number[]>(
+    initialParams.cardTransactionIds,
+  );
   const [filterCategoryIds, setFilterCategoryIds] = useState<string[]>(initialParams.categoryIds);
   const [filterEntityIds, setFilterEntityIds] = useState<string[]>(initialParams.entityIds);
   const [search, setSearch] = useState("");
@@ -201,8 +217,13 @@ export function CardTransactionsPage({
   const [draftLineItems, setDraftLineItems] = useState<DraftLineItem[]>([]);
   const [draftExchanges, setDraftExchanges] = useState<Record<number, DraftEntityExchange>>({});
   const [installmentPriceOverrides, setInstallmentPriceOverrides] = useState<Record<string, number>>({});
+  const [installmentDateOverrides, setInstallmentDateOverrides] = useState<Record<string, string>>({});
+  const [installmentPeriodOverrides, setInstallmentPeriodOverrides] = useState<
+    Record<string, { month: number; year: number }>
+  >({});
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [continueChain, setContinueChain] = useState(false);
+  const [chainRecordIds, setChainRecordIds] = useState<number[]>([]);
   const [deletingAttachmentId, setDeletingAttachmentId] = useState<number | null>(null);
   const [editDeleteOpen, setEditDeleteOpen] = useState(false);
   const formRef = useRef<HTMLFormElement | null>(null);
@@ -218,6 +239,7 @@ export function CardTransactionsPage({
       return next.cardId;
     });
     if (view === "index") {
+      setFilterCardTxIds(next.cardTransactionIds);
       setFilterCategoryIds(next.categoryIds);
       setFilterEntityIds(next.entityIds);
       setPeriodMode(next.allMonths ? "all" : "default");
@@ -393,6 +415,7 @@ export function CardTransactionsPage({
     queryKey: [
       "card_installments",
       filterCardId,
+      filterCardTxIds,
       filterCategoryIds,
       filterEntityIds,
       search,
@@ -410,6 +433,7 @@ export function CardTransactionsPage({
       const toInst = parseCurrencyToCents(advFilters.toPrice);
       return listCardInstallmentIndex({
         user_card_id: filterCardId ? Number(filterCardId) : undefined,
+        card_transaction_ids: filterCardTxIds.length > 0 ? filterCardTxIds : undefined,
         month_years: periodMode === "custom" ? selectedMonthYears : undefined,
         all_month_years: periodMode === "all" ? true : undefined,
         paid: advFilters.paidFilter === "all" ? undefined : advFilters.paidFilter === "paid",
@@ -566,29 +590,78 @@ export function CardTransactionsPage({
         ? []
         : formEntityIds.map(Number).filter((n) => Number.isFinite(n));
 
-      const normalizedDate = date.split("T")[0] || date;
-      const res =
-        view === "edit" && transactionId !== undefined
-          ? await updateCardTransactionApi(transactionId, {
-              user_card_id: activeFormCardId,
-              description: description.trim(),
-              comment: comment.trim() || null,
-              date: normalizedDate,
-              price: priceCents,
-              category_ids: parsedCategories,
-              entity_ids: parsedEntities,
-              historical_correction_confirmation: confirmPaidHistory,
+      const normalizedDate = date;
+      const isEditMode = view === "edit" && transactionId !== undefined;
+      const isDuplicateMode = !isEditMode && initialParams.duplicateFrom !== undefined;
+      const persistedForPayload = isEditMode ? detailQuery.data?.installments : undefined;
+      const computedDrafts = buildInstallmentDrafts({
+        persistedInstallments: persistedForPayload,
+        priceCents,
+        installmentsCount: Number(installmentsCount) || 1,
+        date: normalizedDate,
+        isNonCredit: isFormNonCredit,
+        dueDateDay: selectedFormCard?.due_date_day,
+        daysUntilDueDate: selectedFormCard?.days_until_due_date,
+      }).map((inst) => {
+        const periodOverride = installmentPeriodOverrides[inst.key];
+        return {
+          ...inst,
+          priceCents: installmentPriceOverrides[inst.key] ?? inst.priceCents,
+          date: installmentDateOverrides[inst.key] ?? inst.date,
+          month: periodOverride ? periodOverride.month : inst.month,
+          year: periodOverride ? periodOverride.year : inst.year,
+        };
+      });
+      const hasInstallmentOverrides =
+        Object.keys(installmentPriceOverrides).length > 0 ||
+        Object.keys(installmentDateOverrides).length > 0 ||
+        Object.keys(installmentPeriodOverrides).length > 0;
+      const installmentCountChanged =
+        isEditMode &&
+        persistedForPayload !== undefined &&
+        computedDrafts.length !== persistedForPayload.length;
+      const installmentsPayload =
+        hasInstallmentOverrides || installmentCountChanged
+          ? computedDrafts.map((inst) => {
+              const numericId = Number(inst.key);
+              const existingId =
+                isEditMode && Number.isFinite(numericId) && !inst.key.startsWith("draft-")
+                  ? numericId
+                  : undefined;
+              return {
+                ...(existingId !== undefined ? { id: existingId } : {}),
+                number: inst.number,
+                date: inst.date,
+                month: inst.month,
+                year: inst.year,
+                price: inst.priceCents,
+              };
             })
-          : await createCardTransactionApi({
-              user_card_id: activeFormCardId,
-              description: description.trim(),
-              comment: comment.trim() || undefined,
-              date: normalizedDate,
-              price: priceCents,
-              installments_count: isFormNonCredit ? 1 : Number(installmentsCount) || 1,
-              category_ids: parsedCategories,
-              entity_ids: parsedEntities,
-            });
+          : undefined;
+
+      const res = isEditMode
+        ? await updateCardTransactionApi(transactionId, {
+            user_card_id: activeFormCardId,
+            description: description.trim(),
+            comment: comment.trim() || null,
+            date: normalizedDate,
+            price: priceCents,
+            category_ids: parsedCategories,
+            entity_ids: parsedEntities,
+            historical_correction_confirmation: confirmPaidHistory,
+            installments: installmentsPayload,
+          })
+        : await createCardTransactionApi({
+            user_card_id: activeFormCardId,
+            description: description.trim(),
+            comment: comment.trim() || undefined,
+            date: normalizedDate,
+            price: priceCents,
+            installments_count: isFormNonCredit ? 1 : Number(installmentsCount) || 1,
+            category_ids: parsedCategories,
+            entity_ids: parsedEntities,
+            installments: installmentsPayload,
+          });
 
       const txId = res.transaction.id;
 
@@ -654,9 +727,9 @@ export function CardTransactionsPage({
         await uploadAttachmentApi("CardTransaction", txId, file);
       }
 
-      return { res, finishChain: opts?.finishChain ?? false };
+      return { res, finishChain: opts?.finishChain ?? false, isDuplicateMode };
     },
-    onSuccess: async ({ res, finishChain }) => {
+    onSuccess: async ({ res, finishChain, isDuplicateMode }) => {
       setErrorText(null);
       notifySuccess(
         view === "edit"
@@ -672,21 +745,36 @@ export function CardTransactionsPage({
         queryKey: ["card_transaction", res.transaction.id],
       });
 
+      const nextChainIds = Array.from(new Set([...chainRecordIds, res.transaction.id]));
+
       if (view === "new" && continueChain && !finishChain) {
-        setDescription("");
-        setComment("");
+        setChainRecordIds(nextChainIds);
         setPriceCents(0);
         setPendingFiles([]);
-        setDraftLineItems([]);
-        setDraftExchanges({});
+        setInstallmentPriceOverrides({});
+        setInstallmentDateOverrides({});
+        setInstallmentPeriodOverrides({});
+        if (!isDuplicateMode) {
+          setDescription("");
+          setComment("");
+          setInstallmentsCount("1");
+          setFormCategoryIds([]);
+          setFormEntityIds([]);
+          setSplitMode(false);
+          setDraftLineItems([]);
+          setDraftExchanges({});
+        }
         return;
       }
 
-      navigate(
-        formCardId
-          ? `/card-transactions?user_card_id=${formCardId}`
-          : "/card-transactions",
-      );
+      const params = new URLSearchParams();
+      if (formCardId) params.set("user_card_id", formCardId);
+      if (view === "new" && (chainRecordIds.length > 0 || finishChain)) {
+        params.set("card_transaction_ids", nextChainIds.join(","));
+      }
+      setChainRecordIds([]);
+      const qs = params.toString();
+      navigate(qs ? `/card-transactions?${qs}` : "/card-transactions");
     },
     onError: handleApiError,
   });
@@ -810,10 +898,16 @@ export function CardTransactionsPage({
       isNonCredit: isFormNonCredit,
       dueDateDay: selectedFormCard?.due_date_day,
       daysUntilDueDate: selectedFormCard?.days_until_due_date,
-    }).map((inst) => ({
-      ...inst,
-      priceCents: installmentPriceOverrides[inst.key] ?? inst.priceCents,
-    }));
+    }).map((inst) => {
+      const periodOverride = installmentPeriodOverrides[inst.key];
+      return {
+        ...inst,
+        priceCents: installmentPriceOverrides[inst.key] ?? inst.priceCents,
+        date: installmentDateOverrides[inst.key] ?? inst.date,
+        month: periodOverride ? periodOverride.month : inst.month,
+        year: periodOverride ? periodOverride.year : inst.year,
+      };
+    });
 
     const quickJumpFields: QuickJumpField[] = [
       {
@@ -1071,6 +1165,8 @@ export function CardTransactionsPage({
                   onChange={(e) => {
                     setInstallmentsCount(e.target.value);
                     setInstallmentPriceOverrides({});
+                    setInstallmentDateOverrides({});
+                    setInstallmentPeriodOverrides({});
                   }}
                   className="w-10 min-w-0 flex-1 bg-transparent px-1.5 text-center font-mono text-sm font-semibold text-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:text-slate-100"
                 />
@@ -1130,6 +1226,18 @@ export function CardTransactionsPage({
                 setInstallmentPriceOverrides((prev) => ({
                   ...prev,
                   [key]: nextCents,
+                }))
+              }
+              onChangeItemDate={(key, nextDateTime) =>
+                setInstallmentDateOverrides((prev) => ({
+                  ...prev,
+                  [key]: nextDateTime,
+                }))
+              }
+              onChangeItemMonthYear={(key, nextMonth, nextYear) =>
+                setInstallmentPeriodOverrides((prev) => ({
+                  ...prev,
+                  [key]: { month: nextMonth, year: nextYear },
                 }))
               }
             />
@@ -2148,6 +2256,27 @@ export function CardTransactionsPage({
               ]}
             />
           </div>
+
+          {filterCardTxIds.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setFilterCardTxIds([]);
+                const params = new URLSearchParams(urlSearch ?? window.location.search);
+                params.delete("card_transaction_ids");
+                const qs = params.toString();
+                navigate(qs ? `/card-transactions?${qs}` : "/card-transactions");
+              }}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
+            >
+              <span>
+                {isPt
+                  ? `Cadeia (${filterCardTxIds.length} transações)`
+                  : `Chain (${filterCardTxIds.length} transactions)`}
+              </span>
+              <span aria-hidden="true">×</span>
+            </button>
+          )}
 
           {effectiveActiveMonthYears.length > 0 && (
             <div className="flex flex-wrap items-center gap-1">

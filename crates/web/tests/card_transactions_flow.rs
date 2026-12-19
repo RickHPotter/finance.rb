@@ -707,3 +707,132 @@ async fn card_installment_index_filters_sorts_and_pay_in_advance() {
 
     cleanup(&pool, seeded.user_id).await;
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn parity_time_unpaid_default_custom_installments_and_chain_filter() {
+    let config = test_config();
+    let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
+    let seeded = seed_user_with_cards(&pool, &config.jwt_secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+
+    let today_br = finance_domain::now_brasilia().date_naive();
+    let today_with_time = format!("{today_br}T16:02");
+
+    // 1. Create a credit card transaction for today at 16:02 — installments default to unpaid and keep 16:02
+    let (create_status, tx1) = post_json(
+        &app,
+        "/api/v1/card_transactions",
+        &seeded.token,
+        serde_json::json!({
+            "user_card_id": seeded.credit_card_id,
+            "description": "Chain One",
+            "date": today_with_time,
+            "price": -1000,
+            "installments_count": 1
+        }),
+    )
+    .await;
+    assert_eq!(create_status, StatusCode::CREATED);
+    let tx1_id = tx1["transaction"]["id"].as_i64().unwrap();
+    assert_eq!(tx1["transaction"]["paid"], false);
+    assert_eq!(tx1["transaction"]["date"], today_with_time);
+    assert_eq!(tx1["installments"].as_array().unwrap().len(), 1);
+    assert_eq!(tx1["installments"][0]["paid"], false);
+    assert!(
+        tx1["installments"][0]["date"]
+            .as_str()
+            .unwrap()
+            .ends_with("T16:02"),
+        "expected installment time 16:02, got {}",
+        tx1["installments"][0]["date"]
+    );
+
+    // 2. Expand 1 installment -> 2 installments with custom month/year/date/time/price
+    let inst1_id = tx1["installments"][0]["id"].as_i64().unwrap();
+    let inst1_month = tx1["installments"][0]["month"].as_i64().unwrap();
+    let inst1_year = tx1["installments"][0]["year"].as_i64().unwrap();
+    let (next_month, next_year) = if inst1_month == 12 {
+        (1, inst1_year + 1)
+    } else {
+        (inst1_month + 1, inst1_year)
+    };
+    let next_date = format!("{next_year:04}-{next_month:02}-15T16:05");
+
+    let (upd_status, updated) = patch_json(
+        &app,
+        &format!("/api/v1/card_transactions/{tx1_id}"),
+        &seeded.token,
+        Some(serde_json::json!({
+            "installments": [
+                {
+                    "id": inst1_id,
+                    "number": 1,
+                    "date": today_with_time,
+                    "month": inst1_month,
+                    "year": inst1_year,
+                    "price": -500
+                },
+                {
+                    "number": 2,
+                    "date": next_date,
+                    "month": next_month,
+                    "year": next_year,
+                    "price": -500
+                }
+            ]
+        })),
+    )
+    .await;
+    assert_eq!(upd_status, StatusCode::OK);
+    assert_eq!(updated["transaction"]["card_installments_count"], 2);
+    let upd_insts = updated["installments"].as_array().unwrap();
+    assert_eq!(upd_insts.len(), 2);
+    assert_eq!(upd_insts[0]["price"], -500);
+    assert_eq!(upd_insts[1]["price"], -500);
+    assert_eq!(upd_insts[1]["month"], next_month);
+    assert_eq!(upd_insts[1]["year"], next_year);
+    assert!(upd_insts[1]["date"].as_str().unwrap().ends_with("T16:05"));
+    assert!(upd_insts[1]["cash_transaction_id"].as_i64().is_some());
+
+    // 3. Create a second transaction with 2 installments for today at 16:00 and verify chain filter
+    let (_, tx2) = post_json(
+        &app,
+        "/api/v1/card_transactions",
+        &seeded.token,
+        serde_json::json!({
+            "user_card_id": seeded.credit_card_id,
+            "description": "Chain Two",
+            "date": format!("{today_br}T16:00"),
+            "price": -2000,
+            "installments_count": 2
+        }),
+    )
+    .await;
+    let tx2_id = tx2["transaction"]["id"].as_i64().unwrap();
+    assert_eq!(tx2["installments"][0]["paid"], false);
+    assert_eq!(tx2["installments"][1]["paid"], false);
+
+    // Filter strictly by tx1_id
+    let (_, filtered) = get_json(
+        &app,
+        &format!("/api/v1/card_installments?card_transaction_ids={tx1_id}"),
+        &seeded.token,
+    )
+    .await;
+    let rows = filtered["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r["card_transaction_id"] == tx1_id));
+
+    // 4. Delete tx2 immediately — succeeds because installments defaulted to unpaid
+    let del_tx2 = Request::builder()
+        .method("DELETE")
+        .uri(format!("/api/v1/card_transactions/{tx2_id}"))
+        .header("authorization", format!("Bearer {}", seeded.token))
+        .body(Body::empty())
+        .unwrap();
+    let del_resp = app.clone().oneshot(del_tx2).await.unwrap();
+    assert_eq!(del_resp.status(), StatusCode::NO_CONTENT);
+
+    cleanup(&pool, seeded.user_id).await;
+}

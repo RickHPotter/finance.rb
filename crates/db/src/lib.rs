@@ -41,12 +41,12 @@ pub use repos::budgets::{
 };
 pub use repos::card_transactions::{
     CardInstallmentIndexFilter, CardInstallmentIndexResult, CardInstallmentIndexRow,
-    CardInstallmentRecord, CardTransactionFilter, CardTransactionLinksRecord,
-    CardTransactionRecord, CardTransactionShowExtras, CardTxError, CreateCardTransactionInput,
-    InvoiceCashSummaryRecord, LinkedRecordRef, MonthYearCount, PayCardInAdvanceInput,
-    PayInAdvanceWindow, TxCategoryChip, TxEntityChip, TxLineItemChip, TypedLinkedRecordRef,
-    UpdateCardTransactionInput, create_card_transaction, delete_card_transaction,
-    fetch_allocations_for_tx_ids, fetch_card_allocations_for_tx_ids,
+    CardInstallmentMutationInput, CardInstallmentRecord, CardTransactionFilter,
+    CardTransactionLinksRecord, CardTransactionRecord, CardTransactionShowExtras, CardTxError,
+    CreateCardTransactionInput, InvoiceCashSummaryRecord, LinkedRecordRef, MonthYearCount,
+    PayCardInAdvanceInput, PayInAdvanceWindow, TxCategoryChip, TxEntityChip, TxLineItemChip,
+    TypedLinkedRecordRef, UpdateCardTransactionInput, create_card_transaction,
+    delete_card_transaction, fetch_allocations_for_tx_ids, fetch_card_allocations_for_tx_ids,
     fetch_card_transaction_show_extras, find_card_transaction_with_installments,
     list_card_installment_index, list_card_transactions, pay_card_in_advance,
     toggle_card_installment_paid, update_card_transaction,

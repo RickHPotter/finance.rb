@@ -22,21 +22,44 @@ function clampedUtcDate(year: number, month: number, day: number): Date {
   return new Date(Date.UTC(year, month - 1, Math.min(Math.max(1, day), lastDay)));
 }
 
+function addMonthsToYearMonth(
+  year: number,
+  month: number,
+  offsetMonths: number,
+): { month: number; year: number } {
+  const dt = new Date(Date.UTC(year, month - 1 + offsetMonths, 1));
+  return {
+    month: dt.getUTCMonth() + 1,
+    year: dt.getUTCFullYear(),
+  };
+}
+
+function splitDateAndTime(raw: string): { datePart: string; timePart: string } {
+  const [datePart, rest] = raw.split("T");
+  const timePart = rest ? rest.slice(0, 5) : "12:00";
+  return {
+    datePart: datePart || new Date().toISOString().slice(0, 10),
+    timePart: /^\d{2}:\d{2}$/.test(timePart) ? timePart : "12:00",
+  };
+}
+
 function addMonthsToIso(
   isoDate: string,
   offsetMonths: number,
   fixedDay?: number | null,
 ): { date: string; month: number; year: number } {
-  const dateOnly = isoDate.split("T")[0] || new Date().toISOString().slice(0, 10);
-  const [y, m, d] = dateOnly.split("-").map(Number);
+  const { datePart, timePart } = splitDateAndTime(isoDate);
+  const hasTime = isoDate.includes("T");
+  const [y, m, d] = datePart.split("-").map(Number);
   const baseYear = Number.isFinite(y) ? y : new Date().getUTCFullYear();
   const baseMonth = Number.isFinite(m) ? m : new Date().getUTCMonth() + 1;
   const baseDay = fixedDay && fixedDay >= 1 ? fixedDay : Number.isFinite(d) ? d : 1;
 
   const dt = new Date(Date.UTC(baseYear, baseMonth - 1 + offsetMonths, 1));
   const finalDt = clampedUtcDate(dt.getUTCFullYear(), dt.getUTCMonth() + 1, baseDay);
+  const isoDay = finalDt.toISOString().slice(0, 10);
   return {
-    date: finalDt.toISOString().slice(0, 10),
+    date: hasTime ? `${isoDay}T${timePart}` : isoDay,
     month: finalDt.getUTCMonth() + 1,
     year: finalDt.getUTCFullYear(),
   };
@@ -112,7 +135,7 @@ export function buildInstallmentDrafts({
       .map((inst) => ({
         key: String(inst.id),
         number: inst.number,
-        date: inst.date.split("T")[0] ?? inst.date,
+        date: inst.date,
         month: inst.month,
         year: inst.year,
         priceCents: inst.price,
@@ -138,15 +161,18 @@ export function buildInstallmentDrafts({
     } else {
       for (let num = next.length + 1; num <= count; num++) {
         const prev = next.at(-1);
-        const shifted = prev
+        const shiftedDate = prev
           ? addMonthsToIso(prev.date, 1, dueDateDay)
           : addMonthsToIso(date, num - 1, dueDateDay);
+        const shiftedPeriod = prev
+          ? addMonthsToYearMonth(prev.year, prev.month, 1)
+          : { month: shiftedDate.month, year: shiftedDate.year };
         next.push({
           key: `draft-${num}`,
           number: num,
-          date: shifted.date,
-          month: shifted.month,
-          year: shifted.year,
+          date: shiftedDate.date,
+          month: shiftedPeriod.month,
+          year: shiftedPeriod.year,
           priceCents: 0,
           paid: false,
           locked: false,
@@ -213,10 +239,14 @@ export function TransactionInstallmentsSection({
   items,
   onTogglePaid,
   onChangeItemPrice,
+  onChangeItemDate,
+  onChangeItemMonthYear,
 }: {
   items: InstallmentDraftItem[];
   onTogglePaid?: (item: InstallmentDraftItem) => void;
   onChangeItemPrice?: (key: string, nextCents: number) => void;
+  onChangeItemDate?: (key: string, nextDateTime: string) => void;
+  onChangeItemMonthYear?: (key: string, nextMonth: number, nextYear: number) => void;
 }) {
   const { locale } = useAuth();
   const isPt = locale === "pt-BR";
@@ -229,17 +259,22 @@ export function TransactionInstallmentsSection({
   const resolvedItems = useMemo(
     () =>
       items.map((item) => {
+        if (onChangeItemMonthYear) {
+          return {
+            ...item,
+            locked: lockedKeys[item.key] ?? item.locked,
+          };
+        }
         const offset = monthOffsets[item.key] ?? 0;
-        const shifted = offset !== 0 ? addMonthsToIso(item.date, offset) : null;
+        const shiftedPeriod = offset !== 0 ? addMonthsToYearMonth(item.year, item.month, offset) : null;
         return {
           ...item,
-          date: shifted ? shifted.date : item.date,
-          month: shifted ? shifted.month : item.month,
-          year: shifted ? shifted.year : item.year,
+          month: shiftedPeriod ? shiftedPeriod.month : item.month,
+          year: shiftedPeriod ? shiftedPeriod.year : item.year,
           locked: lockedKeys[item.key] ?? item.locked,
         };
       }),
-    [items, lockedKeys, monthOffsets],
+    [items, lockedKeys, monthOffsets, onChangeItemMonthYear],
   );
 
   if (resolvedItems.length === 0) return null;
@@ -300,12 +335,17 @@ export function TransactionInstallmentsSection({
                   type="button"
                   disabled={inst.locked}
                   aria-label={`Previous month for installment ${inst.number}`}
-                  onClick={() =>
-                    setMonthOffsets((prev) => ({
-                      ...prev,
-                      [inst.key]: (prev[inst.key] ?? 0) - 1,
-                    }))
-                  }
+                  onClick={() => {
+                    if (onChangeItemMonthYear) {
+                      const prev = addMonthsToYearMonth(inst.year, inst.month, -1);
+                      onChangeItemMonthYear(inst.key, prev.month, prev.year);
+                    } else {
+                      setMonthOffsets((prev) => ({
+                        ...prev,
+                        [inst.key]: (prev[inst.key] ?? 0) - 1,
+                      }));
+                    }
+                  }}
                   className="cursor-pointer rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
@@ -331,12 +371,17 @@ export function TransactionInstallmentsSection({
                   type="button"
                   disabled={inst.locked}
                   aria-label={`Next month for installment ${inst.number}`}
-                  onClick={() =>
-                    setMonthOffsets((prev) => ({
-                      ...prev,
-                      [inst.key]: (prev[inst.key] ?? 0) + 1,
-                    }))
-                  }
+                  onClick={() => {
+                    if (onChangeItemMonthYear) {
+                      const next = addMonthsToYearMonth(inst.year, inst.month, 1);
+                      onChangeItemMonthYear(inst.key, next.month, next.year);
+                    } else {
+                      setMonthOffsets((prev) => ({
+                        ...prev,
+                        [inst.key]: (prev[inst.key] ?? 0) + 1,
+                      }));
+                    }
+                  }}
                   className="cursor-pointer rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <ChevronRight className="h-3.5 w-3.5" />
@@ -344,9 +389,43 @@ export function TransactionInstallmentsSection({
               </div>
 
               <div className="space-y-1">
-                <div className="rounded-sm border border-border/70 bg-muted/25 px-2 py-1 font-mono text-xs text-muted-foreground">
-                  {inst.date}
-                </div>
+                {onChangeItemDate ? (
+                  <div className="flex items-center gap-1">
+                    {(() => {
+                      const { datePart, timePart } = splitDateAndTime(inst.date);
+                      return (
+                        <>
+                          <input
+                            type="date"
+                            aria-label={`Installment ${inst.number} date`}
+                            disabled={inst.locked}
+                            value={datePart}
+                            onChange={(e) => {
+                              if (!e.target.value) return;
+                              onChangeItemDate(inst.key, `${e.target.value}T${timePart}`);
+                            }}
+                            className="h-8 min-w-0 flex-1 rounded-sm border border-border/80 bg-background px-1.5 font-mono text-[11px] text-foreground focus-visible:border-sky-500/80 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-muted/40 disabled:text-muted-foreground"
+                          />
+                          <input
+                            type="time"
+                            aria-label={`Installment ${inst.number} time`}
+                            disabled={inst.locked}
+                            value={timePart}
+                            onChange={(e) => {
+                              if (!e.target.value) return;
+                              onChangeItemDate(inst.key, `${datePart}T${e.target.value}`);
+                            }}
+                            className="h-8 w-[4.8rem] shrink-0 rounded-sm border border-border/80 bg-background px-1 font-mono text-[11px] text-foreground focus-visible:border-sky-500/80 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-muted/40 disabled:text-muted-foreground"
+                          />
+                        </>
+                      );
+                    })()}
+                  </div>
+                ) : (
+                  <div className="rounded-sm border border-border/70 bg-muted/25 px-2 py-1 font-mono text-xs text-muted-foreground">
+                    {inst.date}
+                  </div>
+                )}
                 <div className="flex items-center gap-1">
                   {onChangeItemPrice && !inst.locked ? (
                     <input

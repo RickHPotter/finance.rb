@@ -67,6 +67,17 @@ pub struct CardTransactionFilter {
 }
 
 #[derive(Debug, Clone)]
+pub struct CardInstallmentMutationInput {
+    pub id: Option<i64>,
+    pub number: i32,
+    pub date: NaiveDate,
+    pub time: Option<NaiveTime>,
+    pub month: i32,
+    pub year: i32,
+    pub price: Cents,
+}
+
+#[derive(Debug, Clone)]
 pub struct CreateCardTransactionInput {
     pub user_card_id: i64,
     pub description: String,
@@ -79,11 +90,13 @@ pub struct CreateCardTransactionInput {
     pub category_ids: Vec<i64>,
     pub entity_ids: Vec<i64>,
     pub reference_month_year: Option<(i32, i32)>,
+    pub custom_installments: Option<Vec<CardInstallmentMutationInput>>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct CardInstallmentIndexFilter {
     pub user_card_id: Option<i64>,
+    pub card_transaction_ids: Vec<i64>,
     pub year: Option<i32>,
     pub month: Option<i32>,
     pub month_years: Vec<i32>,
@@ -213,6 +226,7 @@ pub struct UpdateCardTransactionInput {
     pub category_ids: Option<Vec<i64>>,
     pub entity_ids: Option<Vec<i64>>,
     pub historical_correction_confirmation: bool,
+    pub custom_installments: Option<Vec<CardInstallmentMutationInput>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -379,11 +393,15 @@ pub async fn create_card_transaction(
     };
 
     let card_kind = CardKind::parse(&card.card_kind).unwrap_or(CardKind::Credit);
-    if card_kind != CardKind::Credit && input.installments_count != 1 {
+    let custom_items = input.custom_installments.as_deref().filter(|v| !v.is_empty());
+    let effective_count = custom_items.map_or(input.installments_count, |items| {
+        u32::try_from(items.len()).unwrap_or(1)
+    });
+    if card_kind != CardKind::Credit && effective_count != 1 {
         return Ok(Err(CardTxError::NoncreditSingleInstallment));
     }
 
-    let Ok(plan) = split_installments(input.price, input.installments_count, input.date) else {
+    let Ok(plan) = split_installments(input.price, effective_count, input.date) else {
         return Ok(Err(CardTxError::InvalidInstallmentCount));
     };
 
@@ -392,7 +410,7 @@ pub async fn create_card_transaction(
     }
 
     let today = chrono::Utc::now().with_timezone(&APP_TIMEZONE).date_naive();
-    let count_i32 = i32::try_from(input.installments_count).unwrap_or(1);
+    let count_i32 = i32::try_from(effective_count).unwrap_or(1);
     let local_time = input
         .time
         .unwrap_or_else(|| NaiveTime::from_hms_opt(12, 0, 0).unwrap_or_default());
@@ -401,20 +419,37 @@ pub async fn create_card_transaction(
     let mut tx = pool.begin().await?;
     let mut touched_cash_ids = BTreeSet::new();
 
-    let scheduled = match build_initial_schedule(
-        &mut tx,
-        &card,
-        card_kind,
-        context_id,
-        &plan,
-        input.paid,
-        today,
-        input.reference_month_year,
-    )
-    .await?
-    {
-        Ok(items) => items,
-        Err(err) => return Ok(Err(err)),
+    let scheduled = if let Some(items) = custom_items {
+        match build_custom_initial_schedule(
+            &mut tx,
+            &card,
+            card_kind,
+            context_id,
+            items,
+            local_time,
+            input.paid,
+        )
+        .await?
+        {
+            Ok(items) => items,
+            Err(err) => return Ok(Err(err)),
+        }
+    } else {
+        match build_initial_schedule(
+            &mut tx,
+            &card,
+            card_kind,
+            context_id,
+            &plan,
+            local_time,
+            input.paid,
+            input.reference_month_year,
+        )
+        .await?
+        {
+            Ok(items) => items,
+            Err(err) => return Ok(Err(err)),
+        }
     };
 
     let parent_month = scheduled
@@ -498,11 +533,69 @@ pub async fn create_card_transaction(
 struct ScheduledCardInstallment {
     number: i32,
     date: NaiveDate,
+    time: NaiveTime,
     month: i32,
     year: i32,
     price: i32,
     paid: bool,
     reference_due_date: Option<NaiveDate>,
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn build_custom_initial_schedule(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    card: &UserCardRecord,
+    card_kind: CardKind,
+    context_id: i64,
+    items: &[CardInstallmentMutationInput],
+    fallback_time: NaiveTime,
+    explicit_paid: Option<bool>,
+) -> Result<Result<Vec<ScheduledCardInstallment>, CardTxError>, DbError> {
+    let mut scheduled = Vec::with_capacity(items.len());
+    let paid = explicit_paid.unwrap_or(false);
+    for (idx, item) in items.iter().enumerate() {
+        let inst_price = cents_to_pg(item.price).map_err(|_| DbError::InvalidPoolSetting {
+            detail: "card installment price overflow",
+        })?;
+        let number = i32::try_from(idx + 1).unwrap_or(1);
+        let time = item.time.unwrap_or(fallback_time);
+        if card_kind == CardKind::Credit {
+            let reference = match find_or_create_reference_for_month_year_tx(
+                tx,
+                card,
+                context_id,
+                item.year,
+                item.month,
+            )
+            .await?
+            {
+                Ok(r) => r,
+                Err(err) => return Ok(Err(err)),
+            };
+            scheduled.push(ScheduledCardInstallment {
+                number,
+                date: item.date,
+                time,
+                month: reference.month,
+                year: reference.year,
+                price: inst_price,
+                paid,
+                reference_due_date: Some(reference.reference_date),
+            });
+        } else {
+            scheduled.push(ScheduledCardInstallment {
+                number,
+                date: item.date,
+                time,
+                month: item.month,
+                year: item.year,
+                price: inst_price,
+                paid,
+                reference_due_date: None,
+            });
+        }
+    }
+    Ok(Ok(scheduled))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -512,8 +605,8 @@ async fn build_initial_schedule(
     card_kind: CardKind,
     context_id: i64,
     plan: &[finance_domain::InstallmentPlanItem],
+    local_time: NaiveTime,
     explicit_paid: Option<bool>,
-    today: NaiveDate,
     reference_month_year: Option<(i32, i32)>,
 ) -> Result<Result<Vec<ScheduledCardInstallment>, CardTxError>, DbError> {
     let mut scheduled = Vec::with_capacity(plan.len());
@@ -521,7 +614,8 @@ async fn build_initial_schedule(
         let inst_price = cents_to_pg(item.price).map_err(|_| DbError::InvalidPoolSetting {
             detail: "card installment price overflow",
         })?;
-        let paid = default_paid_for_date(item.date, explicit_paid, today);
+        // Match Rails CardInstallment/CardTransaction: card installments default to unpaid on create.
+        let paid = explicit_paid.unwrap_or(false);
 
         let override_ym = reference_month_year.map(|(base_y, base_m)| {
             let base = NaiveDate::from_ymd_opt(base_y, u32::try_from(base_m).unwrap_or(1), 1)
@@ -547,6 +641,7 @@ async fn build_initial_schedule(
             scheduled.push(ScheduledCardInstallment {
                 number: i32::try_from(item.number).unwrap_or(1),
                 date: item.date,
+                time: local_time,
                 month: reference.month,
                 year: reference.year,
                 price: inst_price,
@@ -563,6 +658,7 @@ async fn build_initial_schedule(
             scheduled.push(ScheduledCardInstallment {
                 number: i32::try_from(item.number).unwrap_or(1),
                 date: item.date,
+                time: local_time,
                 month: inst_month,
                 year: inst_year,
                 price: inst_price,
@@ -603,10 +699,7 @@ async fn insert_scheduled_card_installments_tx(
             None
         };
 
-        let inst_ts = item
-            .date
-            .and_hms_opt(12, 0, 0)
-            .unwrap_or_else(|| item.date.and_hms_opt(0, 0, 0).unwrap_or_default());
+        let inst_ts = brasilia_naive_to_utc_naive(item.date.and_time(item.time));
 
         sqlx::query(
             "INSERT INTO installments \
@@ -722,34 +815,62 @@ pub async fn update_card_transaction(
         .filter_map(|i| i.cash_transaction_id)
         .collect();
 
-    if let Err(err) = maybe_resplit_card_installments_tx(
-        &mut tx,
-        existing.id,
-        existing.price,
-        input.price,
-        next_date,
-        &installments,
-    )
-    .await?
-    {
-        return Ok(Some(Err(err)));
-    }
+    let mut override_price_and_count: Option<(i32, i32)> = None;
+    if let Some(custom_items) = input.custom_installments.as_deref() {
+        if custom_items.is_empty() {
+            return Ok(Some(Err(CardTxError::InvalidInstallmentCount)));
+        }
+        if target_kind != CardKind::Credit && custom_items.len() != 1 {
+            return Ok(Some(Err(CardTxError::NoncreditSingleInstallment)));
+        }
+        match apply_custom_card_installments_tx(
+            &mut tx,
+            existing.id,
+            &installments,
+            custom_items,
+            &target_card,
+            target_kind,
+            context_id,
+            next_time,
+            input.historical_correction_confirmation,
+            today,
+            &mut touched_cash_ids,
+        )
+        .await?
+        {
+            Ok(summary) => override_price_and_count = Some(summary),
+            Err(err) => return Ok(Some(Err(err))),
+        }
+    } else {
+        if let Err(err) = maybe_resplit_card_installments_tx(
+            &mut tx,
+            existing.id,
+            existing.price,
+            input.price,
+            next_date,
+            &installments,
+        )
+        .await?
+        {
+            return Ok(Some(Err(err)));
+        }
 
-    if let Err(err) = apply_card_date_and_projection_updates_tx(
-        &mut tx,
-        &installments,
-        &propagated,
-        &target_card,
-        target_kind,
-        context_id,
-        input.user_card_id.is_some() && target_card.id != existing.user_card_id,
-        input.historical_correction_confirmation,
-        today,
-        &mut touched_cash_ids,
-    )
-    .await?
-    {
-        return Ok(Some(Err(err)));
+        if let Err(err) = apply_card_date_and_projection_updates_tx(
+            &mut tx,
+            &installments,
+            &propagated,
+            &target_card,
+            target_kind,
+            context_id,
+            input.user_card_id.is_some() && target_card.id != existing.user_card_id,
+            input.historical_correction_confirmation,
+            today,
+            &mut touched_cash_ids,
+        )
+        .await?
+        {
+            return Ok(Some(Err(err)));
+        }
     }
 
     replace_card_allocations_tx(
@@ -759,6 +880,11 @@ pub async fn update_card_transaction(
         input.entity_ids.as_deref(),
     )
     .await?;
+
+    let final_price_override = override_price_and_count
+        .map(|(sum_price, _)| sum_price)
+        .or_else(|| input.price.and_then(|p| cents_to_pg(p).ok()));
+    let final_count_override = override_price_and_count.map(|(_, count)| count);
 
     finalize_card_tx_update_tx(
         &mut tx,
@@ -771,6 +897,8 @@ pub async fn update_card_transaction(
         next_comment.as_deref(),
         next_date_ts,
         next_date,
+        final_price_override,
+        final_count_override,
         touched_cash_ids,
     )
     .await?;
@@ -802,6 +930,146 @@ pub async fn update_card_transaction(
     Ok(refreshed.map(Ok))
 }
 
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+async fn apply_custom_card_installments_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    card_transaction_id: i64,
+    existing_installments: &[CardInstallmentRecord],
+    custom_items: &[CardInstallmentMutationInput],
+    target_card: &UserCardRecord,
+    target_kind: CardKind,
+    context_id: i64,
+    fallback_time: NaiveTime,
+    historical_correction_confirmation: bool,
+    today: NaiveDate,
+    touched_cash_ids: &mut BTreeSet<i64>,
+) -> Result<Result<(i32, i32), CardTxError>, DbError> {
+    let existing_by_id: HashMap<i64, &CardInstallmentRecord> = existing_installments
+        .iter()
+        .map(|inst| (inst.id, inst))
+        .collect();
+    let keep_ids: BTreeSet<i64> = custom_items.iter().filter_map(|i| i.id).collect();
+
+    for inst in existing_installments {
+        if !keep_ids.contains(&inst.id) {
+            if inst.paid.unwrap_or(false) && !historical_correction_confirmation {
+                return Ok(Err(CardTxError::PaidHistoryLocked));
+            }
+            if let Some(old_cash_id) = inst.cash_transaction_id {
+                touched_cash_ids.insert(old_cash_id);
+            }
+            sqlx::query("DELETE FROM installments WHERE id = $1")
+                .bind(inst.id)
+                .execute(&mut **tx)
+                .await?;
+        }
+    }
+
+    let new_count = i32::try_from(custom_items.len()).unwrap_or(1);
+    let mut total_price: i64 = 0;
+
+    for (idx, item) in custom_items.iter().enumerate() {
+        let number = i32::try_from(idx + 1).unwrap_or(1);
+        let inst_price = cents_to_pg(item.price).map_err(|_| DbError::InvalidPoolSetting {
+            detail: "card installment price overflow",
+        })?;
+        total_price += i64::from(inst_price);
+        let inst_time = item.time.unwrap_or(fallback_time);
+        let inst_ts = brasilia_naive_to_utc_naive(item.date.and_time(inst_time));
+
+        let existing_match = item.id.and_then(|id| existing_by_id.get(&id).copied());
+        let is_paid = existing_match.is_some_and(|e| e.paid.unwrap_or(false));
+
+        if is_paid && !historical_correction_confirmation {
+            if let Some(existing_inst) = existing_match {
+                sqlx::query(
+                    "UPDATE installments SET number = $1, card_installments_count = $2, updated_at = NOW() WHERE id = $3",
+                )
+                .bind(number)
+                .bind(new_count)
+                .bind(existing_inst.id)
+                .execute(&mut **tx)
+                .await?;
+            }
+            continue;
+        }
+
+        let (eff_month, eff_year, next_cash_id) = if target_kind == CardKind::Credit {
+            let reference = match find_or_create_reference_for_month_year_tx(
+                tx,
+                target_card,
+                context_id,
+                item.year,
+                item.month,
+            )
+            .await?
+            {
+                Ok(r) => r,
+                Err(err) => return Ok(Err(err)),
+            };
+            let cid = find_or_create_unpaid_projection_cash_tx(
+                tx,
+                target_card,
+                context_id,
+                reference.month,
+                reference.year,
+                reference.reference_date,
+                today,
+            )
+            .await?;
+            touched_cash_ids.insert(cid);
+            (reference.month, reference.year, Some(cid))
+        } else {
+            (item.month, item.year, None)
+        };
+
+        if let Some(existing_inst) = existing_match {
+            if let Some(old_cash_id) = existing_inst.cash_transaction_id {
+                touched_cash_ids.insert(old_cash_id);
+            }
+            sqlx::query(
+                "UPDATE installments \
+                 SET number = $1, date = $2, month = $3, year = $4, price = $5, \
+                     card_installments_count = $6, cash_transaction_id = $7, updated_at = NOW() \
+                 WHERE id = $8",
+            )
+            .bind(number)
+            .bind(inst_ts)
+            .bind(eff_month)
+            .bind(eff_year)
+            .bind(inst_price)
+            .bind(new_count)
+            .bind(next_cash_id)
+            .bind(existing_inst.id)
+            .execute(&mut **tx)
+            .await?;
+        } else {
+            sqlx::query(
+                "INSERT INTO installments \
+                    (installment_type, card_transaction_id, cash_transaction_id, number, date, \
+                     month, year, starting_price, price, paid, card_installments_count, created_at, updated_at) \
+                 VALUES \
+                    ('CardInstallment', $1, $2, $3, $4, $5, $6, $7, $7, false, $8, NOW(), NOW())",
+            )
+            .bind(card_transaction_id)
+            .bind(next_cash_id)
+            .bind(number)
+            .bind(inst_ts)
+            .bind(eff_month)
+            .bind(eff_year)
+            .bind(inst_price)
+            .bind(new_count)
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
+
+    let final_price_i32 = i32::try_from(total_price).map_err(|_| DbError::InvalidPoolSetting {
+        detail: "card transaction total price overflow",
+    })?;
+    Ok(Ok((final_price_i32, new_count)))
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn finalize_card_tx_update_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -814,6 +1082,8 @@ async fn finalize_card_tx_update_tx(
     next_comment: Option<&str>,
     next_date_ts: NaiveDateTime,
     next_date: NaiveDate,
+    final_price_override: Option<i32>,
+    final_count_override: Option<i32>,
     touched_cash_ids: BTreeSet<i64>,
 ) -> Result<(), DbError> {
     let (next_month, next_year) =
@@ -821,8 +1091,11 @@ async fn finalize_card_tx_update_tx(
 
     sqlx::query(
         "UPDATE card_transactions \
-         SET user_card_id = $1, description = $2, comment = $3, date = $4, month = $5, year = $6, updated_at = NOW() \
-         WHERE id = $7",
+         SET user_card_id = $1, description = $2, comment = $3, date = $4, month = $5, year = $6, \
+             price = COALESCE($7, price), \
+             card_installments_count = COALESCE($8, card_installments_count), \
+             updated_at = NOW() \
+         WHERE id = $9",
     )
     .bind(target_card_id)
     .bind(next_description)
@@ -830,6 +1103,8 @@ async fn finalize_card_tx_update_tx(
     .bind(next_date_ts)
     .bind(next_month)
     .bind(next_year)
+    .bind(final_price_override)
+    .bind(final_count_override)
     .bind(card_transaction_id)
     .execute(&mut **tx)
     .await?;
@@ -2041,6 +2316,7 @@ async fn validate_update_card_allocations(
         category_ids: input.category_ids.clone().unwrap_or_default(),
         entity_ids: input.entity_ids.clone().unwrap_or_default(),
         reference_month_year: None,
+        custom_installments: None,
     };
     validate_card_allocations(pool, user_id, target_kind, &validation_probe).await
 }
@@ -2395,6 +2671,12 @@ pub async fn list_card_installment_index(
     } else {
         Some(&filter.entity_ids)
     };
+    let tx_ids_filter: Option<&[i64]> = if filter.card_transaction_ids.is_empty() {
+        None
+    } else {
+        Some(&filter.card_transaction_ids)
+    };
+    let bypass_period_filter = filter.all_month_years || tx_ids_filter.is_some();
     let from_ct_price = filter.from_ct_price.and_then(|c| cents_to_pg(c).ok());
     let to_ct_price = filter.to_ct_price.and_then(|c| cents_to_pg(c).ok());
     let from_price = filter.from_price.and_then(|c| cents_to_pg(c).ok());
@@ -2460,6 +2742,7 @@ pub async fn list_card_installment_index(
                  AND etb.exchanges_count > 0 \
              )) \
            )) \
+           AND ($15::bigint[] IS NULL OR ct.id = ANY($15)) \
          {order_clause}"
     );
 
@@ -2478,6 +2761,7 @@ pub async fn list_card_installment_index(
         .bind(filter.from_installments_count)
         .bind(filter.to_installments_count)
         .bind(exchange_bound)
+        .bind(tx_ids_filter)
         .fetch_all(pool)
         .await?;
 
@@ -2513,7 +2797,7 @@ pub async fn list_card_installment_index(
     )
     .await?;
 
-    let mut active_month_years = if filter.all_month_years {
+    let mut active_month_years = if bypass_period_filter {
         Vec::new()
     } else if !filter.month_years.is_empty() {
         filter.month_years.clone()
@@ -2530,7 +2814,7 @@ pub async fn list_card_installment_index(
         .into_iter()
         .filter(|row| {
             let my = row.year * 100 + row.month;
-            if filter.all_month_years {
+            if bypass_period_filter {
                 return true;
             }
             if !month_year_set.is_empty() {

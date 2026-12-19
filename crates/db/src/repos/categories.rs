@@ -10,8 +10,8 @@ use thiserror::Error;
 
 use crate::pool::DbError;
 use crate::repos::audits::{
-    BeginAuditOperationInput, RecordAuditVersionInput, begin_audit_operation_tx,
-    record_audit_version_tx,
+    BeginAuditOperationInput, RecordAuditVersionInput, SimpleAuditEntry, begin_audit_operation_tx,
+    record_audit_version_tx, record_simple_audit_tx,
 };
 use crate::repos::cash_transactions::recalculate_context_balances_tx;
 
@@ -264,6 +264,26 @@ pub async fn create_category_detailed(
         Err(e) => return Err(DbError::Sqlx(e)),
     };
 
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: None,
+            action: "create_category",
+            item_type: "Category",
+            item_id: new_id,
+            event: AuditEventKind::Create,
+            object: None,
+            object_changes: Some(json!({
+                "id": new_id,
+                "category_name": trimmed,
+                "colour": assessment.background,
+                "parent_category_id": input.parent_category_id,
+            })),
+        },
+    )
+    .await?;
+
     tx.commit().await?;
     let created = find_category_detailed(pool, user_id, new_id)
         .await?
@@ -273,6 +293,7 @@ pub async fn create_category_detailed(
     Ok(Ok(created))
 }
 
+#[allow(clippy::too_many_lines)]
 pub async fn update_category(
     pool: &PgPool,
     user_id: i64,
@@ -372,6 +393,34 @@ pub async fn update_category(
             .execute(&mut *tx)
             .await?;
     }
+
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: None,
+            action: "update_category",
+            item_type: "Category",
+            item_id: category_id,
+            event: AuditEventKind::Update,
+            object: Some(json!({
+                "id": category_id,
+                "category_name": existing.category_name,
+                "colour": existing.colour,
+                "text_colour_mode": existing.text_colour_mode,
+                "text_colour": existing.text_colour,
+                "parent_category_id": existing.parent_category_id,
+                "active": existing.active,
+            })),
+            object_changes: Some(json!({
+                "category_name": [existing.category_name, next_name],
+                "colour": [existing.colour, assessment.background],
+                "parent_category_id": [existing.parent_category_id, next_parent],
+                "active": [existing.active, next_active],
+            })),
+        },
+    )
+    .await?;
 
     tx.commit().await?;
     let detail = find_category_detailed(pool, user_id, category_id)
