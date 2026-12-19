@@ -104,25 +104,25 @@ Mirrors Rails `app/views/subscriptions/form.rb` using `FormScreenShell` (`mode`:
 
 ---
 
-D1
-Check ruby on rails version and keep updating this after our small improvements.
+D1 (N/A)
+No `#new`/`#edit` form.
 
-D2
-Check ruby on rails version and keep updating this after our small improvements.
+D2 (DONE)
+Mirrors Rails `app/views/contexts/new.rb` using `FormScreenShell` (`mode="new"`), `OutdoorInput` (context name), `AutoGrowTextarea` (description), **Clone from** `Select`, and `FormActionRow`.
 
-D3
-Check ruby on rails version and keep updating this after our small improvements.
+D3 (N/A)
+No `#new`/`#edit` form.
 
-D4
-Check ruby on rails version and keep updating this after our small improvements.
+D4 (N/A)
+No `#new`/`#edit` form.
 
 ---
 
 E1
 Check ruby on rails version and keep updating this after our small improvements.
 
-E2
-Check ruby on rails version and keep updating this after our small improvements.
+E2 (N/A)
+No `#new`/`#edit` form.
 
-E3
-Check ruby on rails version and keep updating this after our small improvements.
+E3 (N/A)
+No `#new`/`#edit` form.

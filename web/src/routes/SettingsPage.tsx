@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Camera, Globe2, Layers, Mail, Trash2, User as UserIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { AutoGrowTextarea, FormActionRow, OutdoorInput } from "@/components/FormPrimitives";
 import { FormScreenShell, IndexActionLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -96,6 +97,7 @@ export function SettingsPage({
   >("card_installment_date");
 
   const [newContextName, setNewContextName] = useState("");
+  const [newContextDescription, setNewContextDescription] = useState("");
   const [sourceContextId, setSourceContextId] = useState<string>("");
   const [sourceContextInit, setSourceContextInit] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -268,11 +270,13 @@ export function SettingsPage({
   };
 
   const createContextMutation = useMutation({
-    mutationFn: (payload: { name: string; source_context_id: number | null }) =>
+    mutationFn: (payload: { name: string; description?: string; source_context_id: number | null }) =>
       createContext(payload),
     onSuccess: async () => {
       setErrorText(null);
       setNewContextName("");
+      setNewContextDescription("");
+      notifySuccess(isPt ? "Contexto criado." : "Context created.");
       await queryClient.invalidateQueries({ queryKey: ["contexts"] });
       if (view === "new") navigate("/contexts");
     },
@@ -289,6 +293,7 @@ export function SettingsPage({
     if (newContextName.trim()) {
       createContextMutation.mutate({
         name: newContextName.trim(),
+        description: newContextDescription.trim() || undefined,
         source_context_id: sourceContextId ? Number(sourceContextId) : null,
       });
     }
@@ -305,19 +310,27 @@ export function SettingsPage({
       },
     ];
     return (
-      <FormScreenShell title={t.createContext} backTo="/contexts" errorText={errorText}>
-        <form className="flex flex-wrap items-end gap-3" onSubmit={handleCreateContext}>
-          <div className="min-w-[240px] flex-1 space-y-1">
-            <Label htmlFor="new-context-name">{t.newContextPlaceholder}</Label>
-            <Input
-              id="new-context-name"
-              placeholder={t.newContextPlaceholder}
-              value={newContextName}
-              onChange={(e) => setNewContextName(e.target.value)}
-              required
-            />
-          </div>
-          <div className="min-w-[220px] space-y-1">
+      <FormScreenShell mode="new" backTo="/contexts" errorText={errorText}>
+        <form className="space-y-4" onSubmit={handleCreateContext}>
+          <OutdoorInput
+            id="new-context-name"
+            aria-label={t.newContextPlaceholder}
+            placeholder={t.newContextPlaceholder}
+            value={newContextName}
+            onChange={(e) => setNewContextName(e.target.value)}
+            autoFocus
+            required
+          />
+
+          <AutoGrowTextarea
+            id="new-context-description"
+            aria-label={isPt ? "Descrição" : "Description"}
+            placeholder={isPt ? "Descrição..." : "Description..."}
+            value={newContextDescription}
+            onChange={(e) => setNewContextDescription(e.target.value)}
+          />
+
+          <div className="space-y-1">
             <Label>{isPt ? "Clonar de" : "Clone from"}</Label>
             <Select
               ariaLabel={isPt ? "Clonar de" : "Clone from"}
@@ -325,11 +338,14 @@ export function SettingsPage({
               value={sourceContextId}
               onValueChange={setSourceContextId}
               options={cloneOptions}
+              triggerClassName="rounded-sm"
             />
           </div>
-          <Button type="submit" disabled={createContextMutation.isPending}>
-            {t.createContext}
-          </Button>
+
+          <FormActionRow
+            submitting={createContextMutation.isPending}
+            submitLabel={t.createContext}
+          />
         </form>
       </FormScreenShell>
     );
