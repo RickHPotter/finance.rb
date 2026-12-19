@@ -5,6 +5,17 @@ on:
     branches: ["**"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: "Backend API base URL baked into the desktop bundle"
+        required: false
+        default: "https://rust.30fev.com"
+        type: string
+      release_tag:
+        description: "GitHub Release tag (defaults to desktop-build-<run_number>)"
+        required: false
+        default: ""
+        type: string
 
 env:
   CARGO_TERM_COLOR: always
@@ -186,6 +197,8 @@ jobs:
         run: cargo install tauri-cli --version "^2" --locked
 
       - name: Build Tauri bundles
+        env:
+          VITE_API_BASE_URL: ${{ inputs.api_base_url || 'https://rust.30fev.com' }}
         run: cargo tauri build
 
       - name: Upload desktop installers
@@ -197,3 +210,51 @@ jobs:
             src-tauri/target/release/bundle/appimage/*.AppImage
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/bundle/msi/*.msi
+
+  publish-desktop-release:
+    name: "Publish GitHub Release"
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    needs: [desktop-release]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download built desktop installers
+        uses: actions/download-artifact@v8
+        with:
+          pattern: finance-desktop-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG_INPUT: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [[ -n "${RELEASE_TAG_INPUT}" ]]; then
+            TAG="${RELEASE_TAG_INPUT}"
+          else
+            TAG="desktop-build-${GITHUB_RUN_NUMBER}"
+            EXTRA_ARGS+=(--prerelease)
+          fi
+
+          shopt -s nullglob
+          ASSETS=(release-assets/*)
+          if [[ "${#ASSETS[@]}" -eq 0 ]]; then
+            echo "ERROR: No desktop installer assets found in release-assets/" >&2
+            exit 1
+          fi
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${ASSETS[@]}" --clobber
+          else
+            gh release create "${TAG}" "${ASSETS[@]}" \
+              --title "${TAG}" \
+              --generate-notes \
+              "${EXTRA_ARGS[@]}"
+          fi

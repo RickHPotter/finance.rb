@@ -48,6 +48,7 @@ config/credentials.yml.enc
 .env
 .env.test
 .env.homolog
+.env.rust
 .env.development
 .env.production
 
@@ -61,3 +62,4 @@ config/credentials.yml.enc
 /web/node_modules
 /web/dist
 /web/dev-dist
+/dist

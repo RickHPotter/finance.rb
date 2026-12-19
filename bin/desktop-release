@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: bin/desktop-release <linux|windows|all> [--local] [API_BASE_URL]
+
+Builds or fetches Tauri v2 desktop installers with VITE_API_BASE_URL baked in.
+
+Targets:
+  linux     Build .deb and .AppImage locally into dist/desktop/linux/
+  windows   Build/fetch Windows installer into dist/desktop/windows/
+              - Default: dispatch GitHub Actions workflow (rust_ci.yml) via `gh`
+              - --local: cross-compile locally via x86_64-pc-windows-gnu + NSIS
+  all       Build/fetch both Linux and Windows installers
+
+Arguments:
+  --local       Force local cross-compilation for Windows (requires mingw-w64 + nsis)
+  API_BASE_URL  Backend API base URL (default: $VITE_API_BASE_URL or https://rust.30fev.com)
+
+Examples:
+  bin/desktop-release linux
+  bin/desktop-release windows
+  bin/desktop-release windows --local https://30fev.com
+  bin/desktop-release all https://rust.30fev.com
+EOF
+}
+
+TARGET=""
+LOCAL_MODE=false
+API_BASE_URL="${VITE_API_BASE_URL:-https://rust.30fev.com}"
+
+while [[ "$#" -gt 0 ]]; do
+  case "$1" in
+    -h|--help|help)
+      usage
+      exit 0
+      ;;
+    --local)
+      LOCAL_MODE=true
+      shift
+      ;;
+    linux|windows|all)
+      TARGET="$1"
+      shift
+      ;;
+    http://*|https://*)
+      API_BASE_URL="$1"
+      shift
+      ;;
+    *)
+      echo "ERROR: Unknown argument: $1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+if [[ -z "${TARGET}" ]]; then
+  usage >&2
+  exit 1
+fi
+
+OUT_ROOT="dist/desktop"
+
+build_linux_local() {
+  local out_dir="${OUT_ROOT}/linux"
+  mkdir -p "${out_dir}"
+  echo "Building Linux Tauri bundles (.deb, .AppImage) for API=${API_BASE_URL}..."
+  VITE_API_BASE_URL="${API_BASE_URL}" cargo tauri build --bundles deb,appimage
+
+  find src-tauri/target/release/bundle/deb -maxdepth 1 -name '*.deb' -exec cp -f {} "${out_dir}/" \; 2>/dev/null || true
+  find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' -exec cp -f {} "${out_dir}/" \; 2>/dev/null || true
+
+  echo "Linux bundles saved to ${out_dir}:"
+  ls -lh "${out_dir}"
+}
+
+build_windows_local() {
+  local missing=()
+  if ! rustup target list --installed | grep -q '^x86_64-pc-windows-gnu$'; then
+    missing+=("rustup target add x86_64-pc-windows-gnu")
+  fi
+  if ! command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
+    missing+=("install mingw-w64 (e.g., sudo pacman -S mingw-w64-gcc or sudo apt install gcc-mingw-w64-x86-64)")
+  fi
+  if ! command -v makensis >/dev/null 2>&1; then
+    missing+=("install NSIS (e.g., sudo pacman -S nsis or sudo apt install nsis)")
+  fi
+
+  if [[ "${#missing[@]}" -gt 0 ]]; then
+    echo "ERROR: Missing prerequisites for local Windows cross-compilation:" >&2
+    for item in "${missing[@]}"; do
+      echo "  - ${item}" >&2
+    done
+    echo "Alternatively, run without --local to build on GitHub Actions windows-latest." >&2
+    exit 1
+  fi
+
+  local out_dir="${OUT_ROOT}/windows"
+  mkdir -p "${out_dir}"
+  echo "Cross-compiling Windows Tauri NSIS bundle (.exe) for API=${API_BASE_URL}..."
+  VITE_API_BASE_URL="${API_BASE_URL}" cargo tauri build --target x86_64-pc-windows-gnu --bundles nsis
+
+  find src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis -maxdepth 1 -name '*.exe' -exec cp -f {} "${out_dir}/" \; 2>/dev/null || true
+
+  echo "Windows bundles saved to ${out_dir}:"
+  ls -lh "${out_dir}"
+}
+
+print_windows_instructions() {
+  cat >&2 <<EOF
+Windows build requires either:
+  1. GitHub CLI (\`gh\`): install it, run \`gh auth login\`, then re-run:
+       bin/desktop-release ${TARGET} ${API_BASE_URL}
+  2. Local cross-compilation:
+       bin/desktop-release windows --local ${API_BASE_URL}
+  3. GitHub Actions UI:
+       Run workflow "Rust, React & Tauri CI" (.github/workflows/rust_ci.yml)
+       with input api_base_url=${API_BASE_URL} and download the artifact.
+EOF
+}
+
+dispatch_ci_and_download() {
+  local want_linux="$1"
+  local want_windows="$2"
+
+  if ! command -v gh >/dev/null 2>&1; then
+    print_windows_instructions
+    return 1
+  fi
+
+  local branch
+  branch="$(git rev-parse --abbrev-ref HEAD)"
+  echo "Dispatching .github/workflows/rust_ci.yml on branch '${branch}' with api_base_url=${API_BASE_URL}..."
+  gh workflow run rust_ci.yml --ref "${branch}" -f "api_base_url=${API_BASE_URL}"
+
+  echo "Waiting for workflow run to register..."
+  sleep 5
+  local run_id
+  run_id="$(gh run list --workflow=rust_ci.yml --branch="${branch}" --event=workflow_dispatch --limit=1 --json databaseId --jq '.[0].databaseId')"
+  if [[ -z "${run_id}" || "${run_id}" == "null" ]]; then
+    echo "ERROR: Could not find dispatched workflow run ID. Check 'gh run list --workflow=rust_ci.yml'." >&2
+    exit 1
+  fi
+
+  echo "Watching workflow run ${run_id}..."
+  gh run watch "${run_id}" --exit-status
+
+  if [[ "${want_linux}" == "true" ]]; then
+    mkdir -p "${OUT_ROOT}/linux"
+    gh run download "${run_id}" --name "finance-desktop-Linux" --dir "${OUT_ROOT}/linux"
+    echo "Linux bundles downloaded to ${OUT_ROOT}/linux:"
+    ls -lh "${OUT_ROOT}/linux"
+  fi
+
+  if [[ "${want_windows}" == "true" ]]; then
+    mkdir -p "${OUT_ROOT}/windows"
+    gh run download "${run_id}" --name "finance-desktop-Windows" --dir "${OUT_ROOT}/windows"
+    echo "Windows bundles downloaded to ${OUT_ROOT}/windows:"
+    ls -lh "${OUT_ROOT}/windows"
+  fi
+}
+
+case "${TARGET}" in
+  linux)
+    build_linux_local
+    ;;
+  windows)
+    if [[ "${LOCAL_MODE}" == "true" ]]; then
+      build_windows_local
+    else
+      dispatch_ci_and_download false true
+    fi
+    ;;
+  all)
+    if [[ "${LOCAL_MODE}" == "true" ]]; then
+      build_linux_local
+      build_windows_local
+    elif command -v gh >/dev/null 2>&1; then
+      dispatch_ci_and_download true true
+    else
+      build_linux_local
+      echo ""
+      print_windows_instructions
+    fi
+    ;;
+esac

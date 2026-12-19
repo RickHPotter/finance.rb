@@ -1,4 +1,4 @@
-.PHONY: help api web worker desktop tauri dev dev-web dev-worker dev-desktop build-web build-desktop build-api build test
+.PHONY: help api web worker desktop tauri dev dev-web dev-worker dev-desktop build-web build-desktop build-api build test desktop-linux desktop-windows desktop-all
 
 help:
 	@echo "Targets:"
@@ -12,6 +12,9 @@ help:
 	@echo "  make build-web     Build React + PWA bundle into web/dist"
 	@echo "  make build-api     Build release Rust API binary"
 	@echo "  make build-desktop Build Tauri desktop installers"
+	@echo "  make desktop-linux   Build Linux (.deb, .AppImage) installers (API_URL=...)"
+	@echo "  make desktop-windows Build/fetch Windows (.exe, .msi) installers (API_URL=...)"
+	@echo "  make desktop-all     Build/fetch Linux and Windows installers (API_URL=...)"
 	@echo "  make build         Build web/dist and release API binary"
 	@echo "  make test          Run Rust workspace, Web Vitest, and Tauri tests"
 
@@ -48,6 +51,15 @@ build-api:
 
 build-desktop:
 	cargo tauri build
+
+desktop-linux:
+	bin/desktop-release linux $(API_URL)
+
+desktop-windows:
+	bin/desktop-release windows $(API_URL)
+
+desktop-all:
+	bin/desktop-release all $(API_URL)
 
 build: build-web build-api
 
