@@ -415,7 +415,7 @@ describe("BudgetsPage", () => {
       expect(screen.getByDisplayValue("[ Groceries ] && ( Market )")).toBeInTheDocument();
     });
     expect(screen.getByLabelText("Remaining Value")).toBeDisabled();
-    expect(screen.getByLabelText("Active")).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Active" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("link", { name: "Duplicate" })).toHaveAttribute(
       "href",
       "/budgets/new?duplicate_from=3",

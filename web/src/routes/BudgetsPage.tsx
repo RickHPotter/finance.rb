@@ -27,7 +27,7 @@ import {
 } from "@/components/CardTransactionWidgets";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { ConfirmDeleteDialog } from "@/components/DataResourceTable";
-import { FormActionRow, OutdoorInput } from "@/components/FormPrimitives";
+import { ActiveStatusCard, FormActionRow, OutdoorInput } from "@/components/FormPrimitives";
 import { MobileFloatingNav } from "@/components/MobileFloatingNav";
 import { ModalDialog } from "@/components/ModalDialog";
 import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelector";
@@ -103,7 +103,7 @@ export function BudgetsPage({
   });
   const [valueCents, setValueCents] = useState(-50000);
   const [initialValueCents, setInitialValueCents] = useState<number | null>(null);
-  const [inclusive, setInclusive] = useState(true);
+  const [inclusive, setInclusive] = useState(false);
   const [firstOnly, setFirstOnly] = useState(false);
   const [active, setActive] = useState(true);
   const [formCategoryIds, setFormCategoryIds] = useState<string[]>([]);
@@ -577,35 +577,30 @@ export function BudgetsPage({
               </div>
             </div>
 
-            <div className="grid gap-3 rounded-sm border border-border/70 bg-muted/20 p-3 sm:grid-cols-3">
-              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 rounded-sm border-border accent-primary"
-                  checked={inclusive}
-                  onChange={(e) => setInclusive(e.target.checked)}
-                />
-                <span>{t.inclusiveLabel}</span>
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 rounded-sm border-border accent-primary"
-                  checked={firstOnly}
-                  onChange={(e) => setFirstOnly(e.target.checked)}
-                />
-                <span>{t.firstInstallmentOnlyLabel}</span>
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 rounded-sm border-border accent-primary"
-                  checked={isEdit ? active : true}
-                  disabled={!isEdit}
-                  onChange={(e) => setActive(e.target.checked)}
-                />
-                <span>{isPt ? "Ativo" : "Active"}</span>
-              </label>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <ActiveStatusCard
+                id="b-inclusive"
+                label={t.inclusiveLabel}
+                checked={inclusive}
+                onChange={setInclusive}
+                activeLabel={isPt ? "Inclusivo" : "Inclusive"}
+                inactiveLabel={isPt ? "Exclusivo" : "Exclusive"}
+              />
+              <ActiveStatusCard
+                id="b-first-only"
+                label={t.firstInstallmentOnlyLabel}
+                checked={firstOnly}
+                onChange={setFirstOnly}
+                activeLabel={isPt ? "Sim" : "Yes"}
+                inactiveLabel={isPt ? "Não" : "No"}
+              />
+              <ActiveStatusCard
+                id="b-active"
+                label={isPt ? "Ativo" : "Active"}
+                checked={isEdit ? active : true}
+                onChange={setActive}
+                disabled={!isEdit}
+              />
             </div>
 
             <div className="grid items-stretch gap-4 md:grid-cols-2">
