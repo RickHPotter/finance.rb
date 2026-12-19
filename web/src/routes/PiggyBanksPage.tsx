@@ -142,8 +142,15 @@ export function PiggyBanksPage({
 
   // Investment #new / #edit form state
   const [description, setDescription] = useState(() =>
-    view === "new" && newParams.nextDay ? (isPt ? "RENDIMENTO" : "INVESTMENT") : "",
+    view === "new" && !newParams.duplicateFrom ? (isPt ? "RENDIMENTO" : "INVESTMENT") : "",
   );
+  useEffect(() => {
+    if (view !== "new" || duplicateFrom !== undefined) return;
+    const defaultLabel = isPt ? "RENDIMENTO" : "INVESTMENT";
+    setDescription((prev) =>
+      prev === "" || prev === "INVESTMENT" || prev === "RENDIMENTO" ? defaultLabel : prev,
+    );
+  }, [view, duplicateFrom, isPt]);
   const [date, setDate] = useState(() => todayIsoDate());
   const [priceCents, setPriceCents] = useState(() =>
     view === "new" && (newParams.nextDay || newParams.duplicateFrom !== undefined) ? 0 : 10000,
