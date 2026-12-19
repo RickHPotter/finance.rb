@@ -8,4 +8,4 @@ Planned — to be broken down after `orochimaru-15` (`#show` parity) finishes.
 | --- | --- | --- |
 | Slice 1 | `D3` HealthCheck Findings, Diagnostics & Repair UI Parity | Done |
 | Slice 2 | `D4` Audit Timeline, Diff Viewer & Rollback Parity | Done |
-| Slice 3 | Full RSpec <-> Rust/Vitest Specs Parity Sweep | Planned |
+| Slice 3 | Full RSpec <-> Rust/Vitest Specs Parity Sweep | Done |

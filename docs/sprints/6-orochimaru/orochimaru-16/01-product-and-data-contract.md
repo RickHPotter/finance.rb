@@ -2,7 +2,7 @@
 
 ## Status
 
-Planned — scoped from `parity index d.txt` (`D3` follow-up) on branch `feature/orochimaru-13`.
+Completed — all 3 slices shipped and verified on branch `feature/orochimaru-16`.
 
 ## Goal
 
