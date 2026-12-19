@@ -520,6 +520,47 @@ pub async fn bulk_update_subscriptions(
     }
 
     recalculate_context_balances_tx(&mut tx, context_id).await?;
+    if let Some(&first_id) = locked_ids.first() {
+        let meta = json!({
+            "action": "bulk_update_subscriptions",
+            "updated_count": locked_ids.len(),
+            "ids": locked_ids,
+        });
+        if let Ok(op) = begin_audit_operation_tx(
+            &mut tx,
+            BeginAuditOperationInput {
+                actor_id: Some(user_id),
+                context_id: Some(context_id),
+                request_id: None,
+                source: AuditSource::Api,
+                parent_operation_id: None,
+                rollback_of_operation_id: None,
+                selected_version_id: None,
+                metadata: meta.clone(),
+            },
+        )
+        .await?
+        {
+            let _ = record_audit_version_tx(
+                &mut tx,
+                RecordAuditVersionInput {
+                    item_type: "Subscription".to_owned(),
+                    item_subtype: None,
+                    item_id: first_id,
+                    event: AuditEventKind::Update,
+                    whodunnit: Some(user_id.to_string()),
+                    object: Some(meta.clone()),
+                    object_changes: None,
+                    operation_id: op.id,
+                    owner_id: user_id,
+                    context_id: Some(context_id),
+                    mutation_source: MutationSource::Api,
+                    metadata: meta,
+                },
+            )
+            .await?;
+        }
+    }
     tx.commit().await?;
     Ok(Ok(locked_ids.len()))
 }

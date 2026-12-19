@@ -1402,6 +1402,30 @@ pub async fn bulk_mutate_budgets(
 
     refresh_context_budgets_tx(&mut tx, context_id).await?;
     recalculate_context_balances_tx(&mut tx, context_id).await?;
+    if affected > 0 {
+        let is_destroy = matches!(action, BulkBudgetAction::Destroy);
+        record_simple_audit_tx(
+            &mut tx,
+            SimpleAuditEntry {
+                user_id,
+                context_id: Some(context_id),
+                action: "bulk_mutate_budgets",
+                item_type: "Budget",
+                item_id: owned_ids[0],
+                event: if is_destroy {
+                    AuditEventKind::Destroy
+                } else {
+                    AuditEventKind::Update
+                },
+                object: Some(json!({
+                    "affected": affected,
+                    "ids": owned_ids,
+                })),
+                object_changes: None,
+            },
+        )
+        .await?;
+    }
     tx.commit().await?;
 
     Ok(usize::try_from(affected).unwrap_or(0))

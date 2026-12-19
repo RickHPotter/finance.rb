@@ -1,9 +1,11 @@
 use chrono::NaiveDateTime;
-use serde_json::{Map, Value};
+use finance_domain::AuditEventKind;
+use serde_json::{Map, Value, json};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::pool::DbError;
+use crate::repos::audits::{SimpleAuditEntry, record_simple_audit_tx};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FriendshipState {
@@ -219,6 +221,29 @@ pub async fn create_friendship(
         .await?
         .ok_or_else(|| DbError::Sqlx(sqlx::Error::RowNotFound))?;
 
+    let mut audit_tx = pool.begin().await?;
+    record_simple_audit_tx(
+        &mut audit_tx,
+        SimpleAuditEntry {
+            user_id: requester_id,
+            context_id: None,
+            action: "create_friendship",
+            item_type: "Friendship",
+            item_id: row.id,
+            event: AuditEventKind::Create,
+            object: Some(json!({
+                "id": row.id,
+                "public_id": row.public_id,
+                "state": row.state,
+            })),
+            object_changes: Some(json!({
+                "state": [null, row.state],
+            })),
+        },
+    )
+    .await?;
+    audit_tx.commit().await?;
+
     Ok(Ok(row))
 }
 
@@ -277,6 +302,30 @@ pub async fn update_friendship(
         revoke_conversation_access(&mut tx, existing.id, actor_id).await?;
     }
 
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id: actor_id,
+            context_id: None,
+            action: "update_friendship",
+            item_type: "Friendship",
+            item_id: existing.id,
+            event: if target_state == FriendshipState::Removed {
+                AuditEventKind::Destroy
+            } else {
+                AuditEventKind::Update
+            },
+            object: Some(json!({
+                "id": existing.id,
+                "public_id": public_id,
+                "state": target_state.as_str(),
+            })),
+            object_changes: Some(json!({
+                "state": [current_state.as_str(), target_state.as_str()],
+            })),
+        },
+    )
+    .await?;
     tx.commit().await?;
 
     let updated = find_friendship_by_public_id(pool, actor_id, public_id)

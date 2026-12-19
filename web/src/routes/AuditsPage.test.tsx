@@ -134,6 +134,8 @@ describe("AuditsPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Inspect" }));
     await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Back to Audit Operations" })).toBeInTheDocument();
+      expect(screen.queryByText("Audit & Rollback Explorer")).toBeNull();
       expect(screen.getByText("CashTransaction#55")).toBeInTheDocument();
       expect(screen.getByText("-1000")).toBeInTheDocument();
       expect(screen.getByText("-1200")).toBeInTheDocument();
@@ -143,6 +145,11 @@ describe("AuditsPage", () => {
     await waitFor(() => {
       expect(screen.getByText("Rollback Preview")).toBeInTheDocument();
       expect(screen.getByText("previewable")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to Audit Operations" }));
+    await waitFor(() => {
+      expect(screen.getByText("Audit & Rollback Explorer")).toBeInTheDocument();
     });
   });
 });

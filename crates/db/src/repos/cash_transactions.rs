@@ -904,6 +904,26 @@ pub async fn toggle_cash_installment_paid(
         .await?;
     }
 
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: Some(context_id),
+            action: "toggle_cash_installment_paid",
+            item_type: "CashInstallment",
+            item_id: installment_id,
+            event: AuditEventKind::Update,
+            object: Some(json!({
+                "id": installment_id,
+                "cash_transaction_id": parent.id,
+                "paid": next_paid,
+            })),
+            object_changes: Some(json!({
+                "paid": [!next_paid, next_paid],
+            })),
+        },
+    )
+    .await?;
     tx.commit().await?;
 
     find_cash_transaction_with_installments(pool, user_id, context_id, cash_transaction_id).await

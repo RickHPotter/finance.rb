@@ -1,7 +1,10 @@
+use finance_domain::AuditEventKind;
+use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::pool::DbError;
+use crate::repos::audits::{SimpleAuditEntry, record_simple_audit_tx};
 use crate::repos::identity::{
     ContextRecord, find_active_context_by_id, find_main_context_by_user_id,
     find_preference_by_user_id,
@@ -153,6 +156,20 @@ pub async fn create_derived_context(
         clone_allocations_and_exchanges_tx(&mut tx, src_id, record.id).await?;
     }
 
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: Some(record.id),
+            action: "create_context",
+            item_type: "Context",
+            item_id: record.id,
+            event: AuditEventKind::Create,
+            object: Some(json!({ "id": record.id, "name": record.name })),
+            object_changes: Some(json!({ "name": [null, record.name] })),
+        },
+    )
+    .await?;
     tx.commit().await?;
     Ok(Ok(record))
 }
@@ -489,6 +506,20 @@ pub async fn archive_context(
         .await?;
     }
 
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: Some(context_id),
+            action: "archive_context",
+            item_type: "Context",
+            item_id: context_id,
+            event: AuditEventKind::Update,
+            object: Some(json!({ "id": context_id, "archived": true })),
+            object_changes: Some(json!({ "archived": [false, true] })),
+        },
+    )
+    .await?;
     tx.commit().await?;
     Ok(Some(Ok(updated)))
 }
@@ -516,6 +547,23 @@ pub async fn unarchive_context(
     .bind(user_id)
     .fetch_one(pool)
     .await?;
+
+    let mut audit_tx = pool.begin().await?;
+    record_simple_audit_tx(
+        &mut audit_tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: Some(context_id),
+            action: "unarchive_context",
+            item_type: "Context",
+            item_id: context_id,
+            event: AuditEventKind::Update,
+            object: Some(json!({ "id": context_id, "archived": false })),
+            object_changes: Some(json!({ "archived": [true, false] })),
+        },
+    )
+    .await?;
+    audit_tx.commit().await?;
 
     Ok(Some(Ok(updated)))
 }
@@ -586,6 +634,20 @@ pub async fn delete_derived_context(
 
     match purge_context_parents_tx(&mut tx, user_id, context_id).await {
         Ok(()) => {
+            record_simple_audit_tx(
+                &mut tx,
+                SimpleAuditEntry {
+                    user_id,
+                    context_id: None,
+                    action: "delete_context",
+                    item_type: "Context",
+                    item_id: context_id,
+                    event: AuditEventKind::Destroy,
+                    object: Some(json!({ "id": context_id })),
+                    object_changes: None,
+                },
+            )
+            .await?;
             tx.commit().await?;
             Ok(Some(Ok(())))
         }

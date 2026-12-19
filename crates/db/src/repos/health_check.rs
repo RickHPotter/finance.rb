@@ -1,8 +1,11 @@
 use chrono::Utc;
+use finance_domain::AuditEventKind;
+use serde_json::json;
 use sqlx::{FromRow, PgPool};
 use thiserror::Error;
 
 use crate::pool::DbError;
+use crate::repos::audits::{SimpleAuditEntry, record_simple_audit_tx};
 
 #[derive(Debug, Clone)]
 pub struct HealthCheckFindingRecord {
@@ -104,6 +107,28 @@ pub async fn repair_health_check(
         "card_exchange_projection" => return Ok(Err(HealthCheckError::NotRepairable)),
         _ => return Ok(Err(HealthCheckError::UnknownCheckKey)),
     };
+
+    if repaired_count > 0 {
+        let mut audit_tx = pool.begin().await?;
+        record_simple_audit_tx(
+            &mut audit_tx,
+            SimpleAuditEntry {
+                user_id,
+                context_id: Some(context_id),
+                action: "health_check_repair",
+                item_type: "HealthCheck",
+                item_id: context_id,
+                event: AuditEventKind::Update,
+                object: Some(json!({
+                    "check_key": check_key,
+                    "repaired_count": repaired_count,
+                })),
+                object_changes: None,
+            },
+        )
+        .await?;
+        audit_tx.commit().await?;
+    }
 
     Ok(Ok(HealthCheckRepairOutcome {
         check_key: check_key.to_owned(),
