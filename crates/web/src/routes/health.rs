@@ -2,7 +2,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use finance_db::{
-    HealthCheckError, health_check, repair_all_health_checks, repair_health_check,
+    AppEnv, HealthCheckError, health_check, repair_all_health_checks, repair_health_check,
     run_health_check_diagnostics,
 };
 use finance_domain::ErrorCode;
@@ -27,6 +27,7 @@ pub struct HealthResponse {
 pub struct ReadinessResponse {
     pub status: &'static str,
     pub database: &'static str,
+    pub storage: &'static str,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -85,9 +86,18 @@ pub async fn liveness(State(state): State<AppState>) -> Json<HealthResponse> {
 
 pub async fn readiness(State(state): State<AppState>) -> Result<Json<ReadinessResponse>, ApiError> {
     health_check(&state.db).await?;
+    let storage_ok = state.config.storage_root.is_dir();
+    if !storage_ok && matches!(state.config.env, AppEnv::Homolog | AppEnv::Production) {
+        return Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            ErrorCode::Internal,
+            "storage_unavailable",
+        ));
+    }
     Ok(Json(ReadinessResponse {
         status: "ready",
         database: "ok",
+        storage: if storage_ok { "ok" } else { "missing" },
     }))
 }
 

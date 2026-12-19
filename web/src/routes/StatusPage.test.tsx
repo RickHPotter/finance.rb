@@ -42,7 +42,7 @@ describe("StatusPage", () => {
         });
       }
       if (url.endsWith("/api/v1/health/ready")) {
-        return jsonResp({ status: "ready", database: "ok" });
+        return jsonResp({ status: "ready", database: "ok", storage: "ok" });
       }
       if (url.endsWith("/api/v1/health")) {
         return jsonResp({

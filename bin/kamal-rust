@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ -f ".env.rust" ]]; then
+  ENV_FILE=".env.rust"
+elif [[ -f ".env.homolog" ]]; then
+  ENV_FILE=".env.homolog"
+else
+  echo "Neither .env.rust nor .env.homolog found" >&2
+  exit 1
+fi
+
+set -a
+source "${ENV_FILE}"
+set +a
+
+exec kamal "$@" -d rust

@@ -1,8 +1,8 @@
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::http::{HeaderName, Method, header};
+use axum::http::{HeaderName, HeaderValue, Method, header};
 use axum::routing::{get, patch, post};
-use finance_db::AppEnv;
+use finance_db::{AppConfig, AppEnv};
 use std::path::PathBuf;
 use tower_http::compression::CompressionLayer;
 use tower_http::cors::{Any, CorsLayer};
@@ -37,6 +37,7 @@ fn auth_and_social_routes() -> Router<AppState> {
     Router::new()
         .route("/health", get(health::liveness))
         .route("/health/ready", get(health::readiness))
+        .route("/readiness", get(health::readiness))
         .route("/health_check/diagnostics", get(health::diagnostics))
         .route(
             "/health_check/checks/{check_key}/repair",
@@ -392,7 +393,7 @@ fn build_router_with_spa_mode(
     spa_dist_dir: Option<PathBuf>,
     enable_embedded_fallback: bool,
 ) -> Router {
-    let cors = build_cors_layer(state.config.env);
+    let cors = build_cors_layer(&state.config);
 
     let api_router = Router::new()
         .route("/up", get(health::readiness))
@@ -417,7 +418,7 @@ fn build_router_with_spa_mode(
         .layer(SetRequestIdLayer::new(REQUEST_ID_HEADER, MakeRequestUuid))
 }
 
-fn build_cors_layer(env: AppEnv) -> CorsLayer {
+fn build_cors_layer(config: &AppConfig) -> CorsLayer {
     let base = CorsLayer::new()
         .allow_methods([
             Method::GET,
@@ -435,15 +436,41 @@ fn build_cors_layer(env: AppEnv) -> CorsLayer {
             CONTEXT_ID_HEADER,
         ]);
 
-    match env {
+    match config.env {
         AppEnv::Development | AppEnv::Test => base.allow_origin(Any),
         AppEnv::Homolog | AppEnv::Production => {
-            // Single-binary SPA serves same-origin; Tauri desktop origins are explicitly allowed.
-            base.allow_origin([
-                "https://homolog.30fev.com".parse().expect("valid static origin"),
-                "tauri://localhost".parse().expect("valid static origin"),
-                "http://tauri.localhost".parse().expect("valid static origin"),
-            ])
+            // Single-binary SPA serves same-origin; Tauri desktop and configured hosts are explicitly allowed.
+            let mut origins: Vec<HeaderValue> = [
+                "https://30fev.com",
+                "https://rust.30fev.com",
+                "https://homolog.30fev.com",
+                "tauri://localhost",
+                "http://tauri.localhost",
+            ]
+            .into_iter()
+            .map(|origin| origin.parse().expect("valid static origin"))
+            .collect();
+
+            if let Some(ref host) = config.app_host {
+                let candidate = format!("https://{host}");
+                if let Ok(value) = candidate.parse::<HeaderValue>()
+                    && !origins.contains(&value)
+                {
+                    origins.push(value);
+                }
+            }
+
+            for raw in &config.cors_allowed_origins {
+                let trimmed = raw.trim();
+                if !trimmed.is_empty()
+                    && let Ok(value) = trimmed.parse::<HeaderValue>()
+                    && !origins.contains(&value)
+                {
+                    origins.push(value);
+                }
+            }
+
+            base.allow_origin(origins)
         }
     }
 }

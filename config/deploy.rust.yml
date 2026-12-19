@@ -1,0 +1,39 @@
+<% require "dotenv"; Dotenv.load(File.exist?(".env.rust") ? ".env.rust" : ".env.homolog") %>
+
+proxy:
+  ssl: true
+  host: rust.30fev.com
+  app_port: 3000
+  response_timeout: 180
+  healthcheck:
+    path: /up
+    interval: 20
+    timeout: 10
+
+builder:
+  dockerfile: Dockerfile.rust
+
+volumes:
+  - "financerb_homolog_storage:/rails/storage"
+
+aliases:
+  shell: app exec --interactive --reuse "bash"
+  logs: app logs -f
+  worker-once: app exec --reuse "finance-jobs --once"
+
+env:
+  clear:
+    APP_ENV: production
+    RAILS_ENV: production
+    BIND_HOST: 0.0.0.0
+    PORT: 3000
+    STORAGE_ROOT: /rails/storage
+    APP_HOST: rust.30fev.com
+    POSTGRES_DATABASE: finance_homolog
+    POSTGRES_USERNAME: postgres
+    POSTGRES_HOST: financerb-homolog-db
+    POSTGRES_PORT: 5432
+    RUST_LOG: "info,finance_web=info,finance_jobs=info,sqlx=warn"
+  secret:
+    - SECRET_KEY_BASE
+    - POSTGRES_PASSWORD

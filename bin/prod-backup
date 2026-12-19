@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ ! -f ".env" ]]; then
+  echo ".env not found" >&2
+  exit 1
+fi
+
+set -a
+source .env
+set +a
+
+REMOTE_HOST="${REMOTE_HOST:-187.77.32.15}"
+REMOTE_SSH_TARGET="${REMOTE_SSH_TARGET:-root@${REMOTE_HOST}}"
+PROD_DB_CONTAINER="${PROD_DB_CONTAINER:-financerb-db}"
+PROD_DB_NAME="${PROD_DB_NAME:-finance}"
+PROD_DB_USER="${PROD_DB_USER:-postgres}"
+PROD_DB_PASSWORD="${POSTGRES_PASSWORD:-}"
+PROD_STORAGE_VOLUME="${PROD_STORAGE_VOLUME:-financerb_storage}"
+
+: "${PROD_DB_PASSWORD:?POSTGRES_PASSWORD must be set in .env for the production database}"
+
+TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+BACKUP_DIR="${BACKUP_DIR:-tmp/backups/${TIMESTAMP}}"
+mkdir -p "${BACKUP_DIR}"
+
+echo "Backing up production database (${PROD_DB_CONTAINER}/${PROD_DB_NAME}) to ${BACKUP_DIR}/db.sql.gz"
+ssh "${REMOTE_SSH_TARGET}" \
+  PROD_DB_CONTAINER="${PROD_DB_CONTAINER}" \
+  PROD_DB_NAME="${PROD_DB_NAME}" \
+  PROD_DB_USER="${PROD_DB_USER}" \
+  PROD_POSTGRES_PASSWORD="${PROD_DB_PASSWORD}" \
+  "bash -lc $(printf '%q' "set -euo pipefail; docker inspect \"\$PROD_DB_CONTAINER\" >/dev/null; docker exec -e PGPASSWORD=\"\$PROD_POSTGRES_PASSWORD\" \"\$PROD_DB_CONTAINER\" pg_dump --username=\"\$PROD_DB_USER\" --dbname=\"\$PROD_DB_NAME\" --no-owner --no-privileges --format=plain")" | \
+gzip -9 > "${BACKUP_DIR}/db.sql.gz"
+
+echo "Backing up production storage volume (${PROD_STORAGE_VOLUME}) to ${BACKUP_DIR}/storage.tar.gz"
+ssh "${REMOTE_SSH_TARGET}" \
+  PROD_STORAGE_VOLUME="${PROD_STORAGE_VOLUME}" \
+  "bash -lc $(printf '%q' "set -euo pipefail; MOUNTPOINT=\$(docker volume inspect --format '{{ .Mountpoint }}' \"\$PROD_STORAGE_VOLUME\"); tar -C \"\$MOUNTPOINT\" -czf - .")" \
+  > "${BACKUP_DIR}/storage.tar.gz"
+
+echo "Production backup completed in ${BACKUP_DIR}"
+ls -lh "${BACKUP_DIR}"

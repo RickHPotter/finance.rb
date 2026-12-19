@@ -2,7 +2,7 @@
 
 ## Status
 
-Planned — final Sprint 6 feature after `orochimaru-16`.
+Completed (repo config, readiness/CORS hardening, tests, and cutover runbook ready; remote Kamal deploy & cutover executed by user).
 
 ## Goal
 
@@ -24,6 +24,10 @@ Prepare and execute production deployment of the Rust + React (`finance-web` + `
 
 ## Core Production Deployment Checklist
 
+- **Parallel Cutover Architecture (`rust.30fev.com` alongside `30fev.com`)**:
+  - `config/deploy.yml` and `Dockerfile` remain on Rails (`30fev.com`) for zero-risk parallel validation and instant rollback.
+  - `config/deploy.rust.yml`, `Dockerfile.rust`, `bin/rust-entrypoint`, and `bin/kamal-rust` deploy the Rust + React stack (`finance-web` + `finance-jobs` + embedded `web/dist` SPA) to `rust.30fev.com` against the isolated homolog DB/storage (`financerb-homolog-db` / `finance_homolog` and `financerb_homolog_storage:/rails/storage`) until final cutover.
+  - Homolog (`homolog.30fev.com`) is stopped before launching `rust.30fev.com`. See [`03-production-cutover-and-rollback-runbook.md`](03-production-cutover-and-rollback-runbook.md).
 - **Runtime & Environment Contract**:
   - Configure `DATABASE_URL`, `JWT_SECRET`, `STORAGE_ROOT`, `POSTGRES_*`, and `RUST_LOG` securely in production secrets.
   - Run `finance-web` (API + embedded `web/dist` SPA) and `finance-jobs` (async OCR extraction + orphaned `active_storage_blobs` cleanup).

@@ -77,6 +77,8 @@ pub struct AppConfig {
     pub jwt_secret: String,
     pub rust_log: String,
     pub storage_root: PathBuf,
+    pub app_host: Option<String>,
+    pub cors_allowed_origins: Vec<String>,
 }
 
 impl fmt::Debug for AppConfig {
@@ -89,6 +91,8 @@ impl fmt::Debug for AppConfig {
             .field("jwt_secret", &"[REDACTED]")
             .field("rust_log", &self.rust_log)
             .field("storage_root", &self.storage_root)
+            .field("app_host", &self.app_host)
+            .field("cors_allowed_origins", &self.cors_allowed_origins)
             .finish()
     }
 }
@@ -164,6 +168,17 @@ impl AppConfig {
                 PathBuf::from,
             );
 
+        let app_host = lookup("APP_HOST")
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty());
+
+        let cors_allowed_origins = lookup("CORS_ALLOWED_ORIGINS").map_or_default(|raw| {
+            raw.split(',')
+                .map(|origin| origin.trim().to_owned())
+                .filter(|origin| !origin.is_empty())
+                .collect()
+        });
+
         Ok(Self {
             env,
             host,
@@ -172,6 +187,8 @@ impl AppConfig {
             jwt_secret,
             rust_log,
             storage_root,
+            app_host,
+            cors_allowed_origins,
         })
     }
 }
@@ -337,6 +354,57 @@ mod tests {
         assert_eq!(
             cfg.database_url,
             "postgres://postgres:hmg-pw@financerb-homolog-db:5432/finance_homolog"
+        );
+    }
+
+    #[test]
+    fn parses_kamal_rust_production_container_environment_verbatim() {
+        let cfg = AppConfig::from_lookup(lookup_from(&[
+            ("APP_ENV", "production"),
+            ("RAILS_ENV", "production"),
+            ("BIND_HOST", "0.0.0.0"),
+            ("PORT", "3000"),
+            ("STORAGE_ROOT", "/rails/storage"),
+            ("APP_HOST", "rust.30fev.com"),
+            ("POSTGRES_DATABASE", "finance_homolog"),
+            ("POSTGRES_USERNAME", "postgres"),
+            ("POSTGRES_PASSWORD", "prod-pw"),
+            ("POSTGRES_HOST", "financerb-homolog-db"),
+            ("POSTGRES_PORT", "5432"),
+            ("SECRET_KEY_BASE", "kamal-prod-secret-key-base"),
+        ]))
+        .unwrap();
+
+        assert_eq!(cfg.env, AppEnv::Production);
+        assert_eq!(cfg.host, "0.0.0.0");
+        assert_eq!(cfg.port, 3000);
+        assert_eq!(cfg.storage_root, PathBuf::from("/rails/storage"));
+        assert_eq!(cfg.app_host.as_deref(), Some("rust.30fev.com"));
+        assert_eq!(cfg.cors_allowed_origins, Vec::<String>::new());
+        assert_eq!(cfg.jwt_secret, "kamal-prod-secret-key-base");
+        assert_eq!(
+            cfg.database_url,
+            "postgres://postgres:prod-pw@financerb-homolog-db:5432/finance_homolog"
+        );
+    }
+
+    #[test]
+    fn parses_app_host_and_cors_allowed_origins() {
+        let cfg = AppConfig::from_lookup(lookup_from(&[
+            ("POSTGRES_DATABASE", "finance"),
+            ("POSTGRES_USERNAME", "postgres"),
+            ("APP_HOST", "  rust.30fev.com  "),
+            (
+                "CORS_ALLOWED_ORIGINS",
+                " https://a.example.com, ,https://b.example.com ,",
+            ),
+        ]))
+        .unwrap();
+
+        assert_eq!(cfg.app_host.as_deref(), Some("rust.30fev.com"));
+        assert_eq!(
+            cfg.cors_allowed_origins,
+            vec!["https://a.example.com", "https://b.example.com"]
         );
     }
 }

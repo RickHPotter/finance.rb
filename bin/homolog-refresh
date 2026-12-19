@@ -98,7 +98,11 @@ HOMOLOG_WEB_CONTAINER=$(docker ps \
   --format "{{.Names}}" | head -n 1)
 
 if [ -n "$HOMOLOG_WEB_CONTAINER" ]; then
-  docker exec "$HOMOLOG_WEB_CONTAINER" bin/rails db:migrate
+  if docker exec "$HOMOLOG_WEB_CONTAINER" test -x bin/rails; then
+    docker exec "$HOMOLOG_WEB_CONTAINER" bin/rails db:migrate
+  else
+    echo "INFO: homolog web container does not ship bin/rails (Rust runtime); skipping db:migrate" >&2
+  fi
 else
   echo "WARNING: no running homolog web container found; skipping bin/rails db:migrate" >&2
 fi
