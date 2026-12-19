@@ -549,8 +549,7 @@ export function BudgetsPage({
                     <Button
                       type="button"
                       variant="outline"
-                      size="sm"
-                      className="h-9 w-9 shrink-0 rounded-l-none rounded-r-sm border-l-0 px-0"
+                      className="h-10 w-10 shrink-0 rounded-l-none rounded-r-sm border-l-0 px-0"
                       title={isPt ? "Ajustar valor" : "Adjust value"}
                       onClick={() => {
                         setAdjustDeltaCents(0);
