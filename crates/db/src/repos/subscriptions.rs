@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use chrono::NaiveDateTime;
+use chrono::{Datelike, NaiveDateTime};
 use finance_domain::{
     AuditEventKind, AuditSource, MutationSource, SubscriptionBulkAction, SubscriptionKind,
     SubscriptionLifecycleEvent, SubscriptionStatus, TextColourMode, assess_contrast,
@@ -64,6 +64,8 @@ pub struct AttachedTransactionRow {
     pub transactable_id: i64,
     pub description: String,
     pub date: NaiveDateTime,
+    pub month: Option<i32>,
+    pub year: Option<i32>,
     pub price: i32,
     pub paid: Option<bool>,
 }
@@ -200,23 +202,29 @@ pub async fn find_subscription(
     let detail = hydrate_detail_conn(&mut conn, row).await?;
     let cash: Vec<AttachedTransactionRow> = sqlx::query_as(
         "SELECT 'CashTransaction'::text AS transactable_type, id AS transactable_id, \
-                description, date, price, paid \
-         FROM cash_transactions WHERE subscription_id = $1 ORDER BY date ASC, id ASC",
+                description, date, month, year, price, paid \
+         FROM cash_transactions WHERE subscription_id = $1 ORDER BY year DESC, month DESC, date DESC, id DESC",
     )
     .bind(subscription_id)
     .fetch_all(&mut *conn)
     .await?;
     let card: Vec<AttachedTransactionRow> = sqlx::query_as(
         "SELECT 'CardTransaction'::text AS transactable_type, id AS transactable_id, \
-                description, date, price, paid \
-         FROM card_transactions WHERE subscription_id = $1 ORDER BY date ASC, id ASC",
+                description, date, month, year, price, paid \
+         FROM card_transactions WHERE subscription_id = $1 ORDER BY year DESC, month DESC, date DESC, id DESC",
     )
     .bind(subscription_id)
     .fetch_all(&mut *conn)
     .await?;
 
     let mut combined: Vec<AttachedTransactionRow> = cash.into_iter().chain(card).collect();
-    combined.sort_by_key(|t| (t.date, t.transactable_id));
+    combined.sort_by_key(|t| {
+        let y = t.year.unwrap_or_else(|| t.date.year());
+        let m = t
+            .month
+            .unwrap_or_else(|| i32::try_from(t.date.month()).unwrap_or(1));
+        std::cmp::Reverse((y, m, t.date, t.transactable_id))
+    });
     Ok(Some((detail, combined)))
 }
 

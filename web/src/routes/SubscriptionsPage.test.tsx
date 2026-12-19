@@ -231,6 +231,7 @@ describe("SubscriptionsPage", () => {
               transactable_id: 91,
               description: "Cloud Hosting",
               date: "2027-02-01",
+              reference_month_year: "2027-02",
               price: -4900,
               paid: true,
             },
@@ -278,6 +279,7 @@ describe("SubscriptionsPage", () => {
       "href",
       "/cash/91/edit",
     );
+    expect(screen.getByText("2027-02")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "New" })).toBeEnabled();
 

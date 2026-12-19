@@ -682,7 +682,11 @@ export function SubscriptionsPage({
           userCardId: addTxKind === "card" && addTxCardId ? Number(addTxCardId) : undefined,
           sourceLabel,
         }));
-      setPendingTransactions((prev) => [...stagedBatch, ...prev]);
+      setPendingTransactions((prev) =>
+        [...stagedBatch, ...prev].sort((a, b) =>
+          `${b.referenceMonthYear}-${b.date}`.localeCompare(`${a.referenceMonthYear}-${a.date}`),
+        ),
+      );
       setAddTxModalOpen(false);
     };
 
@@ -919,6 +923,9 @@ export function SubscriptionsPage({
                         </SafeLink>
                         <span className="font-mono text-xs text-muted-foreground">
                           {formatShorterDate(tx.date, intlLocale)}
+                        </span>
+                        <span className="rounded-sm border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
+                          {tx.reference_month_year || tx.date.slice(0, 7)}
                         </span>
                       </div>
                       <div className="flex items-center gap-2">

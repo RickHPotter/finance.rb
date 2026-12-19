@@ -1,6 +1,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use chrono::Datelike;
 use finance_db::{
     AttachedTransactionRow, CreateSubscriptionInput, SubscriptionDetail, SubscriptionError,
     SubscriptionFilter, UpdateSubscriptionInput, attach_transactions_to_subscription,
@@ -126,6 +127,7 @@ pub struct AttachedSubscriptionTxDto {
     pub transactable_id: i64,
     pub description: String,
     pub date: String,
+    pub reference_month_year: String,
     pub price: Cents,
     pub paid: bool,
 }
@@ -184,11 +186,16 @@ impl From<&SubscriptionDetail> for SubscriptionDto {
 
 impl From<&AttachedTransactionRow> for AttachedSubscriptionTxDto {
     fn from(r: &AttachedTransactionRow) -> Self {
+        let ref_year = r.year.unwrap_or_else(|| r.date.year());
+        let ref_month = r
+            .month
+            .unwrap_or_else(|| i32::try_from(r.date.month()).unwrap_or(1));
         Self {
             transactable_type: r.transactable_type.clone(),
             transactable_id: r.transactable_id,
             description: r.description.clone(),
             date: r.date.date().to_string(),
+            reference_month_year: format!("{ref_year:04}-{ref_month:02}"),
             price: Cents::from(r.price),
             paid: r.paid.unwrap_or(false),
         }
