@@ -423,5 +423,9 @@ describe("BudgetsPage", () => {
 
     fireEvent.click(screen.getByTitle("Adjust value"));
     expect(screen.getByText("Adjust Budget Value")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(screen.getByRole("button", { name: /List/i }));
+    expect(screen.getByText("Budget Transactions")).toBeInTheDocument();
   });
 });

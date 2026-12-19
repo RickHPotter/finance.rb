@@ -89,7 +89,7 @@ C2 (DONE)
 Mirrors Rails `app/views/budgets/form.rb` using `FormScreenShell` (`mode`: `new`/`edit`/`duplicate`), `OutdoorInput` (read-only auto-generated description), and `FormActionRow`:
 1. Period control uses multi-month `MultiSelect` (`month_years`) on `#new`/`duplicate` and `<input type="month">` on `#edit`.
 2. `CurrencyInput` (`forceExpense`, `compactSign`) with `Calculator` Adjust Budget Value modal (`+/-` delta) and disabled live-projected `Remaining Value`.
-3. Three option toggles (`inclusive`, `first_installment_only`, `active`), 2-column Categories & Entities selectors with removable colour/avatar badges, `Duplicate` link + `Delete` confirmation on `#edit`, and `ESC` `TransactionQuickJump`.
+3. Three option toggles (`inclusive`, `first_installment_only`, `active`), 2-column Categories & Entities selectors with removable colour/avatar badges, `Duplicate` link + `List` matched-transactions modal + `Delete` confirmation on `#edit`, and `ESC` `TransactionQuickJump`.
 
 C3 (DONE)
 Mirrors Rails `app/views/investments/form.rb` using `FormScreenShell` (`mode`: `new`/`edit`/`duplicate`), `OutdoorInput` (description), and `FormActionRow`:

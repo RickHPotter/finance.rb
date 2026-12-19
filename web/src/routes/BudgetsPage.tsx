@@ -110,6 +110,8 @@ export function BudgetsPage({
   const [formEntityIds, setFormEntityIds] = useState<string[]>([]);
   const [adjustModalOpen, setAdjustModalOpen] = useState(false);
   const [adjustDeltaCents, setAdjustDeltaCents] = useState(0);
+  const [listModalOpen, setListModalOpen] = useState(false);
+  const [listModalTab, setListModalTab] = useState<"all" | "card" | "cash" | "exchange">("all");
   const [valueFocusTrigger, setValueFocusTrigger] = useState(0);
   const [errorText, setErrorText] = useState<string | null>(null);
   const budgetFormRef = useRef<HTMLFormElement | null>(null);
@@ -713,19 +715,199 @@ export function BudgetsPage({
               onDelete={isEdit ? () => setShowDeleteOpen(true) : undefined}
               extraActions={
                 isEdit && budgetId !== undefined ? (
-                  <SafeLink
-                    to={`/budgets/new?duplicate_from=${budgetId}`}
-                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-sm border border-border bg-background px-4 text-sm font-semibold hover:bg-accent"
-                  >
-                    <Copy className="h-4 w-4" />
-                    <span>{isPt ? "Duplicar" : "Duplicate"}</span>
-                  </SafeLink>
+                  <>
+                    <SafeLink
+                      to={`/budgets/new?duplicate_from=${budgetId}`}
+                      className="inline-flex h-10 items-center justify-center gap-1.5 rounded-sm border border-border bg-background px-4 text-sm font-semibold hover:bg-accent"
+                    >
+                      <Copy className="h-4 w-4" />
+                      <span>{isPt ? "Duplicar" : "Duplicate"}</span>
+                    </SafeLink>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-10 gap-1.5 rounded-sm"
+                      onClick={() => {
+                        setListModalTab("all");
+                        setListModalOpen(true);
+                      }}
+                    >
+                      <ListFilter className="h-4 w-4" />
+                      <span>{isPt ? "Listar" : "List"}</span>
+                      <span className="rounded-full bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold">
+                        {Array.isArray(detailQuery.data?.matched_transactions)
+                          ? detailQuery.data.matched_transactions.length
+                          : 0}
+                      </span>
+                    </Button>
+                  </>
                 ) : undefined
               }
             />
           </form>
 
           <TransactionQuickJump formRef={budgetFormRef} fields={quickJumpFields} />
+
+          <ModalDialog
+            open={isEdit && listModalOpen}
+            title={isPt ? "Transações do Orçamento" : "Budget Transactions"}
+            onClose={() => setListModalOpen(false)}
+            maxWidthClass="max-w-4xl"
+          >
+            {(() => {
+              const allMatched = Array.isArray(detailQuery.data?.matched_transactions)
+                ? detailQuery.data.matched_transactions
+                : [];
+              const isExchangeReturn = (tx: (typeof allMatched)[number]) =>
+                tx.transactable_type === "CashTransaction" &&
+                tx.categories.some((c) => c.category_name.toUpperCase() === "EXCHANGE RETURN");
+              const cardTxs = allMatched.filter((tx) => tx.transactable_type === "CardTransaction");
+              const exchangeTxs = allMatched.filter(isExchangeReturn);
+              const cashTxs = allMatched.filter(
+                (tx) => tx.transactable_type === "CashTransaction" && !isExchangeReturn(tx),
+              );
+              const visibleTxs =
+                listModalTab === "card"
+                  ? cardTxs
+                  : listModalTab === "cash"
+                    ? cashTxs
+                    : listModalTab === "exchange"
+                      ? exchangeTxs
+                      : allMatched;
+              const visibleTotalCents = visibleTxs.reduce((acc, tx) => acc + tx.amount_cents, 0);
+              const tabs: Array<{ key: typeof listModalTab; label: string; count: number }> = [
+                { key: "all", label: isPt ? "Todas" : "All", count: allMatched.length },
+                {
+                  key: "card",
+                  label: isPt ? "Cartão" : "Card Transactions",
+                  count: cardTxs.length,
+                },
+                {
+                  key: "cash",
+                  label: isPt ? "Dinheiro" : "Cash Transactions",
+                  count: cashTxs.length,
+                },
+                {
+                  key: "exchange",
+                  label: isPt ? "Empréstimos" : "Exchanges",
+                  count: exchangeTxs.length,
+                },
+              ];
+
+              return (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {tabs.map((tab) => (
+                        <Button
+                          key={tab.key}
+                          type="button"
+                          size="sm"
+                          variant={listModalTab === tab.key ? "default" : "outline"}
+                          className="gap-1.5 rounded-sm"
+                          onClick={() => setListModalTab(tab.key)}
+                        >
+                          <span>{tab.label}</span>
+                          <span className="rounded-full bg-background/20 px-1.5 py-0.5 font-mono text-[11px]">
+                            {tab.count}
+                          </span>
+                        </Button>
+                      ))}
+                    </div>
+                    <span className="rounded-sm border border-border bg-muted/40 px-2.5 py-1 font-mono text-xs font-bold tabular-nums">
+                      {formatCents(visibleTotalCents, intlLocale)}
+                    </span>
+                  </div>
+
+                  <div className="max-h-[60vh] overflow-y-auto rounded-sm border border-border">
+                    {visibleTxs.length === 0 ? (
+                      <p className="py-8 text-center text-sm text-muted-foreground">
+                        {isPt
+                          ? "Nenhuma transação encontrada para este filtro."
+                          : "No transactions match the current filter."}
+                      </p>
+                    ) : (
+                      <table className="w-full text-left text-xs">
+                        <thead className="sticky top-0 border-b border-border bg-muted/80 backdrop-blur-sm">
+                          <tr>
+                            <th className="px-2.5 py-2 font-semibold">{isPt ? "Tipo" : "Type"}</th>
+                            <th className="px-2.5 py-2 font-semibold">{isPt ? "Origem" : "Source"}</th>
+                            <th className="px-2.5 py-2 font-semibold">#</th>
+                            <th className="px-2.5 py-2 font-semibold">{t.descriptionLabel}</th>
+                            <th className="px-2.5 py-2 font-semibold">{t.dateLabel}</th>
+                            <th className="px-2.5 py-2 font-semibold">Status</th>
+                            <th className="px-2.5 py-2 text-right font-semibold">{t.amountLabel}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/60">
+                          {visibleTxs.map((tx) => {
+                            const isCard = tx.transactable_type === "CardTransaction";
+                            const txHref = isCard
+                              ? `/card-transactions/${tx.transactable_id}/edit`
+                              : `/cash/${tx.transactable_id}/edit`;
+                            return (
+                              <tr
+                                key={`${tx.transactable_type}-${tx.transactable_id}-${tx.installment_number}-${tx.date}`}
+                                className="hover:bg-muted/30"
+                              >
+                                <td className="px-2.5 py-2 whitespace-nowrap">
+                                  <span className="rounded-sm border border-border bg-muted/50 px-1.5 py-0.5 text-[10px] font-semibold uppercase">
+                                    {isCard ? (isPt ? "Cartão" : "Card") : isPt ? "Dinheiro" : "Cash"}
+                                  </span>
+                                </td>
+                                <td className="px-2.5 py-2 whitespace-nowrap text-muted-foreground">
+                                  {tx.source_name || "-"}
+                                </td>
+                                <td className="px-2.5 py-2 whitespace-nowrap font-mono text-muted-foreground">
+                                  {tx.installment_number}/{tx.installments_count}
+                                </td>
+                                <td
+                                  className="max-w-[16rem] truncate px-2.5 py-2"
+                                  title={tx.comment ?? undefined}
+                                >
+                                  <SafeLink
+                                    to={txHref}
+                                    className="font-semibold text-foreground hover:underline"
+                                  >
+                                    {tx.line_item_description
+                                      ? `${tx.description} (${tx.line_item_description})`
+                                      : tx.description}
+                                  </SafeLink>
+                                </td>
+                                <td className="px-2.5 py-2 whitespace-nowrap font-mono text-muted-foreground">
+                                  {formatShorterDate(tx.date, intlLocale)}
+                                </td>
+                                <td className="px-2.5 py-2 whitespace-nowrap">
+                                  <span
+                                    className={`rounded-sm px-1.5 py-0.5 text-[10px] font-semibold ${
+                                      tx.paid
+                                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                        : "bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
+                                    }`}
+                                  >
+                                    {tx.paid
+                                      ? isPt
+                                        ? "Pago"
+                                        : "Paid"
+                                      : isPt
+                                        ? "Pendente"
+                                        : "Unpaid"}
+                                  </span>
+                                </td>
+                                <td className="px-2.5 py-2 text-right whitespace-nowrap font-mono font-bold tabular-nums">
+                                  {formatCents(tx.amount_cents, intlLocale)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+          </ModalDialog>
 
           <ModalDialog
             open={adjustModalOpen}
