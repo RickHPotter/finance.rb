@@ -1,11 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Datelike, NaiveDate, NaiveDateTime};
-use finance_domain::{APP_TIMEZONE, Cents, TextColourMode, assess_contrast};
+use finance_domain::{APP_TIMEZONE, AuditEventKind, Cents, TextColourMode, assess_contrast};
+use serde_json::json;
 use sqlx::{FromRow, PgPool};
 use thiserror::Error;
 
 use crate::pool::DbError;
+use crate::repos::audits::{SimpleAuditEntry, record_simple_audit_tx};
 use crate::repos::card_transactions::MonthYearCount;
 use crate::types::cents_to_pg;
 
@@ -331,6 +333,7 @@ pub async fn create_investment(
     let month = i32::try_from(input.date.month()).unwrap_or(1);
     let year = input.date.year();
 
+    let mut tx = pool.begin().await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO investments \
          (description, date, month, year, price, user_id, user_bank_account_id, \
@@ -347,8 +350,31 @@ pub async fn create_investment(
     .bind(input.user_bank_account_id)
     .bind(input.investment_type_id)
     .bind(context_id)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: Some(context_id),
+            action: "create_investment",
+            item_type: "Investment",
+            item_id: id,
+            event: AuditEventKind::Create,
+            object: Some(json!({
+                "id": id,
+                "description": input.description.trim(),
+                "price": price_i32,
+            })),
+            object_changes: Some(json!({
+                "description": [null, input.description.trim()],
+                "price": [null, price_i32],
+            })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
 
     let row = find_investment(pool, user_id, context_id, id)
         .await?
@@ -392,15 +418,16 @@ pub async fn update_investment(
     let next_desc = input
         .description
         .map(|s| s.trim().to_owned())
-        .or(existing.description);
+        .or_else(|| existing.description.clone());
 
+    let mut tx = pool.begin().await?;
     sqlx::query(
         "UPDATE investments \
          SET description = $1, date = $2, month = $3, year = $4, price = $5, \
              user_bank_account_id = $6, investment_type_id = $7, updated_at = NOW() \
          WHERE id = $8 AND user_id = $9 AND context_id = $10",
     )
-    .bind(next_desc)
+    .bind(next_desc.clone())
     .bind(next_date)
     .bind(next_month)
     .bind(next_year)
@@ -410,8 +437,31 @@ pub async fn update_investment(
     .bind(id)
     .bind(user_id)
     .bind(context_id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: Some(context_id),
+            action: "update_investment",
+            item_type: "Investment",
+            item_id: id,
+            event: AuditEventKind::Update,
+            object: Some(json!({
+                "id": id,
+                "description": existing.description,
+                "price": existing.price,
+            })),
+            object_changes: Some(json!({
+                "description": [existing.description, next_desc],
+                "price": [existing.price, next_price],
+            })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
 
     let updated = find_investment(pool, user_id, context_id, id)
         .await?
@@ -425,12 +475,30 @@ pub async fn delete_investment(
     context_id: i64,
     id: i64,
 ) -> Result<bool, DbError> {
+    let mut tx = pool.begin().await?;
     let result =
         sqlx::query("DELETE FROM investments WHERE id = $1 AND user_id = $2 AND context_id = $3")
             .bind(id)
             .bind(user_id)
             .bind(context_id)
-            .execute(pool)
+            .execute(&mut *tx)
             .await?;
+    if result.rows_affected() > 0 {
+        record_simple_audit_tx(
+            &mut tx,
+            SimpleAuditEntry {
+                user_id,
+                context_id: Some(context_id),
+                action: "delete_investment",
+                item_type: "Investment",
+                item_id: id,
+                event: AuditEventKind::Destroy,
+                object: Some(json!({ "id": id })),
+                object_changes: None,
+            },
+        )
+        .await?;
+    }
+    tx.commit().await?;
     Ok(result.rows_affected() > 0)
 }

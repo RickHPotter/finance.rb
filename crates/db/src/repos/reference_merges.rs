@@ -2,10 +2,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Datelike, NaiveDate};
 pub use finance_domain::ReferenceMergeMode;
-use finance_domain::{APP_TIMEZONE, CardKind, add_months_clamped};
+use finance_domain::{APP_TIMEZONE, AuditEventKind, CardKind, add_months_clamped};
+use serde_json::json;
 use sqlx::{FromRow, PgPool};
 
 use crate::pool::DbError;
+use crate::repos::audits::{SimpleAuditEntry, record_simple_audit_tx};
 use crate::repos::card_transactions::{
     create_projection_cash_tx, refresh_projection_cash_transaction_tx,
 };
@@ -172,6 +174,20 @@ pub async fn update_reference_dates(
     }
 
     recalculate_context_balances_tx(&mut tx, context_id).await?;
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: Some(context_id),
+            action: "update_reference",
+            item_type: "Reference",
+            item_id: updated.id,
+            event: AuditEventKind::Update,
+            object: Some(json!({ "id": updated.id, "month": updated.month, "year": updated.year })),
+            object_changes: None,
+        },
+    )
+    .await?;
     tx.commit().await?;
 
     Ok(Some(Ok(updated)))
@@ -302,6 +318,20 @@ async fn apply_combine_into_target(
 
     sync_card_tx_headers_tx(&mut tx, &affected_card_tx_ids).await?;
     recalculate_context_balances_tx(&mut tx, context_id).await?;
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id: card.user_id,
+            context_id: Some(context_id),
+            action: "merge_references_combine",
+            item_type: "Reference",
+            item_id: target_ref.id,
+            event: AuditEventKind::Update,
+            object: Some(json!({ "target_reference_id": target_ref.id })),
+            object_changes: None,
+        },
+    )
+    .await?;
     tx.commit().await?;
 
     Ok(Ok(ReferenceMergeOutcome {
@@ -400,6 +430,20 @@ async fn apply_reallocate_installments(
     let card_tx_vec: Vec<i64> = touched_card_tx_ids.into_iter().collect();
     sync_card_tx_headers_tx(&mut tx, &card_tx_vec).await?;
     recalculate_context_balances_tx(&mut tx, context_id).await?;
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id: card.user_id,
+            context_id: Some(context_id),
+            action: "merge_references_reallocate",
+            item_type: "Reference",
+            item_id: target_ref.id,
+            event: AuditEventKind::Update,
+            object: Some(json!({ "target_reference_id": target_ref.id })),
+            object_changes: None,
+        },
+    )
+    .await?;
     tx.commit().await?;
 
     Ok(Ok(ReferenceMergeOutcome {

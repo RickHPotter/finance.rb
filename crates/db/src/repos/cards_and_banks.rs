@@ -1,8 +1,10 @@
 use chrono::NaiveDate;
-use finance_domain::{CardKind, Cents, calculate_reference_dates};
+use finance_domain::{AuditEventKind, CardKind, Cents, calculate_reference_dates};
+use serde_json::json;
 use sqlx::{FromRow, PgPool};
 
 use crate::pool::DbError;
+use crate::repos::audits::{SimpleAuditEntry, record_simple_audit_tx};
 use crate::types::cents_to_pg;
 
 #[derive(Debug, Clone, FromRow)]
@@ -347,7 +349,7 @@ pub async fn update_user_bank_account(
             Some(valid) => Some(valid),
             None => return Ok(Some(Err(CardOrBankError::InvalidBankAccountName))),
         },
-        None => existing.user_bank_account_name,
+        None => existing.user_bank_account_name.clone(),
     };
 
     let next_agency = input.agency_number.unwrap_or(existing.agency_number);
@@ -361,6 +363,7 @@ pub async fn update_user_bank_account(
         None => existing.balance,
     };
 
+    let mut tx = pool.begin().await?;
     sqlx::query(
         "UPDATE user_bank_accounts \
          SET bank_id = $1, user_bank_account_name = $2, agency_number = $3, account_number = $4, \
@@ -368,15 +371,31 @@ pub async fn update_user_bank_account(
          WHERE id = $7 AND user_id = $8",
     )
     .bind(next_bank_id)
-    .bind(next_name)
+    .bind(next_name.clone())
     .bind(next_agency)
     .bind(next_account)
     .bind(next_active)
     .bind(next_balance)
     .bind(account_id)
     .bind(user_id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: None,
+            action: "update_user_bank_account",
+            item_type: "UserBankAccount",
+            item_id: account_id,
+            event: AuditEventKind::Update,
+            object: Some(json!({ "id": account_id, "name": existing.user_bank_account_name })),
+            object_changes: Some(json!({ "name": [existing.user_bank_account_name, next_name] })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
 
     Ok(find_owned_user_bank_account_detailed(pool, user_id, account_id)
         .await?
@@ -404,11 +423,27 @@ pub async fn delete_user_bank_account(
         return Ok(Some(Err(CardOrBankError::BankAccountInUse)));
     }
 
+    let mut tx = pool.begin().await?;
     sqlx::query("DELETE FROM user_bank_accounts WHERE id = $1 AND user_id = $2")
         .bind(account_id)
         .bind(user_id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: None,
+            action: "delete_user_bank_account",
+            item_type: "UserBankAccount",
+            item_id: account_id,
+            event: AuditEventKind::Destroy,
+            object: Some(json!({ "id": account_id })),
+            object_changes: None,
+        },
+    )
+    .await?;
+    tx.commit().await?;
 
     Ok(Some(Ok(())))
 }
@@ -455,16 +490,32 @@ pub async fn delete_user_card(
         return Ok(Some(Err(CardOrBankError::CardInUse)));
     }
 
+    let mut tx = pool.begin().await?;
     sqlx::query(r#"DELETE FROM "references" WHERE user_card_id = $1"#)
         .bind(user_card_id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
 
     sqlx::query("DELETE FROM user_cards WHERE id = $1 AND user_id = $2")
         .bind(user_card_id)
         .bind(user_id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: None,
+            action: "delete_user_card",
+            item_type: "UserCard",
+            item_id: user_card_id,
+            event: AuditEventKind::Destroy,
+            object: Some(json!({ "id": user_card_id })),
+            object_changes: None,
+        },
+    )
+    .await?;
+    tx.commit().await?;
 
     Ok(Some(Ok(())))
 }
@@ -490,6 +541,7 @@ pub async fn create_user_bank_account(
         return Ok(Err(CardOrBankError::InvalidCreditAmount));
     };
 
+    let mut tx = pool.begin().await?;
     let created = sqlx::query_as::<_, UserBankAccountRecord>(
         "INSERT INTO user_bank_accounts \
             (user_id, bank_id, user_bank_account_name, agency_number, account_number, active, balance, created_at, updated_at) \
@@ -500,12 +552,28 @@ pub async fn create_user_bank_account(
     )
     .bind(user_id)
     .bind(input.bank_id)
-    .bind(name)
+    .bind(name.clone())
     .bind(input.agency_number)
     .bind(input.account_number)
     .bind(balance_i32)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: None,
+            action: "create_user_bank_account",
+            item_type: "UserBankAccount",
+            item_id: created.id,
+            event: AuditEventKind::Create,
+            object: Some(json!({ "id": created.id, "name": name })),
+            object_changes: Some(json!({ "name": [null, name] })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
 
     Ok(Ok(created))
 }
@@ -609,6 +677,7 @@ pub async fn create_user_card(
         return Ok(Err(CardOrBankError::BankAccountNotOwned));
     }
 
+    let mut tx = pool.begin().await?;
     let created = sqlx::query_as::<_, UserCardRecord>(
         "INSERT INTO user_cards \
             (user_id, card_id, user_card_name, card_kind, due_date_day, days_until_due_date, \
@@ -620,18 +689,35 @@ pub async fn create_user_card(
     )
     .bind(user_id)
     .bind(input.card_id)
-    .bind(final_name)
+    .bind(final_name.clone())
     .bind(input.card_kind.as_str())
     .bind(validated.due_date_day)
     .bind(validated.days_until_due_date)
     .bind(validated.min_spend)
     .bind(validated.credit_limit)
     .bind(validated.user_bank_account_id)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await;
 
     match created {
-        Ok(record) => Ok(Ok(record)),
+        Ok(record) => {
+            record_simple_audit_tx(
+                &mut tx,
+                SimpleAuditEntry {
+                    user_id,
+                    context_id: None,
+                    action: "create_user_card",
+                    item_type: "UserCard",
+                    item_id: record.id,
+                    event: AuditEventKind::Create,
+                    object: Some(json!({ "id": record.id, "name": final_name })),
+                    object_changes: Some(json!({ "name": [null, final_name] })),
+                },
+            )
+            .await?;
+            tx.commit().await?;
+            Ok(Ok(record))
+        }
         Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => {
             Ok(Err(CardOrBankError::DuplicateCardName))
         }
@@ -661,7 +747,7 @@ pub async fn update_user_card(
             Some(valid) => valid,
             None => return Ok(Some(Err(CardOrBankError::InvalidCardName))),
         },
-        None => existing.user_card_name,
+        None => existing.user_card_name.clone(),
     };
 
     let next_bank_account = match input.user_bank_account_id {
@@ -691,6 +777,7 @@ pub async fn update_user_card(
 
     let next_active = input.active.unwrap_or(existing.active);
 
+    let mut tx = pool.begin().await?;
     let updated = sqlx::query_as::<_, UserCardRecord>(
         "UPDATE user_cards \
          SET user_card_name = $1, card_kind = $2, due_date_day = $3, days_until_due_date = $4, \
@@ -699,7 +786,7 @@ pub async fn update_user_card(
          RETURNING id, user_id, card_id, user_card_name, card_kind, due_date_day, days_until_due_date, \
                    min_spend, credit_limit, user_bank_account_id, active, card_transactions_count, card_transactions_total",
     )
-    .bind(next_name)
+    .bind(next_name.clone())
     .bind(next_kind.as_str())
     .bind(validated.due_date_day)
     .bind(validated.days_until_due_date)
@@ -709,11 +796,28 @@ pub async fn update_user_card(
     .bind(next_active)
     .bind(user_card_id)
     .bind(user_id)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await;
 
     match updated {
-        Ok(record) => Ok(Some(Ok(record))),
+        Ok(record) => {
+            record_simple_audit_tx(
+                &mut tx,
+                SimpleAuditEntry {
+                    user_id,
+                    context_id: None,
+                    action: "update_user_card",
+                    item_type: "UserCard",
+                    item_id: record.id,
+                    event: AuditEventKind::Update,
+                    object: Some(json!({ "id": record.id, "name": existing.user_card_name })),
+                    object_changes: Some(json!({ "name": [existing.user_card_name, next_name] })),
+                },
+            )
+            .await?;
+            tx.commit().await?;
+            Ok(Some(Ok(record)))
+        }
         Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => {
             Ok(Some(Err(CardOrBankError::DuplicateCardName)))
         }

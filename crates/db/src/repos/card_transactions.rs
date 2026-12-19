@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime};
 use finance_domain::{
-    APP_TIMEZONE, AuditSource, CardKind, Cents, InstallmentSnapshot, TextColourMode,
+    APP_TIMEZONE, AuditEventKind, AuditSource, CardKind, Cents, InstallmentSnapshot, TextColourMode,
     add_months_clamped, assess_contrast, brasilia_naive_to_utc_naive, calculate_reference_dates,
     can_destroy_with_history, can_edit_unpaid_future_installments, has_paid_history,
     split_installments, to_brasilia, utc_from_naive,
@@ -12,7 +12,9 @@ use sqlx::{FromRow, PgPool};
 
 use crate::pool::DbError;
 use crate::repos::actionable_messages::{FriendNotificationParams, emit_friend_exchange_notification_tx};
-use crate::repos::audits::{BeginAuditOperationInput, begin_audit_operation_tx};
+use crate::repos::audits::{
+    BeginAuditOperationInput, SimpleAuditEntry, begin_audit_operation_tx, record_simple_audit_tx,
+};
 use crate::repos::cards_and_banks::{ReferenceRecord, UserCardRecord};
 use crate::repos::cash_transactions::{
     default_paid_for_date, recalculate_context_balances_tx, validate_description,
@@ -357,6 +359,7 @@ pub async fn fetch_installments_for_card_tx(
     Ok(rows)
 }
 
+#[allow(clippy::too_many_lines)]
 pub async fn create_card_transaction(
     pool: &PgPool,
     user_id: i64,
@@ -464,6 +467,28 @@ pub async fn create_card_transaction(
         recalculate_context_balances_tx(&mut tx, context_id).await?;
     }
     sync_user_card_counters_tx(&mut tx, card.id).await?;
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: Some(context_id),
+            action: "create_card_transaction",
+            item_type: "CardTransaction",
+            item_id: parent.id,
+            event: AuditEventKind::Create,
+            object: Some(json!({
+                "id": parent.id,
+                "description": parent.description,
+                "price": parent.price,
+                "user_card_id": parent.user_card_id,
+            })),
+            object_changes: Some(json!({
+                "description": [null, parent.description],
+                "price": [null, parent.price],
+            })),
+        },
+    )
+    .await?;
     tx.commit().await?;
 
     let installments = fetch_installments_for_card_tx(pool, parent.id).await?;
@@ -638,6 +663,7 @@ async fn attach_card_allocations_tx(
     Ok(())
 }
 
+#[allow(clippy::too_many_lines)]
 pub async fn update_card_transaction(
     pool: &PgPool,
     user_id: i64,
@@ -746,6 +772,28 @@ pub async fn update_card_transaction(
         next_date_ts,
         next_date,
         touched_cash_ids,
+    )
+    .await?;
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: Some(context_id),
+            action: "update_card_transaction",
+            item_type: "CardTransaction",
+            item_id: existing.id,
+            event: AuditEventKind::Update,
+            object: Some(json!({
+                "id": existing.id,
+                "description": existing.description,
+                "price": existing.price,
+                "user_card_id": existing.user_card_id,
+            })),
+            object_changes: Some(json!({
+                "description": [existing.description, next_description],
+                "price": [i64::from(existing.price), input.price.map_or(i64::from(existing.price), Cents::as_i64)],
+            })),
+        },
     )
     .await?;
     tx.commit().await?;
@@ -1087,6 +1135,7 @@ pub async fn toggle_card_installment_paid(
     find_card_transaction_with_installments(pool, user_id, context_id, card_transaction_id).await
 }
 
+#[allow(clippy::too_many_lines)]
 pub async fn delete_card_transaction(
     pool: &PgPool,
     user_id: i64,
@@ -1196,6 +1245,25 @@ pub async fn delete_card_transaction(
 
     recalculate_context_balances_tx(&mut tx, context_id).await?;
     sync_user_card_counters_tx(&mut tx, parent.user_card_id).await?;
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: Some(context_id),
+            action: "delete_card_transaction",
+            item_type: "CardTransaction",
+            item_id: parent.id,
+            event: AuditEventKind::Destroy,
+            object: Some(json!({
+                "id": parent.id,
+                "description": parent.description,
+                "price": parent.price,
+                "user_card_id": parent.user_card_id,
+            })),
+            object_changes: None,
+        },
+    )
+    .await?;
     tx.commit().await?;
 
     Ok(Some(Ok(())))
@@ -2875,6 +2943,28 @@ pub async fn pay_card_in_advance(
     refresh_projection_cash_transaction_tx(&mut tx, &card, projection_cash_id).await?;
     recalculate_context_balances_tx(&mut tx, context_id).await?;
     sync_user_card_counters_tx(&mut tx, card.id).await?;
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: Some(context_id),
+            action: "create_card_transaction",
+            item_type: "CardTransaction",
+            item_id: parent.id,
+            event: AuditEventKind::Create,
+            object: Some(json!({
+                "id": parent.id,
+                "description": parent.description,
+                "price": parent.price,
+                "user_card_id": parent.user_card_id,
+            })),
+            object_changes: Some(json!({
+                "description": [null, parent.description],
+                "price": [null, parent.price],
+            })),
+        },
+    )
+    .await?;
     tx.commit().await?;
 
     let installments = fetch_installments_for_card_tx(pool, parent.id).await?;

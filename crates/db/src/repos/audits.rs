@@ -3,7 +3,7 @@ use finance_domain::{
     AuditEventKind, AuditResult, AuditSource, MutationSource, validate_audit_metadata_size,
     validate_audit_snapshot_size,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
@@ -239,6 +239,62 @@ pub async fn list_audit_versions_for_item(
     .fetch_all(pool)
     .await
     .map_err(DbError::Sqlx)
+}
+
+pub struct SimpleAuditEntry<'a> {
+    pub user_id: i64,
+    pub context_id: Option<i64>,
+    pub action: &'a str,
+    pub item_type: &'a str,
+    pub item_id: i64,
+    pub event: AuditEventKind,
+    pub object: Option<Value>,
+    pub object_changes: Option<Value>,
+}
+
+pub async fn record_simple_audit_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    entry: SimpleAuditEntry<'_>,
+) -> Result<(), DbError> {
+    let meta = json!({ "action": entry.action });
+    let Ok(op) = begin_audit_operation_tx(
+        tx,
+        BeginAuditOperationInput {
+            actor_id: Some(entry.user_id),
+            context_id: entry.context_id,
+            request_id: None,
+            source: AuditSource::Api,
+            parent_operation_id: None,
+            rollback_of_operation_id: None,
+            selected_version_id: None,
+            metadata: meta.clone(),
+        },
+    )
+    .await?
+    else {
+        return Ok(());
+    };
+
+    let _ = record_audit_version_tx(
+        tx,
+        RecordAuditVersionInput {
+            item_type: entry.item_type.to_owned(),
+            item_subtype: None,
+            item_id: entry.item_id,
+            event: entry.event,
+            whodunnit: Some(entry.user_id.to_string()),
+            object: entry.object,
+            object_changes: entry.object_changes,
+            operation_id: op.id,
+            owner_id: entry.user_id,
+            context_id: entry.context_id,
+            mutation_source: MutationSource::Api,
+            metadata: meta,
+        },
+    )
+    .await?;
+
+    Ok(())
 }
 
 #[cfg(test)]

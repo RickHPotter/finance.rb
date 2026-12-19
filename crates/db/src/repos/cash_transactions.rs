@@ -2,12 +2,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use finance_domain::{
-    APP_TIMEZONE, Cents, InstallmentSnapshot, add_months_clamped, can_destroy_with_history,
-    can_edit_unpaid_future_installments, has_paid_history, split_installments,
+    APP_TIMEZONE, AuditEventKind, Cents, InstallmentSnapshot, add_months_clamped,
+    can_destroy_with_history, can_edit_unpaid_future_installments, has_paid_history,
+    split_installments,
 };
+use serde_json::json;
 use sqlx::{FromRow, PgPool};
 
 use crate::pool::DbError;
+use crate::repos::audits::{SimpleAuditEntry, record_simple_audit_tx};
 use crate::repos::card_transactions::{
     MonthYearCount, TxCategoryChip, TxEntityChip, TxLineItemChip, fetch_allocations_for_tx_ids,
     fetch_line_items_and_attachments_for_tx_ids,
@@ -299,6 +302,7 @@ pub async fn fetch_installments_for_cash_tx(
     Ok(rows)
 }
 
+#[allow(clippy::too_many_lines)]
 pub async fn create_cash_transaction(
     pool: &PgPool,
     user_id: i64,
@@ -401,6 +405,28 @@ pub async fn create_cash_transaction(
     }
 
     recalculate_context_balances_tx(&mut tx, context_id).await?;
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: Some(context_id),
+            action: "create_cash_transaction",
+            item_type: "CashTransaction",
+            item_id: parent.id,
+            event: AuditEventKind::Create,
+            object: Some(json!({
+                "id": parent.id,
+                "description": parent.description,
+                "price": parent.price,
+                "user_bank_account_id": parent.user_bank_account_id,
+            })),
+            object_changes: Some(json!({
+                "description": [null, parent.description],
+                "price": [null, parent.price],
+            })),
+        },
+    )
+    .await?;
     tx.commit().await?;
 
     let installments = fetch_installments_for_cash_tx(pool, parent.id).await?;
@@ -509,6 +535,7 @@ async fn insert_cash_installments_tx(
 }
 
 
+#[allow(clippy::too_many_lines)]
 pub async fn update_cash_transaction(
     pool: &PgPool,
     user_id: i64,
@@ -588,7 +615,7 @@ pub async fn update_cash_transaction(
              user_bank_account_id = $6, updated_at = NOW() \
          WHERE id = $7",
     )
-    .bind(next_description)
+    .bind(&next_description)
     .bind(next_comment)
     .bind(next_date_ts)
     .bind(next_month)
@@ -607,6 +634,28 @@ pub async fn update_cash_transaction(
     .await?;
 
     recalculate_context_balances_tx(&mut tx, context_id).await?;
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: Some(context_id),
+            action: "update_cash_transaction",
+            item_type: "CashTransaction",
+            item_id: existing.id,
+            event: AuditEventKind::Update,
+            object: Some(json!({
+                "id": existing.id,
+                "description": existing.description,
+                "price": existing.price,
+                "user_bank_account_id": existing.user_bank_account_id,
+            })),
+            object_changes: Some(json!({
+                "description": [existing.description, next_description],
+                "price": [i64::from(existing.price), input.price.map_or(i64::from(existing.price), Cents::as_i64)],
+            })),
+        },
+    )
+    .await?;
     tx.commit().await?;
 
     let refreshed = find_cash_transaction_with_installments(pool, user_id, context_id, id).await?;
@@ -1207,6 +1256,25 @@ pub async fn delete_cash_transaction(
         .await?;
 
     recalculate_context_balances_tx(&mut tx, context_id).await?;
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: Some(context_id),
+            action: "delete_cash_transaction",
+            item_type: "CashTransaction",
+            item_id: parent.id,
+            event: AuditEventKind::Destroy,
+            object: Some(json!({
+                "id": parent.id,
+                "description": parent.description,
+                "price": parent.price,
+                "user_bank_account_id": parent.user_bank_account_id,
+            })),
+            object_changes: None,
+        },
+    )
+    .await?;
     tx.commit().await?;
 
     Ok(Some(Ok(())))

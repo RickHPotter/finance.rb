@@ -1,10 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{Datelike, NaiveDate};
-use finance_domain::{APP_TIMEZONE, Cents};
+use finance_domain::{APP_TIMEZONE, AuditEventKind, Cents};
+use serde_json::json;
 use sqlx::{FromRow, PgPool};
 
 use crate::pool::DbError;
+use crate::repos::audits::{SimpleAuditEntry, record_simple_audit_tx};
 use crate::repos::card_transactions::{
     CatChipDbRow, MonthYearCount, TxCategoryChip, TxEntityChip, cat_chip_from_row,
 };
@@ -299,6 +301,7 @@ pub async fn find_budget(
     }))
 }
 
+#[allow(clippy::too_many_lines)]
 pub async fn create_budgets(
     pool: &PgPool,
     user_id: i64,
@@ -388,6 +391,27 @@ pub async fn create_budgets(
         .await?;
 
         replace_budget_allocations_tx(&mut tx, budget_id, &cat_ids, &ent_ids).await?;
+        record_simple_audit_tx(
+            &mut tx,
+            SimpleAuditEntry {
+                user_id,
+                context_id: Some(context_id),
+                action: "create_budget",
+                item_type: "Budget",
+                item_id: budget_id,
+                event: AuditEventKind::Create,
+                object: Some(json!({
+                    "id": budget_id,
+                    "year": year,
+                    "month": month,
+                    "value": value_i32,
+                })),
+                object_changes: Some(json!({
+                    "value": [null, value_i32],
+                })),
+            },
+        )
+        .await?;
         created_ids.push(budget_id);
     }
 
@@ -403,6 +427,7 @@ pub async fn create_budgets(
     Ok(Ok(result))
 }
 
+#[allow(clippy::too_many_lines)]
 pub async fn update_budget(
     pool: &PgPool,
     user_id: i64,
@@ -508,6 +533,22 @@ pub async fn update_budget(
 
     replace_budget_allocations_tx(&mut tx, budget_id, &next_cat_ids, &next_ent_ids).await?;
     recalculate_context_balances_tx(&mut tx, context_id).await?;
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: Some(context_id),
+            action: "update_budget",
+            item_type: "Budget",
+            item_id: budget_id,
+            event: AuditEventKind::Update,
+            object: Some(json!({ "id": budget_id })),
+            object_changes: Some(json!({
+                "value": [existing.budget.value, next_value],
+            })),
+        },
+    )
+    .await?;
     tx.commit().await?;
 
     Ok(find_budget(pool, user_id, context_id, budget_id).await?.map(Ok))
@@ -547,6 +588,20 @@ pub async fn delete_budget(
         .await?;
 
     recalculate_context_balances_tx(&mut tx, context_id).await?;
+    record_simple_audit_tx(
+        &mut tx,
+        SimpleAuditEntry {
+            user_id,
+            context_id: Some(context_id),
+            action: "delete_budget",
+            item_type: "Budget",
+            item_id: budget_id,
+            event: AuditEventKind::Destroy,
+            object: Some(json!({ "id": budget_id })),
+            object_changes: None,
+        },
+    )
+    .await?;
     tx.commit().await?;
     Ok(true)
 }
