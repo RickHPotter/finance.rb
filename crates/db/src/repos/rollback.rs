@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Datelike, NaiveDate};
 use finance_domain::{
@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::pool::DbError;
 use crate::repos::audits::{
     AuditOperationRecord, AuditVersionRecord, BeginAuditOperationInput, RecordAuditVersionInput,
-    begin_audit_operation_tx, record_audit_version_tx,
+    begin_audit_operation_tx, item_type_to_table, quote_table, record_audit_version_tx,
 };
 use crate::repos::cash_transactions::recalculate_context_balances_tx;
 use crate::repos::piggy_banks::sync_return_projection_tx;
@@ -245,6 +245,188 @@ pub async fn execute_operation_rollback(
     }))
 }
 
+fn destroy_order(record_type: &str) -> u8 {
+    match record_type {
+        "Exchange" => 0,
+        "EntityTransaction" => 1,
+        "CategoryTransaction" => 2,
+        "LineItem" => 3,
+        "Installment" | "CardInstallment" | "CashInstallment" => 4,
+        "BudgetCategory" | "BudgetEntity" => 5,
+        "Reference" => 6,
+        "Investment" => 7,
+        "PiggyBank" => 8,
+        "CardTransaction" => 9,
+        "CashTransaction" => 10,
+        "Budget" => 11,
+        "UserCard" => 12,
+        "UserBankAccount" => 13,
+        "Entity" => 14,
+        "Category" => 15,
+        _ => 16,
+    }
+}
+
+fn recreate_order(record_type: &str) -> u8 {
+    match record_type {
+        "Category" => 0,
+        "Entity" => 1,
+        "UserBankAccount" => 2,
+        "UserCard" => 3,
+        "Reference" => 4,
+        "Budget" => 5,
+        "CashTransaction" => 6,
+        "CardTransaction" => 7,
+        "PiggyBank" => 8,
+        "Investment" => 9,
+        "LineItem" => 10,
+        "Installment" | "CardInstallment" | "CashInstallment" => 11,
+        "CategoryTransaction" => 12,
+        "EntityTransaction" => 13,
+        "Exchange" => 14,
+        "BudgetCategory" | "BudgetEntity" => 15,
+        _ => 16,
+    }
+}
+
+fn is_skipped_column(table: &str, col: &str) -> bool {
+    table == "installments" && matches!(col, "date_year" | "date_month")
+}
+
+async fn recreate_row_from_json_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    table: &str,
+    snapshot: &Value,
+) -> Result<(), DbError> {
+    let mut cleaned = snapshot.clone();
+    if table == "installments"
+        && let Some(obj) = cleaned.as_object_mut()
+        && let Some(cid) = obj.get("cash_transaction_id").and_then(Value::as_i64)
+    {
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM cash_transactions WHERE id = $1)")
+                .bind(cid)
+                .fetch_one(&mut **tx)
+                .await?;
+        if !exists {
+            obj.insert("cash_transaction_id".to_owned(), Value::Null);
+        }
+    }
+
+    let Some(obj) = cleaned.as_object() else {
+        return Ok(());
+    };
+    let cols: Vec<String> = obj
+        .keys()
+        .filter(|k| {
+            !is_skipped_column(table, k)
+                && k.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        })
+        .map(|k| format!("\"{k}\""))
+        .collect();
+    if cols.is_empty() {
+        return Ok(());
+    }
+
+    let qt = quote_table(table);
+    let col_list = cols.join(", ");
+    let insert_sql = format!(
+        "INSERT INTO {qt} ({col_list}) SELECT {col_list} FROM jsonb_populate_record(NULL::{qt}, $1::jsonb) ON CONFLICT (id) DO NOTHING"
+    );
+    sqlx::query(&insert_sql)
+        .bind(&cleaned)
+        .execute(&mut **tx)
+        .await?;
+
+    let seq_sql = format!(
+        "SELECT setval(pg_get_serial_sequence('{qt}', 'id'), GREATEST((SELECT COALESCE(MAX(id), 1) FROM {qt}), 1))"
+    );
+    let _ = sqlx::query(&seq_sql).execute(&mut **tx).await;
+    Ok(())
+}
+
+async fn restore_row_from_json_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    table: &str,
+    id: i64,
+    snapshot: &Value,
+) -> Result<(), DbError> {
+    let mut cleaned = snapshot.clone();
+    if table == "installments"
+        && let Some(obj) = cleaned.as_object_mut()
+        && let Some(cid) = obj.get("cash_transaction_id").and_then(Value::as_i64)
+    {
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM cash_transactions WHERE id = $1)")
+                .bind(cid)
+                .fetch_one(&mut **tx)
+                .await?;
+        if !exists {
+            obj.insert("cash_transaction_id".to_owned(), Value::Null);
+        }
+    }
+
+    let Some(obj) = cleaned.as_object() else {
+        return Ok(());
+    };
+    let cols: Vec<String> = obj
+        .keys()
+        .filter(|k| {
+            *k != "id"
+                && *k != "updated_at"
+                && !is_skipped_column(table, k)
+                && k.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        })
+        .map(|k| format!("\"{k}\""))
+        .collect();
+    if cols.is_empty() {
+        return Ok(());
+    }
+
+    let qt = quote_table(table);
+    let col_list = cols.join(", ");
+    let sql = if cols.len() == 1 {
+        format!(
+            "UPDATE {qt} AS t SET {col_list} = (SELECT {col_list} FROM jsonb_populate_record(NULL::{qt}, $1::jsonb)), updated_at = NOW() WHERE t.id = $2"
+        )
+    } else {
+        format!(
+            "UPDATE {qt} AS t SET ({col_list}) = (SELECT {col_list} FROM jsonb_populate_record(NULL::{qt}, $1::jsonb)), updated_at = NOW() WHERE t.id = $2"
+        )
+    };
+    sqlx::query(&sql)
+        .bind(&cleaned)
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+fn is_full_snapshot(val: Option<&Value>) -> bool {
+    val.and_then(Value::as_object)
+        .is_some_and(|obj| obj.contains_key("created_at") && obj.contains_key("id"))
+}
+
+fn collect_side_effect_ids(
+    row: &RollbackPreviewRow,
+    touched_card_ids: &mut BTreeSet<i64>,
+    touched_cash_ids: &mut BTreeSet<i64>,
+) {
+    for snap in [row.before_state.as_ref(), row.live_state.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        if let Some(uc_id) = snap.get("user_card_id").and_then(Value::as_i64) {
+            touched_card_ids.insert(uc_id);
+        }
+        if let Some(cid) = snap.get("cash_transaction_id").and_then(Value::as_i64) {
+            touched_cash_ids.insert(cid);
+        }
+    }
+}
+
 async fn apply_compensation_plan_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     preview: &RollbackPreview,
@@ -253,21 +435,47 @@ async fn apply_compensation_plan_tx(
     rb_op_id: Uuid,
 ) -> Result<Result<(), String>, DbError> {
     let mut rows = preview.rows.clone();
-    rows.sort_by_key(|r| match r.record_type.as_str() {
-        "Investment" => 0_u8,
-        "PiggyBank" => 1,
-        "Exchange" => 2,
-        "EntityTransaction" => 3,
-        _ => 4,
+    rows.sort_by_key(|r| match r.action {
+        RollbackAction::Destroy => (0_u8, destroy_order(&r.record_type), r.item_id),
+        RollbackAction::Recreate => (1_u8, recreate_order(&r.record_type), r.item_id),
+        RollbackAction::Update => (2_u8, recreate_order(&r.record_type), r.item_id),
+        RollbackAction::None => (3_u8, 0, r.item_id),
     });
+
+    let mut touched_card_ids = BTreeSet::new();
+    let mut touched_cash_ids = BTreeSet::new();
 
     for row in &rows {
         if row.action == RollbackAction::None {
             continue;
         }
+        collect_side_effect_ids(row, &mut touched_card_ids, &mut touched_cash_ids);
         if let Err(code) = compensate_row_tx(tx, row, actor_id, context_id, rb_op_id).await? {
             return Ok(Err(code));
         }
+    }
+
+    for cash_id in touched_cash_ids {
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM cash_transactions WHERE id = $1)")
+                .bind(cash_id)
+                .fetch_one(&mut **tx)
+                .await?;
+        if exists {
+            let _ = sync_return_projection_tx(tx, cash_id, rb_op_id, actor_id, context_id).await?;
+        }
+    }
+    for uc_id in touched_card_ids {
+        sqlx::query(
+            "UPDATE user_cards SET \
+                card_transactions_count = (SELECT COUNT(*)::integer FROM card_transactions WHERE user_card_id = $1), \
+                card_transactions_total = COALESCE((SELECT SUM(price)::integer FROM card_transactions WHERE user_card_id = $1), 0), \
+                updated_at = NOW() \
+             WHERE id = $1",
+        )
+        .bind(uc_id)
+        .execute(&mut **tx)
+        .await?;
     }
     Ok(Ok(()))
 }
@@ -340,7 +548,11 @@ async fn compensate_row_tx(
         }
         ("CashTransaction", RollbackAction::Update) => {
             if let Some(before) = &row.before_state {
-                restore_cash_tx(tx, row.item_id, before, actor_id).await?;
+                if is_full_snapshot(Some(before)) {
+                    restore_row_from_json_tx(tx, "cash_transactions", row.item_id, before).await?;
+                } else {
+                    restore_cash_tx(tx, row.item_id, before, actor_id).await?;
+                }
             }
         }
         ("CardTransaction", RollbackAction::Destroy) => {
@@ -440,27 +652,31 @@ async fn compensate_row_tx(
         }
         ("Category", RollbackAction::Update) => {
             if let Some(before) = &row.before_state {
-                let name = before.get("category_name").and_then(Value::as_str);
-                let colour = before.get("colour").and_then(Value::as_str);
-                let active = before.get("active").and_then(Value::as_bool);
-                let parent_id = before.get("parent_category_id").and_then(Value::as_i64);
-                sqlx::query(
-                    "UPDATE categories SET \
-                        category_name = COALESCE($1, category_name), \
-                        colour = COALESCE($2, colour), \
-                        active = COALESCE($3, active), \
-                        parent_category_id = $4, \
-                        updated_at = NOW() \
-                     WHERE id = $5 AND user_id = $6",
-                )
-                .bind(name)
-                .bind(colour)
-                .bind(active)
-                .bind(parent_id)
-                .bind(row.item_id)
-                .bind(actor_id)
-                .execute(&mut **tx)
-                .await?;
+                if is_full_snapshot(Some(before)) {
+                    restore_row_from_json_tx(tx, "categories", row.item_id, before).await?;
+                } else {
+                    let name = before.get("category_name").and_then(Value::as_str);
+                    let colour = before.get("colour").and_then(Value::as_str);
+                    let active = before.get("active").and_then(Value::as_bool);
+                    let parent_id = before.get("parent_category_id").and_then(Value::as_i64);
+                    sqlx::query(
+                        "UPDATE categories SET \
+                            category_name = COALESCE($1, category_name), \
+                            colour = COALESCE($2, colour), \
+                            active = COALESCE($3, active), \
+                            parent_category_id = $4, \
+                            updated_at = NOW() \
+                         WHERE id = $5 AND user_id = $6",
+                    )
+                    .bind(name)
+                    .bind(colour)
+                    .bind(active)
+                    .bind(parent_id)
+                    .bind(row.item_id)
+                    .bind(actor_id)
+                    .execute(&mut **tx)
+                    .await?;
+                }
             }
         }
         ("Entity", RollbackAction::Destroy) => {
@@ -472,24 +688,28 @@ async fn compensate_row_tx(
         }
         ("Entity", RollbackAction::Update) => {
             if let Some(before) = &row.before_state {
-                let name = before.get("entity_name").and_then(Value::as_str);
-                let active = before.get("active").and_then(Value::as_bool);
-                let avatar = before.get("avatar_name").and_then(Value::as_str);
-                sqlx::query(
-                    "UPDATE entities SET \
-                        entity_name = COALESCE($1, entity_name), \
-                        active = COALESCE($2, active), \
-                        avatar_name = COALESCE($3, avatar_name), \
-                        updated_at = NOW() \
-                     WHERE id = $4 AND user_id = $5",
-                )
-                .bind(name)
-                .bind(active)
-                .bind(avatar)
-                .bind(row.item_id)
-                .bind(actor_id)
-                .execute(&mut **tx)
-                .await?;
+                if is_full_snapshot(Some(before)) {
+                    restore_row_from_json_tx(tx, "entities", row.item_id, before).await?;
+                } else {
+                    let name = before.get("entity_name").and_then(Value::as_str);
+                    let active = before.get("active").and_then(Value::as_bool);
+                    let avatar = before.get("avatar_name").and_then(Value::as_str);
+                    sqlx::query(
+                        "UPDATE entities SET \
+                            entity_name = COALESCE($1, entity_name), \
+                            active = COALESCE($2, active), \
+                            avatar_name = COALESCE($3, avatar_name), \
+                            updated_at = NOW() \
+                         WHERE id = $4 AND user_id = $5",
+                    )
+                    .bind(name)
+                    .bind(active)
+                    .bind(avatar)
+                    .bind(row.item_id)
+                    .bind(actor_id)
+                    .execute(&mut **tx)
+                    .await?;
+                }
             }
         }
         ("UserBankAccount", RollbackAction::Destroy) => {
@@ -509,6 +729,68 @@ async fn compensate_row_tx(
                 .bind(actor_id)
                 .execute(&mut **tx)
                 .await?;
+        }
+        (
+            "Installment"
+            | "CardInstallment"
+            | "CashInstallment"
+            | "CategoryTransaction"
+            | "LineItem"
+            | "Exchange"
+            | "Reference"
+            | "BudgetCategory"
+            | "BudgetEntity",
+            RollbackAction::Destroy,
+        ) => {
+            let Some(table) = item_type_to_table(&row.record_type) else {
+                return Ok(Err("unsupported_compensation".to_owned()));
+            };
+            let qt = quote_table(table);
+            let del_sql = format!("DELETE FROM {qt} WHERE id = $1");
+            sqlx::query(&del_sql)
+                .bind(row.item_id)
+                .execute(&mut **tx)
+                .await?;
+        }
+        ("Budget", RollbackAction::Destroy) => {
+            sqlx::query("DELETE FROM budget_categories WHERE budget_id = $1")
+                .bind(row.item_id)
+                .execute(&mut **tx)
+                .await?;
+            sqlx::query("DELETE FROM budget_entities WHERE budget_id = $1")
+                .bind(row.item_id)
+                .execute(&mut **tx)
+                .await?;
+            sqlx::query("DELETE FROM budgets WHERE id = $1 AND user_id = $2")
+                .bind(row.item_id)
+                .bind(actor_id)
+                .execute(&mut **tx)
+                .await?;
+        }
+        (_, RollbackAction::Recreate) => {
+            let Some(table) = item_type_to_table(&row.record_type) else {
+                return Ok(Err("unsupported_compensation".to_owned()));
+            };
+            let Some(before) = &row.before_state else {
+                return Ok(Err("missing_before_snapshot".to_owned()));
+            };
+            if !is_full_snapshot(Some(before)) {
+                return Ok(Err("missing_before_snapshot".to_owned()));
+            }
+            recreate_row_from_json_tx(tx, table, before).await?;
+        }
+        (rt, RollbackAction::Update) if item_type_to_table(rt).is_some() => {
+            let Some(table) = item_type_to_table(rt) else {
+                return Ok(Err("unsupported_compensation".to_owned()));
+            };
+            let Some(before) = &row.before_state else {
+                return Ok(Err("missing_before_snapshot".to_owned()));
+            };
+            if is_full_snapshot(Some(before)) {
+                restore_row_from_json_tx(tx, table, row.item_id, before).await?;
+            } else {
+                return Ok(Err("missing_before_snapshot".to_owned()));
+            }
         }
         _ => return Ok(Err("unsupported_compensation".to_owned())),
     }
@@ -878,10 +1160,10 @@ async fn load_live_state_and_guards(
             .fetch_optional(&mut *conn)
             .await?;
             check_presence_and_snapshot(action, live.is_some(), before_state, conflicts, support_issues);
-            if action == RollbackAction::Update {
-                support_issues.push("unsupported_card_update_rollback".to_owned());
+            if action == RollbackAction::Update && !is_full_snapshot(before_state) {
+                support_issues.push("missing_before_snapshot".to_owned());
             }
-            if live.is_some() {
+            if live.is_some() && action != RollbackAction::Recreate {
                 let has_paid: bool = sqlx::query_scalar(
                     "SELECT EXISTS(SELECT 1 FROM installments WHERE card_transaction_id = $1 AND paid = true)",
                 )
@@ -947,8 +1229,8 @@ async fn load_live_state_and_guards(
             .fetch_optional(&mut *conn)
             .await?;
             check_presence_and_snapshot(action, live.is_some(), before_state, conflicts, support_issues);
-            if action == RollbackAction::Update {
-                support_issues.push("unsupported_update_rollback".to_owned());
+            if action == RollbackAction::Update && !is_full_snapshot(before_state) {
+                support_issues.push("missing_before_snapshot".to_owned());
             }
             if action == RollbackAction::Destroy && live.is_some() {
                 let in_use: bool = sqlx::query_scalar(
@@ -972,8 +1254,8 @@ async fn load_live_state_and_guards(
             .fetch_optional(&mut *conn)
             .await?;
             check_presence_and_snapshot(action, live.is_some(), before_state, conflicts, support_issues);
-            if action == RollbackAction::Update {
-                support_issues.push("unsupported_update_rollback".to_owned());
+            if action == RollbackAction::Update && !is_full_snapshot(before_state) {
+                support_issues.push("missing_before_snapshot".to_owned());
             }
             if action == RollbackAction::Destroy && live.is_some() {
                 let in_use: bool = sqlx::query_scalar(
@@ -987,6 +1269,22 @@ async fn load_live_state_and_guards(
                 }
             }
             Ok(live.map(|r| json!({ "id": r.id, "user_card_name": r.user_card_name, "active": r.active })))
+        }
+        rt if item_type_to_table(rt).is_some() => {
+            let table = item_type_to_table(rt).unwrap();
+            let qt = quote_table(table);
+            let sql = format!("SELECT to_jsonb(t) FROM {qt} t WHERE id = $1 LIMIT 1");
+            let live: Option<Value> = sqlx::query_scalar(&sql)
+                .bind(item_id)
+                .fetch_optional(&mut *conn)
+                .await?;
+            check_presence_and_snapshot(action, live.is_some(), before_state, conflicts, support_issues);
+            if matches!(action, RollbackAction::Update | RollbackAction::Recreate)
+                && !is_full_snapshot(before_state)
+            {
+                support_issues.push("missing_before_snapshot".to_owned());
+            }
+            Ok(live)
         }
         _ => {
             if action != RollbackAction::None {
@@ -1014,7 +1312,12 @@ fn check_presence_and_snapshot(
             }
         }
         RollbackAction::Recreate => {
-            support_issues.push("unsupported_recreate".to_owned());
+            if exists {
+                conflicts.push("record_already_exists".to_owned());
+            }
+            if !is_full_snapshot(before_state) {
+                support_issues.push("missing_before_snapshot".to_owned());
+            }
         }
         RollbackAction::None => {}
     }

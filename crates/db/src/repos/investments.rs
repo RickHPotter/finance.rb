@@ -1,13 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Datelike, NaiveDate, NaiveDateTime};
-use finance_domain::{APP_TIMEZONE, AuditEventKind, Cents, TextColourMode, assess_contrast};
-use serde_json::json;
+use finance_domain::{APP_TIMEZONE, Cents, TextColourMode, assess_contrast};
 use sqlx::{FromRow, PgPool};
 use thiserror::Error;
 
 use crate::pool::DbError;
-use crate::repos::audits::{SimpleAuditEntry, record_simple_audit_tx};
+use crate::repos::audits::{record_graph_diff_audit_tx, snapshot_row_tx};
 use crate::repos::card_transactions::MonthYearCount;
 use crate::types::cents_to_pg;
 
@@ -353,25 +352,17 @@ pub async fn create_investment(
     .fetch_one(&mut *tx)
     .await?;
 
-    record_simple_audit_tx(
+    let after_snap = snapshot_row_tx(&mut tx, "Investment", id)
+        .await?
+        .into_iter()
+        .collect::<Vec<_>>();
+    record_graph_diff_audit_tx(
         &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: Some(context_id),
-            action: "create_investment",
-            item_type: "Investment",
-            item_id: id,
-            event: AuditEventKind::Create,
-            object: Some(json!({
-                "id": id,
-                "description": input.description.trim(),
-                "price": price_i32,
-            })),
-            object_changes: Some(json!({
-                "description": [null, input.description.trim()],
-                "price": [null, price_i32],
-            })),
-        },
+        user_id,
+        Some(context_id),
+        "create_investment",
+        &[],
+        &after_snap,
     )
     .await?;
     tx.commit().await?;
@@ -421,6 +412,10 @@ pub async fn update_investment(
         .or_else(|| existing.description.clone());
 
     let mut tx = pool.begin().await?;
+    let before_snap = snapshot_row_tx(&mut tx, "Investment", id)
+        .await?
+        .into_iter()
+        .collect::<Vec<_>>();
     sqlx::query(
         "UPDATE investments \
          SET description = $1, date = $2, month = $3, year = $4, price = $5, \
@@ -440,25 +435,17 @@ pub async fn update_investment(
     .execute(&mut *tx)
     .await?;
 
-    record_simple_audit_tx(
+    let after_snap = snapshot_row_tx(&mut tx, "Investment", id)
+        .await?
+        .into_iter()
+        .collect::<Vec<_>>();
+    record_graph_diff_audit_tx(
         &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: Some(context_id),
-            action: "update_investment",
-            item_type: "Investment",
-            item_id: id,
-            event: AuditEventKind::Update,
-            object: Some(json!({
-                "id": id,
-                "description": existing.description,
-                "price": existing.price,
-            })),
-            object_changes: Some(json!({
-                "description": [existing.description, next_desc],
-                "price": [existing.price, next_price],
-            })),
-        },
+        user_id,
+        Some(context_id),
+        "update_investment",
+        &before_snap,
+        &after_snap,
     )
     .await?;
     tx.commit().await?;
@@ -476,6 +463,10 @@ pub async fn delete_investment(
     id: i64,
 ) -> Result<bool, DbError> {
     let mut tx = pool.begin().await?;
+    let before_snap = snapshot_row_tx(&mut tx, "Investment", id)
+        .await?
+        .into_iter()
+        .collect::<Vec<_>>();
     let result =
         sqlx::query("DELETE FROM investments WHERE id = $1 AND user_id = $2 AND context_id = $3")
             .bind(id)
@@ -484,18 +475,13 @@ pub async fn delete_investment(
             .execute(&mut *tx)
             .await?;
     if result.rows_affected() > 0 {
-        record_simple_audit_tx(
+        record_graph_diff_audit_tx(
             &mut tx,
-            SimpleAuditEntry {
-                user_id,
-                context_id: Some(context_id),
-                action: "delete_investment",
-                item_type: "Investment",
-                item_id: id,
-                event: AuditEventKind::Destroy,
-                object: Some(json!({ "id": id })),
-                object_changes: None,
-            },
+            user_id,
+            Some(context_id),
+            "delete_investment",
+            &before_snap,
+            &[],
         )
         .await?;
     }

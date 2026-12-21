@@ -11,7 +11,7 @@ use thiserror::Error;
 use crate::pool::DbError;
 use crate::repos::audits::{
     BeginAuditOperationInput, RecordAuditVersionInput, SimpleAuditEntry, begin_audit_operation_tx,
-    record_audit_version_tx, record_simple_audit_tx,
+    record_audit_version_tx, record_graph_diff_audit_tx, record_simple_audit_tx, snapshot_row_tx,
 };
 use crate::repos::cash_transactions::recalculate_context_balances_tx;
 
@@ -264,6 +264,7 @@ pub async fn create_category_detailed(
         Err(e) => return Err(DbError::Sqlx(e)),
     };
 
+    let after_snap = snapshot_row_tx(&mut tx, "Category", new_id).await?;
     record_simple_audit_tx(
         &mut tx,
         SimpleAuditEntry {
@@ -273,7 +274,7 @@ pub async fn create_category_detailed(
             item_type: "Category",
             item_id: new_id,
             event: AuditEventKind::Create,
-            object: None,
+            object: after_snap.as_ref().map(|s| s.row.clone()),
             object_changes: Some(json!({
                 "id": new_id,
                 "category_name": trimmed,
@@ -362,6 +363,10 @@ pub async fn update_category(
         TextColourMode::Manual => Some(assessment.foreground.clone()),
     };
 
+    let before_snap = snapshot_row_tx(&mut tx, "Category", category_id)
+        .await?
+        .into_iter()
+        .collect::<Vec<_>>();
     let updated = sqlx::query(
         "UPDATE categories \
          SET category_name = $1, colour = $2, text_colour_mode = $3, text_colour = $4, \
@@ -394,31 +399,17 @@ pub async fn update_category(
             .await?;
     }
 
-    record_simple_audit_tx(
+    let after_snap = snapshot_row_tx(&mut tx, "Category", category_id)
+        .await?
+        .into_iter()
+        .collect::<Vec<_>>();
+    record_graph_diff_audit_tx(
         &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: None,
-            action: "update_category",
-            item_type: "Category",
-            item_id: category_id,
-            event: AuditEventKind::Update,
-            object: Some(json!({
-                "id": category_id,
-                "category_name": existing.category_name,
-                "colour": existing.colour,
-                "text_colour_mode": existing.text_colour_mode,
-                "text_colour": existing.text_colour,
-                "parent_category_id": existing.parent_category_id,
-                "active": existing.active,
-            })),
-            object_changes: Some(json!({
-                "category_name": [existing.category_name, next_name],
-                "colour": [existing.colour, assessment.background],
-                "parent_category_id": [existing.parent_category_id, next_parent],
-                "active": [existing.active, next_active],
-            })),
-        },
+        user_id,
+        None,
+        "update_category",
+        &before_snap,
+        &after_snap,
     )
     .await?;
 
@@ -492,6 +483,9 @@ pub async fn delete_category(
         detail: "audit metadata overflow",
     })?;
 
+    let before_del_snap = snapshot_row_tx(&mut tx, "Category", category_id)
+        .await?
+        .map(|s| s.row);
     record_audit_version_tx(
         &mut tx,
         RecordAuditVersionInput {
@@ -500,11 +494,13 @@ pub async fn delete_category(
             item_id: category_id,
             event: AuditEventKind::Destroy,
             whodunnit: Some(user_id.to_string()),
-            object: Some(json!({
-                "id": existing.id,
-                "category_name": existing.category_name,
-                "parent_category_id": existing.parent_category_id,
-            })),
+            object: before_del_snap.or_else(|| {
+                Some(json!({
+                    "id": existing.id,
+                    "category_name": existing.category_name,
+                    "parent_category_id": existing.parent_category_id,
+                }))
+            }),
             object_changes: None,
             operation_id: op.id,
             owner_id: user_id,

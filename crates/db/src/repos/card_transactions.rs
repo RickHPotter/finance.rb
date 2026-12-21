@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime};
 use finance_domain::{
-    APP_TIMEZONE, AuditEventKind, AuditSource, CardKind, Cents, InstallmentSnapshot, TextColourMode,
+    APP_TIMEZONE, AuditSource, CardKind, Cents, InstallmentSnapshot, TextColourMode,
     add_months_clamped, assess_contrast, brasilia_naive_to_utc_naive, calculate_reference_dates,
     can_destroy_with_history, can_edit_unpaid_future_installments, has_paid_history,
     split_installments, to_brasilia, utc_from_naive,
@@ -13,7 +13,8 @@ use sqlx::{FromRow, PgPool};
 use crate::pool::DbError;
 use crate::repos::actionable_messages::{FriendNotificationParams, emit_friend_exchange_notification_tx};
 use crate::repos::audits::{
-    BeginAuditOperationInput, SimpleAuditEntry, begin_audit_operation_tx, record_simple_audit_tx,
+    BeginAuditOperationInput, begin_audit_operation_tx, record_graph_diff_audit_tx,
+    snapshot_card_tx_graph_tx,
 };
 use crate::repos::cards_and_banks::{ReferenceRecord, UserCardRecord};
 use crate::repos::cash_transactions::{
@@ -502,26 +503,14 @@ pub async fn create_card_transaction(
         recalculate_context_balances_tx(&mut tx, context_id).await?;
     }
     sync_user_card_counters_tx(&mut tx, card.id).await?;
-    record_simple_audit_tx(
+    let after_graph = snapshot_card_tx_graph_tx(&mut tx, parent.id).await?;
+    record_graph_diff_audit_tx(
         &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: Some(context_id),
-            action: "create_card_transaction",
-            item_type: "CardTransaction",
-            item_id: parent.id,
-            event: AuditEventKind::Create,
-            object: Some(json!({
-                "id": parent.id,
-                "description": parent.description,
-                "price": parent.price,
-                "user_card_id": parent.user_card_id,
-            })),
-            object_changes: Some(json!({
-                "description": [null, parent.description],
-                "price": [null, parent.price],
-            })),
-        },
+        user_id,
+        Some(context_id),
+        "create_card_transaction",
+        &[],
+        &after_graph,
     )
     .await?;
     tx.commit().await?;
@@ -810,6 +799,7 @@ pub async fn update_card_transaction(
     let today = chrono::Utc::now().with_timezone(&APP_TIMEZONE).date_naive();
 
     let mut tx = pool.begin().await?;
+    let before_graph = snapshot_card_tx_graph_tx(&mut tx, existing.id).await?;
     let mut touched_cash_ids: BTreeSet<i64> = installments
         .iter()
         .filter_map(|i| i.cash_transaction_id)
@@ -902,26 +892,14 @@ pub async fn update_card_transaction(
         touched_cash_ids,
     )
     .await?;
-    record_simple_audit_tx(
+    let after_graph = snapshot_card_tx_graph_tx(&mut tx, existing.id).await?;
+    record_graph_diff_audit_tx(
         &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: Some(context_id),
-            action: "update_card_transaction",
-            item_type: "CardTransaction",
-            item_id: existing.id,
-            event: AuditEventKind::Update,
-            object: Some(json!({
-                "id": existing.id,
-                "description": existing.description,
-                "price": existing.price,
-                "user_card_id": existing.user_card_id,
-            })),
-            object_changes: Some(json!({
-                "description": [existing.description, next_description],
-                "price": [i64::from(existing.price), input.price.map_or(i64::from(existing.price), Cents::as_i64)],
-            })),
-        },
+        user_id,
+        Some(context_id),
+        "update_card_transaction",
+        &before_graph,
+        &after_graph,
     )
     .await?;
     tx.commit().await?;
@@ -1442,6 +1420,7 @@ pub async fn delete_card_transaction(
         .collect();
 
     let mut tx = pool.begin().await?;
+    let before_graph = snapshot_card_tx_graph_tx(&mut tx, parent.id).await?;
 
     let entity_tx_ids: Vec<i64> = sqlx::query_scalar(
         "SELECT id FROM entity_transactions \
@@ -1520,23 +1499,13 @@ pub async fn delete_card_transaction(
 
     recalculate_context_balances_tx(&mut tx, context_id).await?;
     sync_user_card_counters_tx(&mut tx, parent.user_card_id).await?;
-    record_simple_audit_tx(
+    record_graph_diff_audit_tx(
         &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: Some(context_id),
-            action: "delete_card_transaction",
-            item_type: "CardTransaction",
-            item_id: parent.id,
-            event: AuditEventKind::Destroy,
-            object: Some(json!({
-                "id": parent.id,
-                "description": parent.description,
-                "price": parent.price,
-                "user_card_id": parent.user_card_id,
-            })),
-            object_changes: None,
-        },
+        user_id,
+        Some(context_id),
+        "delete_card_transaction",
+        &before_graph,
+        &[],
     )
     .await?;
     tx.commit().await?;
@@ -3227,26 +3196,14 @@ pub async fn pay_card_in_advance(
     refresh_projection_cash_transaction_tx(&mut tx, &card, projection_cash_id).await?;
     recalculate_context_balances_tx(&mut tx, context_id).await?;
     sync_user_card_counters_tx(&mut tx, card.id).await?;
-    record_simple_audit_tx(
+    let after_graph = snapshot_card_tx_graph_tx(&mut tx, parent.id).await?;
+    record_graph_diff_audit_tx(
         &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: Some(context_id),
-            action: "create_card_transaction",
-            item_type: "CardTransaction",
-            item_id: parent.id,
-            event: AuditEventKind::Create,
-            object: Some(json!({
-                "id": parent.id,
-                "description": parent.description,
-                "price": parent.price,
-                "user_card_id": parent.user_card_id,
-            })),
-            object_changes: Some(json!({
-                "description": [null, parent.description],
-                "price": [null, parent.price],
-            })),
-        },
+        user_id,
+        Some(context_id),
+        "create_card_transaction",
+        &[],
+        &after_graph,
     )
     .await?;
     tx.commit().await?;

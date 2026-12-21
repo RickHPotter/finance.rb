@@ -6,7 +6,10 @@ use serde_json::json;
 use sqlx::{FromRow, PgPool};
 
 use crate::pool::DbError;
-use crate::repos::audits::{SimpleAuditEntry, record_simple_audit_tx};
+use crate::repos::audits::{
+    SimpleAuditEntry, record_graph_diff_audit_tx, record_simple_audit_tx, snapshot_budget_graph_tx,
+    snapshot_row_tx,
+};
 use crate::repos::card_transactions::{
     CatChipDbRow, MonthYearCount, TxCategoryChip, TxEntityChip, cat_chip_from_row,
 };
@@ -176,24 +179,11 @@ pub async fn create_category_for_user(
         Err(e) => return Err(DbError::Sqlx(e)),
     };
 
-    record_simple_audit_tx(
-        &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: None,
-            action: "create_category",
-            item_type: "Category",
-            item_id: cat.id,
-            event: AuditEventKind::Create,
-            object: None,
-            object_changes: Some(json!({
-                "id": cat.id,
-                "category_name": cat.category_name,
-                "colour": cat.colour,
-            })),
-        },
-    )
-    .await?;
+    let after_snap = snapshot_row_tx(&mut tx, "Category", cat.id)
+        .await?
+        .into_iter()
+        .collect::<Vec<_>>();
+    record_graph_diff_audit_tx(&mut tx, user_id, None, "create_category", &[], &after_snap).await?;
     tx.commit().await?;
     Ok(Ok(cat))
 }
@@ -256,24 +246,11 @@ pub async fn create_entity_for_user(
         Err(e) => return Err(DbError::Sqlx(e)),
     };
 
-    record_simple_audit_tx(
-        &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: None,
-            action: "create_entity",
-            item_type: "Entity",
-            item_id: ent.id,
-            event: AuditEventKind::Create,
-            object: None,
-            object_changes: Some(json!({
-                "id": ent.id,
-                "entity_name": ent.entity_name,
-                "friendship_id": ent.friendship_id,
-            })),
-        },
-    )
-    .await?;
+    let after_snap = snapshot_row_tx(&mut tx, "Entity", ent.id)
+        .await?
+        .into_iter()
+        .collect::<Vec<_>>();
+    record_graph_diff_audit_tx(&mut tx, user_id, None, "create_entity", &[], &after_snap).await?;
     tx.commit().await?;
     Ok(Ok(ent))
 }
@@ -435,25 +412,14 @@ pub async fn create_budgets(
         .await?;
 
         replace_budget_allocations_tx(&mut tx, budget_id, &cat_ids, &ent_ids).await?;
-        record_simple_audit_tx(
+        let after_graph = snapshot_budget_graph_tx(&mut tx, budget_id).await?;
+        record_graph_diff_audit_tx(
             &mut tx,
-            SimpleAuditEntry {
-                user_id,
-                context_id: Some(context_id),
-                action: "create_budget",
-                item_type: "Budget",
-                item_id: budget_id,
-                event: AuditEventKind::Create,
-                object: Some(json!({
-                    "id": budget_id,
-                    "year": year,
-                    "month": month,
-                    "value": value_i32,
-                })),
-                object_changes: Some(json!({
-                    "value": [null, value_i32],
-                })),
-            },
+            user_id,
+            Some(context_id),
+            "create_budget",
+            &[],
+            &after_graph,
         )
         .await?;
         created_ids.push(budget_id);
@@ -528,6 +494,7 @@ pub async fn update_budget(
     let next_desc = synthesize_budget_description(&cat_names, &ent_names, next_inclusive);
 
     let mut tx = pool.begin().await?;
+    let before_graph = snapshot_budget_graph_tx(&mut tx, budget_id).await?;
     if !check_budget_uniqueness_tx(
         &mut tx,
         context_id,
@@ -576,21 +543,15 @@ pub async fn update_budget(
     .await?;
 
     replace_budget_allocations_tx(&mut tx, budget_id, &next_cat_ids, &next_ent_ids).await?;
+    let after_graph = snapshot_budget_graph_tx(&mut tx, budget_id).await?;
     recalculate_context_balances_tx(&mut tx, context_id).await?;
-    record_simple_audit_tx(
+    record_graph_diff_audit_tx(
         &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: Some(context_id),
-            action: "update_budget",
-            item_type: "Budget",
-            item_id: budget_id,
-            event: AuditEventKind::Update,
-            object: Some(json!({ "id": budget_id })),
-            object_changes: Some(json!({
-                "value": [existing.budget.value, next_value],
-            })),
-        },
+        user_id,
+        Some(context_id),
+        "update_budget",
+        &before_graph,
+        &after_graph,
     )
     .await?;
     tx.commit().await?;
@@ -618,6 +579,7 @@ pub async fn delete_budget(
     }
 
     let mut tx = pool.begin().await?;
+    let before_graph = snapshot_budget_graph_tx(&mut tx, budget_id).await?;
     sqlx::query("DELETE FROM budget_categories WHERE budget_id = $1")
         .bind(budget_id)
         .execute(&mut *tx)
@@ -632,18 +594,13 @@ pub async fn delete_budget(
         .await?;
 
     recalculate_context_balances_tx(&mut tx, context_id).await?;
-    record_simple_audit_tx(
+    record_graph_diff_audit_tx(
         &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: Some(context_id),
-            action: "delete_budget",
-            item_type: "Budget",
-            item_id: budget_id,
-            event: AuditEventKind::Destroy,
-            object: Some(json!({ "id": budget_id })),
-            object_changes: None,
-        },
+        user_id,
+        Some(context_id),
+        "delete_budget",
+        &before_graph,
+        &[],
     )
     .await?;
     tx.commit().await?;

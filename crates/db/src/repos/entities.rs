@@ -9,8 +9,8 @@ use uuid::Uuid;
 
 use crate::pool::DbError;
 use crate::repos::audits::{
-    BeginAuditOperationInput, RecordAuditVersionInput, SimpleAuditEntry, begin_audit_operation_tx,
-    record_audit_version_tx, record_simple_audit_tx,
+    BeginAuditOperationInput, RecordAuditVersionInput, begin_audit_operation_tx,
+    record_audit_version_tx, record_graph_diff_audit_tx, snapshot_row_tx,
 };
 use crate::repos::cash_transactions::recalculate_context_balances_tx;
 
@@ -155,6 +155,10 @@ pub async fn update_entity(
         .map_or_else(|| existing.avatar_name.clone(), ToOwned::to_owned);
 
     let mut tx = pool.begin().await?;
+    let before_snap = snapshot_row_tx(&mut tx, "Entity", entity_id)
+        .await?
+        .into_iter()
+        .collect::<Vec<_>>();
     let updated = sqlx::query_as::<_, EntityDetailRecord>(
         "UPDATE entities \
          SET entity_name = $1, active = $2, avatar_name = $3, updated_at = NOW() \
@@ -179,27 +183,17 @@ pub async fn update_entity(
         Err(e) => return Err(DbError::Sqlx(e)),
     };
 
-    record_simple_audit_tx(
+    let after_snap = snapshot_row_tx(&mut tx, "Entity", entity_id)
+        .await?
+        .into_iter()
+        .collect::<Vec<_>>();
+    record_graph_diff_audit_tx(
         &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: None,
-            action: "update_entity",
-            item_type: "Entity",
-            item_id: entity_id,
-            event: AuditEventKind::Update,
-            object: Some(json!({
-                "id": entity_id,
-                "entity_name": existing.entity_name,
-                "active": existing.active,
-                "avatar_name": existing.avatar_name,
-            })),
-            object_changes: Some(json!({
-                "entity_name": [existing.entity_name, next_name],
-                "active": [existing.active, next_active],
-                "avatar_name": [existing.avatar_name, next_avatar],
-            })),
-        },
+        user_id,
+        None,
+        "update_entity",
+        &before_snap,
+        &after_snap,
     )
     .await?;
     tx.commit().await?;
@@ -236,29 +230,23 @@ pub async fn delete_entity(
     }
 
     let mut tx = pool.begin().await?;
+    let before_snap = snapshot_row_tx(&mut tx, "Entity", entity_id)
+        .await?
+        .into_iter()
+        .collect::<Vec<_>>();
     sqlx::query("DELETE FROM entities WHERE id = $1 AND user_id = $2")
         .bind(entity_id)
         .bind(user_id)
         .execute(&mut *tx)
         .await?;
 
-    record_simple_audit_tx(
+    record_graph_diff_audit_tx(
         &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: None,
-            action: "delete_entity",
-            item_type: "Entity",
-            item_id: entity_id,
-            event: AuditEventKind::Destroy,
-            object: Some(json!({
-                "id": entity_id,
-                "entity_name": existing.entity_name,
-                "active": existing.active,
-                "avatar_name": existing.avatar_name,
-            })),
-            object_changes: None,
-        },
+        user_id,
+        None,
+        "delete_entity",
+        &before_snap,
+        &[],
     )
     .await?;
     tx.commit().await?;

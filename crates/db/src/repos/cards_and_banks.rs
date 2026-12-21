@@ -1,10 +1,11 @@
 use chrono::NaiveDate;
-use finance_domain::{AuditEventKind, CardKind, Cents, calculate_reference_dates};
-use serde_json::json;
+use finance_domain::{CardKind, Cents, calculate_reference_dates};
 use sqlx::{FromRow, PgPool};
 
 use crate::pool::DbError;
-use crate::repos::audits::{SimpleAuditEntry, record_simple_audit_tx};
+use crate::repos::audits::{
+    record_graph_diff_audit_tx, snapshot_row_tx, snapshot_user_card_graph_tx,
+};
 use crate::types::cents_to_pg;
 
 #[derive(Debug, Clone, FromRow)]
@@ -364,6 +365,10 @@ pub async fn update_user_bank_account(
     };
 
     let mut tx = pool.begin().await?;
+    let before_snap = snapshot_row_tx(&mut tx, "UserBankAccount", account_id)
+        .await?
+        .into_iter()
+        .collect::<Vec<_>>();
     sqlx::query(
         "UPDATE user_bank_accounts \
          SET bank_id = $1, user_bank_account_name = $2, agency_number = $3, account_number = $4, \
@@ -381,18 +386,17 @@ pub async fn update_user_bank_account(
     .execute(&mut *tx)
     .await?;
 
-    record_simple_audit_tx(
+    let after_snap = snapshot_row_tx(&mut tx, "UserBankAccount", account_id)
+        .await?
+        .into_iter()
+        .collect::<Vec<_>>();
+    record_graph_diff_audit_tx(
         &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: None,
-            action: "update_user_bank_account",
-            item_type: "UserBankAccount",
-            item_id: account_id,
-            event: AuditEventKind::Update,
-            object: Some(json!({ "id": account_id, "name": existing.user_bank_account_name })),
-            object_changes: Some(json!({ "name": [existing.user_bank_account_name, next_name] })),
-        },
+        user_id,
+        None,
+        "update_user_bank_account",
+        &before_snap,
+        &after_snap,
     )
     .await?;
     tx.commit().await?;
@@ -424,23 +428,22 @@ pub async fn delete_user_bank_account(
     }
 
     let mut tx = pool.begin().await?;
+    let before_snap = snapshot_row_tx(&mut tx, "UserBankAccount", account_id)
+        .await?
+        .into_iter()
+        .collect::<Vec<_>>();
     sqlx::query("DELETE FROM user_bank_accounts WHERE id = $1 AND user_id = $2")
         .bind(account_id)
         .bind(user_id)
         .execute(&mut *tx)
         .await?;
-    record_simple_audit_tx(
+    record_graph_diff_audit_tx(
         &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: None,
-            action: "delete_user_bank_account",
-            item_type: "UserBankAccount",
-            item_id: account_id,
-            event: AuditEventKind::Destroy,
-            object: Some(json!({ "id": account_id })),
-            object_changes: None,
-        },
+        user_id,
+        None,
+        "delete_user_bank_account",
+        &before_snap,
+        &[],
     )
     .await?;
     tx.commit().await?;
@@ -491,6 +494,7 @@ pub async fn delete_user_card(
     }
 
     let mut tx = pool.begin().await?;
+    let before_graph = snapshot_user_card_graph_tx(&mut tx, user_card_id).await?;
     sqlx::query(r#"DELETE FROM "references" WHERE user_card_id = $1"#)
         .bind(user_card_id)
         .execute(&mut *tx)
@@ -501,18 +505,13 @@ pub async fn delete_user_card(
         .bind(user_id)
         .execute(&mut *tx)
         .await?;
-    record_simple_audit_tx(
+    record_graph_diff_audit_tx(
         &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: None,
-            action: "delete_user_card",
-            item_type: "UserCard",
-            item_id: user_card_id,
-            event: AuditEventKind::Destroy,
-            object: Some(json!({ "id": user_card_id })),
-            object_changes: None,
-        },
+        user_id,
+        None,
+        "delete_user_card",
+        &before_graph,
+        &[],
     )
     .await?;
     tx.commit().await?;
@@ -559,18 +558,17 @@ pub async fn create_user_bank_account(
     .fetch_one(&mut *tx)
     .await?;
 
-    record_simple_audit_tx(
+    let after_snap = snapshot_row_tx(&mut tx, "UserBankAccount", created.id)
+        .await?
+        .into_iter()
+        .collect::<Vec<_>>();
+    record_graph_diff_audit_tx(
         &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: None,
-            action: "create_user_bank_account",
-            item_type: "UserBankAccount",
-            item_id: created.id,
-            event: AuditEventKind::Create,
-            object: Some(json!({ "id": created.id, "name": name })),
-            object_changes: Some(json!({ "name": [null, name] })),
-        },
+        user_id,
+        None,
+        "create_user_bank_account",
+        &[],
+        &after_snap,
     )
     .await?;
     tx.commit().await?;
@@ -701,18 +699,14 @@ pub async fn create_user_card(
 
     match created {
         Ok(record) => {
-            record_simple_audit_tx(
+            let after_graph = snapshot_user_card_graph_tx(&mut tx, record.id).await?;
+            record_graph_diff_audit_tx(
                 &mut tx,
-                SimpleAuditEntry {
-                    user_id,
-                    context_id: None,
-                    action: "create_user_card",
-                    item_type: "UserCard",
-                    item_id: record.id,
-                    event: AuditEventKind::Create,
-                    object: Some(json!({ "id": record.id, "name": final_name })),
-                    object_changes: Some(json!({ "name": [null, final_name] })),
-                },
+                user_id,
+                None,
+                "create_user_card",
+                &[],
+                &after_graph,
             )
             .await?;
             tx.commit().await?;
@@ -778,6 +772,7 @@ pub async fn update_user_card(
     let next_active = input.active.unwrap_or(existing.active);
 
     let mut tx = pool.begin().await?;
+    let before_graph = snapshot_user_card_graph_tx(&mut tx, user_card_id).await?;
     let updated = sqlx::query_as::<_, UserCardRecord>(
         "UPDATE user_cards \
          SET user_card_name = $1, card_kind = $2, due_date_day = $3, days_until_due_date = $4, \
@@ -801,18 +796,14 @@ pub async fn update_user_card(
 
     match updated {
         Ok(record) => {
-            record_simple_audit_tx(
+            let after_graph = snapshot_user_card_graph_tx(&mut tx, record.id).await?;
+            record_graph_diff_audit_tx(
                 &mut tx,
-                SimpleAuditEntry {
-                    user_id,
-                    context_id: None,
-                    action: "update_user_card",
-                    item_type: "UserCard",
-                    item_id: record.id,
-                    event: AuditEventKind::Update,
-                    object: Some(json!({ "id": record.id, "name": existing.user_card_name })),
-                    object_changes: Some(json!({ "name": [existing.user_card_name, next_name] })),
-                },
+                user_id,
+                None,
+                "update_user_card",
+                &before_graph,
+                &after_graph,
             )
             .await?;
             tx.commit().await?;

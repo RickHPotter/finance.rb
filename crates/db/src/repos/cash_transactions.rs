@@ -10,7 +10,9 @@ use serde_json::json;
 use sqlx::{FromRow, PgPool};
 
 use crate::pool::DbError;
-use crate::repos::audits::{SimpleAuditEntry, record_simple_audit_tx};
+use crate::repos::audits::{
+    SimpleAuditEntry, record_graph_diff_audit_tx, record_simple_audit_tx, snapshot_cash_tx_graph_tx,
+};
 use crate::repos::card_transactions::{
     MonthYearCount, TxCategoryChip, TxEntityChip, TxLineItemChip, fetch_allocations_for_tx_ids,
     fetch_line_items_and_attachments_for_tx_ids,
@@ -405,26 +407,14 @@ pub async fn create_cash_transaction(
     }
 
     recalculate_context_balances_tx(&mut tx, context_id).await?;
-    record_simple_audit_tx(
+    let after_graph = snapshot_cash_tx_graph_tx(&mut tx, parent.id).await?;
+    record_graph_diff_audit_tx(
         &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: Some(context_id),
-            action: "create_cash_transaction",
-            item_type: "CashTransaction",
-            item_id: parent.id,
-            event: AuditEventKind::Create,
-            object: Some(json!({
-                "id": parent.id,
-                "description": parent.description,
-                "price": parent.price,
-                "user_bank_account_id": parent.user_bank_account_id,
-            })),
-            object_changes: Some(json!({
-                "description": [null, parent.description],
-                "price": [null, parent.price],
-            })),
-        },
+        user_id,
+        Some(context_id),
+        "create_cash_transaction",
+        &[],
+        &after_graph,
     )
     .await?;
     tx.commit().await?;
@@ -589,6 +579,7 @@ pub async fn update_cash_transaction(
     let next_year = input.date.map_or(existing.year, |d| d.year());
 
     let mut tx = pool.begin().await?;
+    let before_graph = snapshot_cash_tx_graph_tx(&mut tx, existing.id).await?;
 
     if let Some(new_price) = input.price {
         let Ok(new_price_i32) = cents_to_pg(new_price) else {
@@ -634,26 +625,14 @@ pub async fn update_cash_transaction(
     .await?;
 
     recalculate_context_balances_tx(&mut tx, context_id).await?;
-    record_simple_audit_tx(
+    let after_graph = snapshot_cash_tx_graph_tx(&mut tx, existing.id).await?;
+    record_graph_diff_audit_tx(
         &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: Some(context_id),
-            action: "update_cash_transaction",
-            item_type: "CashTransaction",
-            item_id: existing.id,
-            event: AuditEventKind::Update,
-            object: Some(json!({
-                "id": existing.id,
-                "description": existing.description,
-                "price": existing.price,
-                "user_bank_account_id": existing.user_bank_account_id,
-            })),
-            object_changes: Some(json!({
-                "description": [existing.description, next_description],
-                "price": [i64::from(existing.price), input.price.map_or(i64::from(existing.price), Cents::as_i64)],
-            })),
-        },
+        user_id,
+        Some(context_id),
+        "update_cash_transaction",
+        &before_graph,
+        &after_graph,
     )
     .await?;
     tx.commit().await?;
@@ -1247,6 +1226,7 @@ pub async fn delete_cash_transaction(
     }
 
     let mut tx = pool.begin().await?;
+    let before_graph = snapshot_cash_tx_graph_tx(&mut tx, parent.id).await?;
 
     sqlx::query(
         "DELETE FROM category_transactions WHERE transactable_type = 'CashTransaction' AND transactable_id = $1",
@@ -1276,23 +1256,13 @@ pub async fn delete_cash_transaction(
         .await?;
 
     recalculate_context_balances_tx(&mut tx, context_id).await?;
-    record_simple_audit_tx(
+    record_graph_diff_audit_tx(
         &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: Some(context_id),
-            action: "delete_cash_transaction",
-            item_type: "CashTransaction",
-            item_id: parent.id,
-            event: AuditEventKind::Destroy,
-            object: Some(json!({
-                "id": parent.id,
-                "description": parent.description,
-                "price": parent.price,
-                "user_bank_account_id": parent.user_bank_account_id,
-            })),
-            object_changes: None,
-        },
+        user_id,
+        Some(context_id),
+        "delete_cash_transaction",
+        &before_graph,
+        &[],
     )
     .await?;
     tx.commit().await?;
