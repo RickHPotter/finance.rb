@@ -753,4 +753,69 @@ describe("CashTransactionsPage", () => {
     expect(screen.queryByRole("button", { name: "Vih" })).not.toBeInTheDocument();
     expect(screen.getByText("Vih")).toBeInTheDocument();
   });
+
+  it("prefills #new from fiscal_receipt_draft_id and renders floating switch-to-card link preserving the draft", async () => {
+    setAccessToken("test-token");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/auth/me")) {
+        return jsonResp({
+          user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
+          profile: {
+            display_name: "Alice",
+            first_name: "Alice",
+            last_name: null,
+            locale: "en",
+            timezone: "UTC",
+            sex: "not_specified",
+          },
+          preference: null,
+          active_context: null,
+        });
+      }
+      if (url.endsWith("/api/v1/fiscal_drafts/55")) {
+        return jsonResp({
+          id: 55,
+          status: "ready",
+          ocr_error: null,
+          payload: {
+            issuer: "PADARIA CENTRAL",
+            total_cents: 4250,
+            issued_at: "2026-12-20T14:30:00Z",
+            discount_cents: 0,
+            freight_cents: 0,
+            difference_cents: 0,
+            source: "xml",
+            items: [{ description: "Cafe", price_cents: 4250 }],
+          },
+          created_at: "2026-12-20T14:30:00Z",
+          updated_at: "2026-12-20T14:30:00Z",
+        });
+      }
+      if (url.includes("/api/v1/user_bank_accounts")) return jsonResp([]);
+      if (url.includes("/api/v1/categories")) return jsonResp({ categories: [] });
+      if (url.includes("/api/v1/entities")) return jsonResp({ entities: [] });
+      if (url.includes("/api/v1/subscriptions")) return jsonResp({ subscriptions: [] });
+      if (url.includes("/api/v1/budgets")) return jsonResp({ budgets: [] });
+      return jsonResp({});
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <CashTransactionsPage view="new" urlSearch="?fiscal_receipt_draft_id=55" />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("fiscal-draft-banner")).toHaveTextContent("PADARIA CENTRAL");
+      expect(document.getElementById("cash-tx-desc")).toHaveValue("PADARIA CENTRAL");
+      expect(screen.getByRole("link", { name: /Switch to card transaction/i })).toHaveAttribute(
+        "href",
+        "/card-transactions/new?fiscal_receipt_draft_id=55",
+      );
+    });
+  });
 });

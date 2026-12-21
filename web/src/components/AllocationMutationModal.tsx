@@ -240,6 +240,7 @@ export function AllocationMutationModal({
         value: String(e.id),
         label: e.entity_name,
         avatarName: e.avatar_name,
+        avatarAttachmentId: e.avatar_attachment_id,
       }));
   }, [activeDef, categories, entities, locale]);
 

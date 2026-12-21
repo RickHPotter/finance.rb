@@ -1,6 +1,7 @@
 import { Check, ChevronDown } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { EntityAvatar } from "@/components/EntityAvatar";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -9,6 +10,7 @@ export interface SelectOption {
   label: string;
   disabled?: boolean;
   avatarName?: string;
+  avatarAttachmentId?: number | null;
   swatchColour?: string;
   swatchTextColour?: string;
   indent?: boolean;
@@ -16,12 +18,15 @@ export interface SelectOption {
 }
 
 function OptionVisualAdornment({ opt }: { opt: SelectOption }) {
-  if (opt.avatarName) {
+  if (opt.avatarAttachmentId || opt.avatarName) {
     return (
-      <img
-        src={`/avatars/${opt.avatarName}`}
+      <EntityAvatar
+        name={opt.label}
+        avatarName={opt.avatarName}
+        avatarAttachmentId={opt.avatarAttachmentId}
+        sizeClass="size-4"
+        iconClass="h-2.5 w-2.5"
         alt=""
-        className="size-4 shrink-0 rounded-full border border-border bg-white object-cover"
       />
     );
   }

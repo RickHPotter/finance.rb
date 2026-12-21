@@ -181,4 +181,92 @@ describe("EntitiesPage (A4 DataTable, filters, count links & Entity Merge)", () 
       expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
     });
   });
+
+  it("renders 3-tab avatar picker on edit with Default disabled unless shared friend has pfp", async () => {
+    setAccessToken("test-token");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/auth/me")) {
+        return jsonResp({
+          user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
+          profile: {
+            display_name: "Alice",
+            first_name: "Alice",
+            last_name: null,
+            locale: "en",
+            timezone: "UTC",
+            sex: "not_specified",
+          },
+          preference: null,
+          active_context: null,
+        });
+      }
+      if (url.includes("/api/v1/attachments")) {
+        return jsonResp({ attachments: [] });
+      }
+      const shop = {
+        id: 30,
+        entity_name: "Local Shop",
+        built_in: false,
+        active: true,
+        friendship_id: null,
+        avatar_name: "people/0.png",
+        custom_avatar_attachment_id: null,
+        friend_avatar_attachment_id: null,
+        avatar_attachment_id: null,
+        card_transactions_count: 0,
+        card_transactions_total: 0,
+        cash_transactions_count: 0,
+        cash_transactions_total: 0,
+      };
+      const friend = {
+        id: 31,
+        entity_name: "Best Friend",
+        built_in: false,
+        active: true,
+        friendship_id: 9,
+        avatar_name: "default",
+        custom_avatar_attachment_id: null,
+        friend_avatar_attachment_id: 777,
+        avatar_attachment_id: 777,
+        card_transactions_count: 0,
+        card_transactions_total: 0,
+        cash_transactions_count: 0,
+        cash_transactions_total: 0,
+      };
+      if (url.endsWith("/api/v1/entities/30")) return jsonResp(shop);
+      if (url.endsWith("/api/v1/entities/31")) return jsonResp(friend);
+      return jsonResp({ entities: [shop, friend] });
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <EntitiesPage view="edit" entityId={30} />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "Default" })).toBeDisabled();
+      expect(screen.getByRole("tab", { name: "Presets" })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("tab", { name: "Custom" })).toBeEnabled();
+    });
+    unmount();
+
+    const queryClient2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient2}>
+        <AuthProvider>
+          <EntitiesPage view="edit" entityId={31} />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "Default" })).toBeEnabled();
+      expect(screen.getByRole("tab", { name: "Default" })).toHaveAttribute("aria-selected", "true");
+    });
+  });
 });

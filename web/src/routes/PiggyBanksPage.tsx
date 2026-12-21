@@ -10,6 +10,7 @@ import {
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { ConfirmDeleteDialog } from "@/components/DataResourceTable";
 import { DatetimePickerInput } from "@/components/DatetimePickerInput";
+import { EntityAvatar } from "@/components/EntityAvatar";
 import { FormActionRow, OutdoorInput } from "@/components/FormPrimitives";
 import { MobileFloatingNav } from "@/components/MobileFloatingNav";
 import { ModalDialog } from "@/components/ModalDialog";
@@ -994,13 +995,14 @@ export function PiggyBanksPage({
                               to={`/entities/${ent.id}`}
                               className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-semibold hover:bg-muted"
                             >
-                              {ent.avatar_name && (
-                                <img
-                                  src={`/avatars/${ent.avatar_name}`}
-                                  alt=""
-                                  className="h-5 w-5 rounded-full border border-border bg-white object-cover"
-                                />
-                              )}
+                              <EntityAvatar
+                                name={ent.entity_name}
+                                avatarName={ent.avatar_name}
+                                avatarAttachmentId={ent.avatar_attachment_id}
+                                sizeClass="h-5 w-5"
+                                iconClass="h-3 w-3"
+                                alt=""
+                              />
                               <span>{ent.entity_name}</span>
                             </SafeLink>
                           ))}

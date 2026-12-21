@@ -26,6 +26,7 @@ import {
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { ConfirmDeleteDialog } from "@/components/DataResourceTable";
 import { DatetimePickerInput } from "@/components/DatetimePickerInput";
+import { EntityAvatar } from "@/components/EntityAvatar";
 import { AutoGrowTextarea, FormActionRow, OutdoorInput } from "@/components/FormPrimitives";
 import { ModalDialog } from "@/components/ModalDialog";
 import { FormScreenShell, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
@@ -326,6 +327,7 @@ export function SubscriptionsPage({
         value: String(e.id),
         label: e.entity_name,
         avatarName: e.avatar_name,
+        avatarAttachmentId: e.avatar_attachment_id,
       })),
     [entities],
   );
@@ -1698,13 +1700,14 @@ export function SubscriptionsPage({
                           to={`/entities/${ent.id}`}
                           className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-semibold hover:bg-muted"
                         >
-                          {ent.avatar_name && (
-                            <img
-                              src={`/avatars/${ent.avatar_name}`}
-                              alt=""
-                              className="h-5 w-5 rounded-full border border-border bg-white object-cover"
-                            />
-                          )}
+                          <EntityAvatar
+                            name={ent.entity_name}
+                            avatarName={ent.avatar_name}
+                            avatarAttachmentId={ent.avatar_attachment_id}
+                            sizeClass="h-5 w-5"
+                            iconClass="h-3 w-3"
+                            alt=""
+                          />
                           <span>{ent.entity_name}</span>
                         </SafeLink>
                       ))}

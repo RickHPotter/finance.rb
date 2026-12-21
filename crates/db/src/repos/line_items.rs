@@ -40,6 +40,7 @@ pub struct LineItemRow {
     pub entity_id: Option<i64>,
     pub entity_name: Option<String>,
     pub entity_avatar_name: Option<String>,
+    pub entity_avatar_attachment_id: Option<i64>,
 }
 
 impl LineItemRow {
@@ -623,7 +624,8 @@ async fn fetch_line_items_conn(
                 cat.colour AS category_colour, cat.text_colour_mode AS category_text_colour_mode, \
                 cat.text_colour AS category_text_colour, cat.built_in AS category_built_in, \
                 ent.id AS entity_id, ent.entity_name AS entity_name, \
-                ent.avatar_name AS entity_avatar_name \
+                ent.avatar_name AS entity_avatar_name, \
+                ent.avatar_attachment_id AS entity_avatar_attachment_id \
          FROM line_items li \
          LEFT JOIN LATERAL ( \
              SELECT c.id, c.category_name, c.colour, c.text_colour_mode, c.text_colour, c.built_in \
@@ -633,7 +635,22 @@ async fn fetch_line_items_conn(
              ORDER BY ct.id ASC LIMIT 1 \
          ) cat ON true \
          LEFT JOIN LATERAL ( \
-             SELECT e.id, e.entity_name, e.avatar_name FROM entity_transactions et \
+             SELECT e.id, e.entity_name, e.avatar_name, \
+                    COALESCE( \
+                      (SELECT asa.id FROM active_storage_attachments asa \
+                       WHERE asa.record_type = 'Entity' AND asa.record_id = e.id AND asa.name = 'avatar' \
+                       ORDER BY asa.id DESC LIMIT 1), \
+                      CASE WHEN e.avatar_name = 'default' AND e.friendship_id IS NOT NULL THEN \
+                        (SELECT asa.id FROM friendships f \
+                         INNER JOIN user_profiles up \
+                           ON up.user_id = CASE WHEN f.user_id = e.user_id THEN f.friend_id ELSE f.user_id END \
+                         INNER JOIN active_storage_attachments asa \
+                           ON asa.record_type = 'UserProfile' AND asa.record_id = up.id AND asa.name = 'avatar' \
+                         WHERE f.id = e.friendship_id AND f.state = 'accepted' \
+                         ORDER BY asa.id DESC LIMIT 1) \
+                      END \
+                    ) AS avatar_attachment_id \
+             FROM entity_transactions et \
              JOIN entities e ON e.id = et.entity_id \
              WHERE et.transactable_type = 'LineItem' AND et.transactable_id = li.id \
              ORDER BY et.id ASC LIMIT 1 \

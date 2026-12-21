@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CurrencyInput } from "@/components/CurrencyInput";
+import { EntityAvatar } from "@/components/EntityAvatar";
 import { ModalDialog } from "@/components/ModalDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -495,11 +496,13 @@ export function EntityExchangeModal({
         {mode === "split" && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/35 px-3.5 py-2.5 text-sm">
             <div className="flex items-center gap-2.5">
-              {entity?.avatar_name ? (
-                <img
-                  src={`/avatars/${entity.avatar_name}`}
-                  alt=""
-                  className="size-6 rounded-full border border-border bg-white object-cover"
+              {entity ? (
+                <EntityAvatar
+                  name={entity.entity_name}
+                  avatarName={entity.avatar_name}
+                  avatarAttachmentId={entity.avatar_attachment_id}
+                  sizeClass="size-6"
+                  iconClass="h-3.5 w-3.5"
                 />
               ) : (
                 <User className="h-5 w-5 text-muted-foreground" />

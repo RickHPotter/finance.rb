@@ -343,6 +343,56 @@ pub async fn find_owned_attachment(
     Ok(row)
 }
 
+/// Finds an attachment the user is authorized to **read/download**: either they
+/// own the backing record, or it is the `avatar` attachment of a `UserProfile`
+/// belonging to an accepted friend.
+pub async fn find_readable_attachment(
+    pool: &PgPool,
+    user_id: i64,
+    attachment_id: i64,
+) -> Result<AttachmentRow, AttachmentError> {
+    let sql = format!("{ATTACHMENT_SELECT} WHERE asa.id = $1");
+    let row = sqlx::query_as::<_, AttachmentRow>(&sql)
+        .bind(attachment_id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or(AttachmentError::NotFound {
+            resource: "attachment",
+        })?;
+
+    let record_type = AttachmentRecordType::parse(&row.record_type)?;
+    if ensure_record_owned(pool, user_id, record_type, row.record_id)
+        .await
+        .is_ok()
+    {
+        return Ok(row);
+    }
+
+    if record_type == AttachmentRecordType::UserProfile && row.name == "avatar" {
+        let is_accepted_friend: bool = sqlx::query_scalar(
+            "SELECT EXISTS( \
+                 SELECT 1 FROM user_profiles up \
+                 INNER JOIN friendships f \
+                   ON (f.user_id = $1 AND f.friend_id = up.user_id) \
+                   OR (f.friend_id = $1 AND f.user_id = up.user_id) \
+                 WHERE up.id = $2 AND f.state = 'accepted' \
+             )",
+        )
+        .bind(user_id)
+        .bind(row.record_id)
+        .fetch_one(pool)
+        .await?;
+
+        if is_accepted_friend {
+            return Ok(row);
+        }
+    }
+
+    Err(AttachmentError::NotFound {
+        resource: "attachment_record",
+    })
+}
+
 /// Deletes an owned attachment and, if no other attachment references its blob,
 /// removes the `active_storage_blobs` record and returns the orphaned blob `key`
 /// so the caller can remove the backing object from disk.

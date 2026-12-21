@@ -7,7 +7,7 @@ use axum::response::Response;
 use finance_db::{
     AttachmentError, AttachmentRecordType, AttachmentRow, CreateAttachmentInput,
     create_blob_and_attach, delete_owned_attachment, find_owned_attachment,
-    list_attachments_for_record,
+    find_readable_attachment, list_attachments_for_record,
 };
 use finance_domain::ErrorCode;
 use finance_fiscal::{
@@ -336,7 +336,7 @@ pub async fn download(
     Path(id): Path<i64>,
     Query(query): Query<DownloadAttachmentQuery>,
 ) -> Result<Response, ApiError> {
-    let row = find_owned_attachment(&state.db, auth.user_id, id)
+    let row = find_readable_attachment(&state.db, auth.user_id, id)
         .await
         .map_err(map_attachment_err)?;
     let store = LocalBlobStore::new(&state.config.storage_root).map_err(map_storage_err)?;

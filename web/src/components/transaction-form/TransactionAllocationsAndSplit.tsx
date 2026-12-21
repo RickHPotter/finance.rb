@@ -1,6 +1,7 @@
-import { Plus, Settings2, Trash2, User, Users, X } from "lucide-react";
+import { Plus, Settings2, Trash2, Users, X } from "lucide-react";
 import { useState } from "react";
 import { CurrencyInput } from "@/components/CurrencyInput";
+import { EntityAvatar } from "@/components/EntityAvatar";
 import { ModalDialog } from "@/components/ModalDialog";
 import {
   EntityExchangeModal,
@@ -295,15 +296,14 @@ export function TransactionAllocationsAndSplit({
                       key={id}
                       className="inline-flex items-center gap-2 rounded-sm border border-border bg-muted/30 px-2 py-1.5 text-xs font-medium text-foreground"
                     >
-                      {ent.avatar_name ? (
-                        <img
-                          src={`/avatars/${ent.avatar_name}`}
-                          alt=""
-                          className="size-5 rounded-full border border-border bg-white object-cover"
-                        />
-                      ) : (
-                        <User className="h-4 w-4 text-muted-foreground" />
-                      )}
+                      <EntityAvatar
+                        name={ent.entity_name}
+                        avatarName={ent.avatar_name}
+                        avatarAttachmentId={ent.avatar_attachment_id}
+                        sizeClass="size-5"
+                        iconClass="h-3 w-3"
+                        alt=""
+                      />
                       <span>{ent.entity_name}</span>
                     </div>
                   ) : (
@@ -316,15 +316,14 @@ export function TransactionAllocationsAndSplit({
                         onClick={() => openSingleEntityModal(ent.id)}
                         className="inline-flex cursor-pointer items-center gap-2 px-2 py-1.5 hover:text-sky-600 dark:hover:text-sky-300"
                       >
-                        {ent.avatar_name ? (
-                          <img
-                            src={`/avatars/${ent.avatar_name}`}
-                            alt=""
-                            className="size-5 rounded-full border border-border bg-white object-cover"
-                          />
-                        ) : (
-                          <User className="h-4 w-4 text-muted-foreground" />
-                        )}
+                        <EntityAvatar
+                          name={ent.entity_name}
+                          avatarName={ent.avatar_name}
+                          avatarAttachmentId={ent.avatar_attachment_id}
+                          sizeClass="size-5"
+                          iconClass="h-3 w-3"
+                          alt=""
+                        />
                         <span>{ent.entity_name}</span>
                         {exCount > 0 && (
                           <span className="rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-700 dark:text-sky-300">

@@ -1414,6 +1414,21 @@ export function listFiscalDrafts(): Promise<FiscalReceiptDraftListResponse> {
   return apiFetch<FiscalReceiptDraftListResponse>("/api/v1/fiscal_drafts");
 }
 
+export function getFiscalDraft(id: number): Promise<FiscalReceiptDraftDto> {
+  return apiFetch<FiscalReceiptDraftDto>(`/api/v1/fiscal_drafts/${id}`);
+}
+
+export function linkFiscalDocumentApi(payload: {
+  access_key: string;
+  transactable_type: "CashTransaction" | "CardTransaction";
+  transactable_id: number;
+}): Promise<{ id: number; access_key: string; transactable_type: string; transactable_id: number }> {
+  return apiFetch("/api/v1/fiscal_document_links", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function createFiscalDraftApi(
   payload: CreateFiscalReceiptDraftRequest,
 ): Promise<FiscalReceiptDraftDto> {

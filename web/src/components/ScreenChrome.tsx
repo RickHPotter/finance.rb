@@ -88,6 +88,7 @@ export function FormScreenShell({
   backTo,
   mode,
   badgeText,
+  floatingTopAction,
   children,
 }: {
   title?: string;
@@ -95,6 +96,7 @@ export function FormScreenShell({
   mode?: FormMode;
   badgeText?: string;
   errorText?: string | null;
+  floatingTopAction?: ReactNode;
   children: ReactNode;
 }) {
   const { locale } = useAuth();
@@ -102,7 +104,7 @@ export function FormScreenShell({
 
   return (
     <div className="w-full space-y-4">
-      <Card className="w-full">
+      <Card className="relative w-full">
         <div className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/60 px-6 py-2">
           <div className="flex items-center gap-2.5">
             {mode ? (
@@ -126,6 +128,11 @@ export function FormScreenShell({
             <span>{t.backLabel}</span>
           </SafeLink>
         </div>
+        {floatingTopAction && (
+          <div className="pointer-events-none absolute inset-x-0 top-1.5 z-20 flex justify-center">
+            <div className="pointer-events-auto">{floatingTopAction}</div>
+          </div>
+        )}
         <CardContent className="pt-4">{children}</CardContent>
       </Card>
     </div>

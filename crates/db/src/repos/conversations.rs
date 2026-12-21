@@ -77,6 +77,7 @@ pub struct ConversationSummaryRow {
     pub counterpart_email: String,
     pub counterpart_display_name: Option<String>,
     pub counterpart_avatar_name: Option<String>,
+    pub counterpart_avatar_attachment_id: Option<i64>,
     pub unread_count: i64,
     pub last_message_body: Option<String>,
     pub last_message_kind: Option<String>,
@@ -123,6 +124,20 @@ const CONVERSATION_SUMMARY_SELECT: &str = "\
            (SELECT e.avatar_name FROM entities e \
             WHERE e.user_id = $1 AND e.friendship_id = c.friendship_id \
             ORDER BY e.id ASC LIMIT 1) AS counterpart_avatar_name, \
+           COALESCE( \
+             (SELECT asa.id FROM entities e \
+              INNER JOIN active_storage_attachments asa \
+                ON asa.record_type = 'Entity' AND asa.record_id = e.id AND asa.name = 'avatar' \
+              WHERE e.user_id = $1 AND e.friendship_id = c.friendship_id \
+              ORDER BY asa.id DESC LIMIT 1), \
+             (SELECT asa.id FROM active_storage_attachments asa \
+              WHERE asa.record_type = 'UserProfile' AND asa.record_id = other_up.id AND asa.name = 'avatar' \
+                AND ( \
+                  NOT EXISTS (SELECT 1 FROM entities e2 WHERE e2.user_id = $1 AND e2.friendship_id = c.friendship_id) \
+                  OR EXISTS (SELECT 1 FROM entities e2 WHERE e2.user_id = $1 AND e2.friendship_id = c.friendship_id AND e2.avatar_name = 'default') \
+                ) \
+              ORDER BY asa.id DESC LIMIT 1) \
+           ) AS counterpart_avatar_attachment_id, \
            (SELECT COUNT(*) FROM messages m \
             WHERE m.conversation_id = c.id \
               AND m.superseded_by_id IS NULL \

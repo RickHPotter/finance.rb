@@ -20,7 +20,7 @@ describe("FiscalImportsPage", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders fiscal import form, saved drafts with retry OCR, and attachments", async () => {
+  it("renders fiscal import form and saved drafts with retry OCR", async () => {
     setAccessToken("test-token");
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -140,8 +140,15 @@ describe("FiscalImportsPage", () => {
       expect(screen.getByRole("link", { name: "New fiscal import" })).toBeInTheDocument();
       expect(screen.getByText("SUPERMERCADO EXEMPLO")).toBeInTheDocument();
       expect(screen.getByText("Retry OCR")).toBeInTheDocument();
-      expect(screen.getByText("Convert to Cash")).toBeInTheDocument();
-      expect(screen.getByText("cupom.xml")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Open in Cash" })).toHaveAttribute(
+        "href",
+        "/cash/new?fiscal_receipt_draft_id=41",
+      );
+      expect(screen.getByRole("link", { name: "Open in Card" })).toHaveAttribute(
+        "href",
+        "/card-transactions/new?fiscal_receipt_draft_id=41",
+      );
+      expect(screen.queryByText("Receipt Attachments")).not.toBeInTheDocument();
     });
 
     render(

@@ -192,6 +192,8 @@ pub struct TxEntityChipDto {
     pub id: i64,
     pub entity_name: String,
     pub avatar_name: String,
+    #[ts(type = "number | null")]
+    pub avatar_attachment_id: Option<i64>,
     pub exchanges_count: i32,
     pub price_to_be_returned: Cents,
     pub exchange_bound_type: Option<String>,
@@ -508,6 +510,7 @@ impl From<&TxEntityChip> for TxEntityChipDto {
             id: e.id,
             entity_name: e.entity_name.clone(),
             avatar_name: e.avatar_name.clone(),
+            avatar_attachment_id: e.avatar_attachment_id,
             exchanges_count: e.exchanges_count,
             price_to_be_returned: e.price_to_be_returned,
             exchange_bound_type: e.exchange_bound_type.clone(),

@@ -23,10 +23,25 @@ pub struct EntityDetailRecord {
     pub active: bool,
     pub friendship_id: Option<i64>,
     pub avatar_name: String,
+    pub custom_avatar_attachment_id: Option<i64>,
+    pub friend_avatar_attachment_id: Option<i64>,
     pub card_transactions_count: i32,
     pub card_transactions_total: i32,
     pub cash_transactions_count: i32,
     pub cash_transactions_total: i32,
+}
+
+impl EntityDetailRecord {
+    #[must_use]
+    pub fn resolved_avatar_attachment_id(&self) -> Option<i64> {
+        if self.custom_avatar_attachment_id.is_some() {
+            return self.custom_avatar_attachment_id;
+        }
+        if self.avatar_name == "default" {
+            return self.friend_avatar_attachment_id;
+        }
+        None
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -92,6 +107,18 @@ struct BudgetEntRow {
 
 const ENTITY_SELECT: &str = "\
     SELECT id, user_id, entity_name, built_in, active, friendship_id, avatar_name, \
+           (SELECT asa.id FROM active_storage_attachments asa \
+            WHERE asa.record_type = 'Entity' AND asa.record_id = entities.id AND asa.name = 'avatar' \
+            ORDER BY asa.id DESC LIMIT 1) AS custom_avatar_attachment_id, \
+           (CASE WHEN entities.friendship_id IS NOT NULL THEN \
+             (SELECT asa.id FROM friendships f \
+              INNER JOIN user_profiles up \
+                ON up.user_id = CASE WHEN f.user_id = entities.user_id THEN f.friend_id ELSE f.user_id END \
+              INNER JOIN active_storage_attachments asa \
+                ON asa.record_type = 'UserProfile' AND asa.record_id = up.id AND asa.name = 'avatar' \
+              WHERE f.id = entities.friendship_id AND f.state = 'accepted' \
+              ORDER BY asa.id DESC LIMIT 1) \
+            END) AS friend_avatar_attachment_id, \
            card_transactions_count, card_transactions_total, \
            cash_transactions_count, cash_transactions_total \
     FROM entities";
@@ -159,13 +186,11 @@ pub async fn update_entity(
         .await?
         .into_iter()
         .collect::<Vec<_>>();
-    let updated = sqlx::query_as::<_, EntityDetailRecord>(
+    let updated = sqlx::query_scalar::<_, i64>(
         "UPDATE entities \
          SET entity_name = $1, active = $2, avatar_name = $3, updated_at = NOW() \
          WHERE id = $4 AND user_id = $5 \
-         RETURNING id, user_id, entity_name, built_in, active, friendship_id, avatar_name, \
-                   card_transactions_count, card_transactions_total, \
-                   cash_transactions_count, cash_transactions_total",
+         RETURNING id",
     )
     .bind(&next_name)
     .bind(next_active)
@@ -175,15 +200,15 @@ pub async fn update_entity(
     .fetch_one(&mut *tx)
     .await;
 
-    let row = match updated {
-        Ok(row) => row,
+    let updated_id = match updated {
+        Ok(id) => id,
         Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => {
             return Ok(Err(EntityError::DuplicateName));
         }
         Err(e) => return Err(DbError::Sqlx(e)),
     };
 
-    let after_snap = snapshot_row_tx(&mut tx, "Entity", entity_id)
+    let after_snap = snapshot_row_tx(&mut tx, "Entity", updated_id)
         .await?
         .into_iter()
         .collect::<Vec<_>>();
@@ -197,6 +222,12 @@ pub async fn update_entity(
     )
     .await?;
     tx.commit().await?;
+
+    let row = find_entity_detailed(pool, user_id, updated_id)
+        .await?
+        .ok_or(DbError::InvalidPoolSetting {
+            detail: "updated entity missing",
+        })?;
 
     Ok(Ok(row))
 }

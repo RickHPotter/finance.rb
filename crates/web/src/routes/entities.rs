@@ -47,6 +47,12 @@ pub struct EntityDto {
     #[ts(type = "number | null")]
     pub friendship_id: Option<i64>,
     pub avatar_name: String,
+    #[ts(type = "number | null")]
+    pub custom_avatar_attachment_id: Option<i64>,
+    #[ts(type = "number | null")]
+    pub friend_avatar_attachment_id: Option<i64>,
+    #[ts(type = "number | null")]
+    pub avatar_attachment_id: Option<i64>,
     pub card_transactions_count: i32,
     pub card_transactions_total: Cents,
     pub cash_transactions_count: i32,
@@ -122,6 +128,9 @@ impl From<&EntityDetailRecord> for EntityDto {
             active: e.active,
             friendship_id: e.friendship_id,
             avatar_name: e.avatar_name.clone(),
+            custom_avatar_attachment_id: e.custom_avatar_attachment_id,
+            friend_avatar_attachment_id: e.friend_avatar_attachment_id,
+            avatar_attachment_id: e.resolved_avatar_attachment_id(),
             card_transactions_count: e.card_transactions_count,
             card_transactions_total: Cents::from(e.card_transactions_total),
             cash_transactions_count: e.cash_transactions_count,

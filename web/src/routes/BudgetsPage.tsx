@@ -10,7 +10,6 @@ import {
   Plus,
   Tags,
   Trash2,
-  User,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -27,6 +26,7 @@ import {
 } from "@/components/CardTransactionWidgets";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { ConfirmDeleteDialog } from "@/components/DataResourceTable";
+import { EntityAvatar } from "@/components/EntityAvatar";
 import { ActiveStatusCard, FormActionRow, OutdoorInput } from "@/components/FormPrimitives";
 import { MobileFloatingNav } from "@/components/MobileFloatingNav";
 import { ModalDialog } from "@/components/ModalDialog";
@@ -180,6 +180,7 @@ export function BudgetsPage({
         value: String(e.id),
         label: e.entity_name,
         avatarName: e.avatar_name,
+        avatarAttachmentId: e.avatar_attachment_id,
       })),
     [entities],
   );
@@ -684,15 +685,14 @@ export function BudgetsPage({
                         key={ent.id}
                         className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-muted/60 px-2 py-0.5 text-xs font-semibold text-foreground"
                       >
-                        {ent.avatar_name ? (
-                          <img
-                            src={`/avatars/${ent.avatar_name}`}
-                            alt=""
-                            className="h-4 w-4 rounded-full border border-border bg-white object-cover"
-                          />
-                        ) : (
-                          <User className="h-3 w-3 text-muted-foreground" />
-                        )}
+                        <EntityAvatar
+                          name={ent.entity_name}
+                          avatarName={ent.avatar_name}
+                          avatarAttachmentId={ent.avatar_attachment_id}
+                          sizeClass="h-4 w-4"
+                          iconClass="h-2.5 w-2.5"
+                          alt=""
+                        />
                         <span>{ent.entity_name}</span>
                         <button
                           type="button"
@@ -1152,13 +1152,14 @@ export function BudgetsPage({
                           to={`/entities/${ent.id}`}
                           className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-semibold hover:bg-muted"
                         >
-                          {ent.avatar_name && (
-                            <img
-                              src={`/avatars/${ent.avatar_name}`}
-                              alt=""
-                              className="h-5 w-5 rounded-full border border-border bg-white object-cover"
-                            />
-                          )}
+                          <EntityAvatar
+                            name={ent.entity_name}
+                            avatarName={ent.avatar_name}
+                            avatarAttachmentId={ent.avatar_attachment_id}
+                            sizeClass="h-5 w-5"
+                            iconClass="h-3 w-3"
+                            alt=""
+                          />
                           <span>{ent.entity_name}</span>
                         </SafeLink>
                       ))}
@@ -1369,17 +1370,14 @@ export function BudgetsPage({
                                   title={allEntTitles}
                                 >
                                   <span className="inline-flex max-w-[6.5rem] items-center gap-1.5 rounded-full border border-border/60 bg-muted/50 px-2.5 py-0.5 text-[11px] font-medium text-foreground">
-                                    {firstEnt.avatar_name ? (
-                                      <img
-                                        src={`/avatars/${firstEnt.avatar_name}`}
-                                        alt=""
-                                        className="h-4 w-4 shrink-0 rounded-full border border-border bg-white object-cover"
-                                      />
-                                    ) : (
-                                      <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
-                                        <User className="h-2.5 w-2.5" aria-hidden="true" />
-                                      </span>
-                                    )}
+                                    <EntityAvatar
+                                      name={firstEnt.entity_name}
+                                      avatarName={firstEnt.avatar_name}
+                                      avatarAttachmentId={firstEnt.avatar_attachment_id}
+                                      sizeClass="h-4 w-4"
+                                      iconClass="h-2.5 w-2.5"
+                                      alt=""
+                                    />
                                     <span className="truncate">{firstEnt.entity_name}</span>
                                   </span>
                                   {extraEntsCount > 0 && (

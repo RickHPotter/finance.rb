@@ -19,6 +19,7 @@ pub use repos::allocation_mutations::{
 pub use repos::attachments::{
     AttachmentError, AttachmentRecordType, AttachmentRow, CreateAttachmentInput,
     create_blob_and_attach, delete_owned_attachment, find_owned_attachment,
+    find_readable_attachment,
     list_attachments_for_record,
 };
 pub use repos::audits::{

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Camera, ChevronDown, ChevronUp, CreditCard, ExternalLink, FileText, RefreshCw, Trash2, Upload, Wallet, X } from "lucide-react";
+import { AlertTriangle, Camera, ChevronDown, ChevronUp, CreditCard, FileText, RefreshCw, Trash2, Upload, Wallet, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { FormScreenShell, IndexActionLink, SafeLink, useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
@@ -9,26 +9,17 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   ApiClientError,
-  convertFiscalDraftCardApi,
-  convertFiscalDraftCashApi,
   createFiscalDraftApi,
-  deleteAttachmentApi,
   deleteFiscalDraftApi,
-  listAttachments,
-  listCashTransactions,
-  listCategories,
-  listEntities,
   listFiscalDrafts,
-  listUserCards,
   parseFiscalFileApi,
   parseFiscalSourceApi,
   queueOcrUploadApi,
   retryFiscalDraftOcrApi,
-  uploadAttachmentApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
-import { formatCents, todayIsoDate } from "@/lib/money";
+import { formatCents } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
 import type { FiscalParseResponse } from "@/types/generated/FiscalParseResponse";
 
@@ -55,15 +46,14 @@ export function FiscalImportsPage({ view = "index" }: { view?: "index" | "new" }
   const [sourceInput, setSourceInput] = useState("");
   const [parseResult, setParseResult] = useState<FiscalParseResponse | null>(null);
   const [duplicateConfirmNeeded, setDuplicateConfirmNeeded] = useState(false);
-  const [convertCategoryId, setConvertCategoryId] = useState("");
-  const [convertEntityId, setConvertEntityId] = useState("");
-  const [convertCardId, setConvertCardId] = useState("");
-  const [convertInstallments, setConvertInstallments] = useState("1");
-  const [convertDate, setConvertDate] = useState(() => todayIsoDate());
   const [expandedDraftIds, setExpandedDraftIds] = useState<Record<number, boolean>>({});
-  const [selectedCashId, setSelectedCashId] = useState("");
   const [queuedFile, setQueuedFile] = useState<File | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const searchParams =
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+  const preferredTarget = searchParams?.get("target") === "card" ? "card" : "cash";
+  const preferredUserCardId = searchParams?.get("user_card_id") ?? "";
 
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -123,27 +113,6 @@ export function FiscalImportsPage({ view = "index" }: { view?: "index" | "new" }
       return drafts.some((d) => d.status === "processing") ? 2000 : false;
     },
   });
-  const categoriesQuery = useQuery({ queryKey: ["categories"], queryFn: () => listCategories() });
-  const entitiesQuery = useQuery({ queryKey: ["entities"], queryFn: () => listEntities() });
-  const userCardsQuery = useQuery({ queryKey: ["user_cards"], queryFn: () => listUserCards() });
-  const cashQuery = useQuery({ queryKey: ["cash-transactions"], queryFn: () => listCashTransactions() });
-
-  const categories = categoriesQuery.data?.categories ?? [];
-  const entities = entitiesQuery.data?.entities ?? [];
-  const userCards = (Array.isArray(userCardsQuery.data) ? userCardsQuery.data : []).filter((c) => c.active);
-  const parentIds = new Set(
-    categories.map((c) => c.parent_category_id).filter((id): id is number => id !== null),
-  );
-  const leafCategories = categories.filter((c) => !parentIds.has(c.id));
-  const activeCategoryId = Number(convertCategoryId) || leafCategories[0]?.id || 0;
-  const activeCardId = Number(convertCardId) || userCards[0]?.id || 0;
-  const activeCashId = Number(selectedCashId) || cashQuery.data?.transactions?.[0]?.id || 0;
-
-  const attachmentsQuery = useQuery({
-    queryKey: ["attachments", "CashTransaction", activeCashId],
-    queryFn: () => listAttachments("CashTransaction", activeCashId),
-    enabled: activeCashId > 0,
-  });
 
   const onErr = (err: unknown) => {
     const msg =
@@ -196,19 +165,24 @@ export function FiscalImportsPage({ view = "index" }: { view?: "index" | "new" }
     onError: onErr,
   });
 
-  const saveDraftMutation = useMutation({
+  const buildTxDraftUrl = (draftId: number, target: "cash" | "card") => {
+    const qs = new URLSearchParams({ fiscal_receipt_draft_id: String(draftId) });
+    if (target === "card" && preferredUserCardId) {
+      qs.set("user_card_id", preferredUserCardId);
+    }
+    return target === "card" ? `/card-transactions/new?${qs.toString()}` : `/cash/new?${qs.toString()}`;
+  };
+
+  const continueToTransactionMutation = useMutation({
     mutationFn: (confirmed: boolean) => {
       if (!parseResult?.draft) throw new Error("missing draft");
       return createFiscalDraftApi({ draft: parseResult.draft, duplicate_confirmed: confirmed });
     },
-    onSuccess: () => {
+    onSuccess: (created) => {
       setParseResult(null);
       setDuplicateConfirmNeeded(false);
-      const msg = isPt ? "Rascunho fiscal salvo." : "Saved fiscal receipt draft.";
-      setNotice(msg);
-      notifySuccess(msg);
       void queryClient.invalidateQueries({ queryKey: ["fiscal-drafts"] });
-      if (view === "new") navigate("/fiscal-imports");
+      navigate(buildTxDraftUrl(created.id, preferredTarget));
     },
     onError: onErr,
   });
@@ -224,71 +198,11 @@ export function FiscalImportsPage({ view = "index" }: { view?: "index" | "new" }
     onError: onErr,
   });
 
-  const convertCashMutation = useMutation({
-    mutationFn: (draftId: number) =>
-      convertFiscalDraftCashApi(draftId, {
-        category_id: activeCategoryId,
-        date: convertDate,
-        installments_count: Math.max(1, Number(convertInstallments) || 1),
-        entity_id: convertEntityId ? Number(convertEntityId) : null,
-        attach_line_items: true,
-      }),
-    onSuccess: (res) => {
-      const msg = `Created ${res.transactable_type} #${res.transactable_id} (${res.line_items_count} line items).`;
-      setNotice(msg);
-      notifySuccess(msg);
-      void queryClient.invalidateQueries({ queryKey: ["fiscal-drafts"] });
-      void queryClient.invalidateQueries({ queryKey: ["cash-transactions"] });
-      navigate(`/cash/${res.transactable_id}`);
-    },
-    onError: onErr,
-  });
-
-  const convertCardMutation = useMutation({
-    mutationFn: (draftId: number) =>
-      convertFiscalDraftCardApi(draftId, {
-        category_id: activeCategoryId,
-        date: convertDate,
-        installments_count: Math.max(1, Number(convertInstallments) || 1),
-        user_card_id: activeCardId || null,
-        entity_id: convertEntityId ? Number(convertEntityId) : null,
-        attach_line_items: true,
-      }),
-    onSuccess: (res) => {
-      const msg = `Created ${res.transactable_type} #${res.transactable_id} (${res.line_items_count} line items).`;
-      setNotice(msg);
-      notifySuccess(msg);
-      void queryClient.invalidateQueries({ queryKey: ["fiscal-drafts"] });
-      void queryClient.invalidateQueries({ queryKey: ["card_installments"] });
-      navigate(`/card-transactions/${res.transactable_id}`);
-    },
-    onError: onErr,
-  });
-
   const deleteDraftMutation = useMutation({
     mutationFn: (id: number) => deleteFiscalDraftApi(id),
     onSuccess: () => {
       setNotice(null);
       void queryClient.invalidateQueries({ queryKey: ["fiscal-drafts"] });
-    },
-    onError: onErr,
-  });
-
-  const uploadAttachmentMutation = useMutation({
-    mutationFn: (file: File) => uploadAttachmentApi("CashTransaction", activeCashId, file),
-    onSuccess: () => {
-      const msg = isPt ? "Comprovante anexado." : "Uploaded receipt attachment.";
-      setNotice(msg);
-      notifySuccess(msg);
-      void queryClient.invalidateQueries({ queryKey: ["attachments", "CashTransaction", activeCashId] });
-    },
-    onError: onErr,
-  });
-
-  const deleteAttachmentMutation = useMutation({
-    mutationFn: (id: number) => deleteAttachmentApi(id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["attachments", "CashTransaction", activeCashId] });
     },
     onError: onErr,
   });
@@ -502,12 +416,18 @@ export function FiscalImportsPage({ view = "index" }: { view?: "index" | "new" }
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <Button onClick={() => saveDraftMutation.mutate(false)}>Save Fiscal Draft</Button>
-                {duplicateConfirmNeeded && (
-                  <Button variant="secondary" onClick={() => saveDraftMutation.mutate(true)}>
-                    Confirm Duplicate Draft
-                  </Button>
-                )}
+                <Button
+                  disabled={continueToTransactionMutation.isPending}
+                  onClick={() => continueToTransactionMutation.mutate(duplicateConfirmNeeded)}
+                >
+                  {duplicateConfirmNeeded
+                    ? isPt
+                      ? "Confirmar duplicado e continuar"
+                      : "Confirm duplicate & continue"
+                    : isPt
+                      ? "Continuar para transação"
+                      : "Continue to Transaction"}
+                </Button>
               </div>
             </div>
           )}
@@ -516,300 +436,201 @@ export function FiscalImportsPage({ view = "index" }: { view?: "index" | "new" }
     );
   }
 
+  const drafts = draftsQuery.data?.drafts ?? [];
+
   return (
     <div className="w-full space-y-6">
       <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-          <div>
-            <CardTitle>{t.fiscalImportsTitle}</CardTitle>
-            <p className="text-xs text-muted-foreground">{t.fiscalDraftsTitle}</p>
+        <CardHeader className="flex flex-col gap-3 border-b border-border/60 pb-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <CardTitle>{t.fiscalImportsTitle}</CardTitle>
+              <span className="text-xs text-muted-foreground">
+                {isPt
+                  ? `${drafts.length} ${drafts.length === 1 ? "salvo" : "salvos"}`
+                  : `${drafts.length} saved`}
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {isPt
+                ? "Cupons escaneados e salvos para continuar como transação em caixa ou cartão."
+                : "Saved fiscal receipts ready to open in a cash or card transaction form."}
+            </p>
           </div>
-          <IndexActionLink to="/fiscal-imports/new" label={t.newFiscalImport} />
+          <div className="flex flex-wrap items-center gap-2">
+            <SafeLink
+              to={preferredUserCardId ? `/card-transactions?user_card_id=${preferredUserCardId}` : "/cash"}
+              className="inline-flex h-9 items-center justify-center rounded-md border border-border bg-background px-3 text-xs font-medium hover:bg-accent"
+            >
+              {isPt ? "Voltar para transações" : "Back to transactions"}
+            </SafeLink>
+            <IndexActionLink to="/fiscal-imports/new" label={t.newFiscalImport} />
+          </div>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 pt-4">
           {notice && (
             <p className="text-sm text-muted-foreground" role="status">
               {notice}
             </p>
           )}
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <div className="space-y-1">
-              <Label htmlFor="draft-convert-cat">Conversion Leaf Category</Label>
-              <select
-                id="draft-convert-cat"
-                className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                value={activeCategoryId || ""}
-                onChange={(e) => setConvertCategoryId(e.target.value)}
-              >
-                {leafCategories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.category_name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="draft-convert-entity">{isPt ? "Entidade (opcional)" : "Entity (optional)"}</Label>
-              <select
-                id="draft-convert-entity"
-                className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                value={convertEntityId}
-                onChange={(e) => setConvertEntityId(e.target.value)}
-              >
-                <option value="">{isPt ? "Nenhuma" : "None"}</option>
-                {entities.map((ent) => (
-                  <option key={ent.id} value={ent.id}>
-                    {ent.entity_name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="draft-convert-card">{isPt ? "Cartão (para conversão)" : "Card (for conversion)"}</Label>
-              <select
-                id="draft-convert-card"
-                className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                value={activeCardId || ""}
-                onChange={(e) => setConvertCardId(e.target.value)}
-              >
-                {userCards.length === 0 ? (
-                  <option value="">{isPt ? "Nenhum cartão" : "No active cards"}</option>
-                ) : (
-                  userCards.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="draft-convert-date">Conversion Date</Label>
-              <Input
-                id="draft-convert-date"
-                type="date"
-                value={convertDate}
-                onChange={(e) => setConvertDate(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="draft-convert-inst">{isPt ? "Parcelas" : "Installments"}</Label>
-              <Input
-                id="draft-convert-inst"
-                type="number"
-                min={1}
-                max={120}
-                value={convertInstallments}
-                onChange={(e) => setConvertInstallments(e.target.value)}
-              />
-            </div>
-          </div>
 
-          <div className="grid gap-3 md:grid-cols-2">
-            {(draftsQuery.data?.drafts ?? []).map((draft) => {
-              const p = (draft.payload ?? {}) as Record<string, unknown>;
-              const issuer = typeof p.issuer === "string" && p.issuer.trim() ? p.issuer : `Draft #${draft.id}`;
-              const source = typeof p.source === "string" ? p.source : null;
-              const issuedAt = typeof p.issued_at === "string" ? p.issued_at : null;
-              const total = typeof p.total_cents === "number" ? p.total_cents : 0;
-              const items = asDraftItems(p.items);
-              const details = (p.fiscal_details && typeof p.fiscal_details === "object"
-                ? (p.fiscal_details as Record<string, unknown>)
-                : null);
-              const reviewRequired = Boolean(details?.review_required);
-              const isExpanded = Boolean(expandedDraftIds[draft.id]);
+          {drafts.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-border px-4 py-8 text-center">
+              <h2 className="text-sm font-semibold text-foreground">
+                {isPt ? "Nenhum cupom salvo" : "No saved receipts yet"}
+              </h2>
+              <p className="mx-auto mt-1 max-w-lg text-xs text-muted-foreground">
+                {isPt
+                  ? "Importe um cupom fiscal ou envie uma foto para revisá-lo e continuar para uma transação."
+                  : "Import a fiscal receipt or upload a photo to review it and continue to a transaction."}
+              </p>
+            </div>
+          ) : (
+            <div className="grid gap-3 lg:grid-cols-2">
+              {drafts.map((draft) => {
+                const p = (draft.payload ?? {}) as Record<string, unknown>;
+                const issuer = typeof p.issuer === "string" && p.issuer.trim() ? p.issuer : `Draft #${draft.id}`;
+                const source = typeof p.source === "string" ? p.source : null;
+                const issuedAt = typeof p.issued_at === "string" ? p.issued_at : null;
+                const total = typeof p.total_cents === "number" ? p.total_cents : 0;
+                const items = asDraftItems(p.items);
+                const details = (p.fiscal_details && typeof p.fiscal_details === "object"
+                  ? (p.fiscal_details as Record<string, unknown>)
+                  : null);
+                const reviewRequired = Boolean(details?.review_required);
+                const isExpanded = Boolean(expandedDraftIds[draft.id]);
 
-              return (
-                <div
-                  key={draft.id}
-                  id={`fiscal_receipt_draft_${draft.id}`}
-                  className="flex flex-col justify-between gap-3 rounded-lg border border-border bg-card p-3.5 shadow-xs transition hover:shadow-sm"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5 font-semibold">
-                        <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
-                        <span className="truncate">{issuer}</span>
-                        {source === "ocr" && <Badge variant="secondary">OCR</Badge>}
-                        {draft.status === "processing" && (
-                          <Badge variant="outline" className="border-amber-500/50 text-amber-700 dark:text-amber-300">
-                            <span className="mr-1.5 inline-block size-2 animate-pulse rounded-full bg-amber-500" />
-                            processing
-                          </Badge>
-                        )}
-                        {draft.status === "failed" && <Badge variant="destructive">failed</Badge>}
-                        {draft.status === "ready" && <Badge variant="default">ready</Badge>}
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        {[
-                          issuedAt,
-                          items.length > 0 ? `${items.length} ${items.length === 1 ? "item" : "items"}` : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ") || `Total ${formatCents(total)}`}
-                      </p>
-                      {reviewRequired && (
-                        <p className="flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-300">
-                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                          <span>{isPt ? "Revisão necessária (OCR)" : "Review required (OCR)"}</span>
-                        </p>
-                      )}
-                      {draft.ocr_error && (
-                        <p className="text-xs text-destructive">Error: {draft.ocr_error}</p>
-                      )}
-                    </div>
-                    <Badge
-                      variant="secondary"
-                      className="shrink-0 bg-emerald-500/15 font-mono text-emerald-800 dark:text-emerald-300"
-                    >
-                      {formatCents(total)}
-                    </Badge>
-                  </div>
-
-                  {items.length > 0 && (
-                    <div className="rounded border border-border/60 bg-muted/20">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedDraftIds((prev) => ({ ...prev, [draft.id]: !prev[draft.id] }))
-                        }
-                        className="flex w-full cursor-pointer items-center justify-between px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
-                      >
-                        <span>{isPt ? `Ver itens (${items.length})` : `Preview items (${items.length})`}</span>
-                        {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                      </button>
-                      {isExpanded && (
-                        <div className="divide-y divide-border/50 border-t border-border/60 px-2.5 py-1 text-xs">
-                          {items.map((item, idx) => (
-                            <div key={idx} className="flex items-center justify-between py-1">
-                              <span className="truncate pr-2">{item.description ?? `Item #${idx + 1}`}</span>
-                              <span className="shrink-0 font-mono">
-                                {formatCents(item.price_cents ?? 0)}
-                              </span>
-                            </div>
-                          ))}
+                return (
+                  <div
+                    key={draft.id}
+                    id={`fiscal_receipt_draft_${draft.id}`}
+                    className="flex flex-col justify-between gap-3 rounded-lg border border-border bg-card p-3.5 shadow-xs transition hover:shadow-sm"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5 font-semibold">
+                          <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          <span className="truncate">{issuer}</span>
+                          {source === "ocr" && <Badge variant="secondary">OCR</Badge>}
+                          {draft.status === "processing" && (
+                            <Badge variant="outline" className="border-amber-500/50 text-amber-700 dark:text-amber-300">
+                              <span className="mr-1.5 inline-block size-2 animate-pulse rounded-full bg-amber-500" />
+                              processing
+                            </Badge>
+                          )}
+                          {draft.status === "failed" && <Badge variant="destructive">failed</Badge>}
+                          {draft.status === "ready" && <Badge variant="default">ready</Badge>}
                         </div>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    {draft.status === "processing" && (
-                      <>
-                        <Button size="sm" disabled>
-                          <Wallet className="mr-1.5 h-3.5 w-3.5" />
-                          Convert to Cash
-                        </Button>
-                        <Button variant="secondary" size="sm" disabled>
-                          <CreditCard className="mr-1.5 h-3.5 w-3.5" />
-                          Convert to Card
-                        </Button>
-                      </>
-                    )}
-                    {draft.status === "failed" && (
-                      <Button variant="secondary" size="sm" onClick={() => retryOcrMutation.mutate(draft.id)}>
-                        <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-                        Retry OCR
-                      </Button>
-                    )}
-                    {draft.status === "ready" && (
-                      <>
-                        {activeCategoryId > 0 && (
-                          <Button size="sm" onClick={() => convertCashMutation.mutate(draft.id)}>
-                            <Wallet className="mr-1.5 h-3.5 w-3.5" />
-                            Convert to Cash
-                          </Button>
+                        <p className="text-xs text-muted-foreground">
+                          {[
+                            issuedAt,
+                            items.length > 0 ? `${items.length} ${items.length === 1 ? "item" : "items"}` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || `Total ${formatCents(total)}`}
+                        </p>
+                        {reviewRequired && (
+                          <p className="flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-300">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                            <span>{isPt ? "Revisão necessária (OCR)" : "Review required (OCR)"}</span>
+                          </p>
                         )}
-                        {activeCategoryId > 0 && activeCardId > 0 && (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => convertCardMutation.mutate(draft.id)}
+                        {draft.ocr_error && (
+                          <p className="text-xs text-destructive">Error: {draft.ocr_error}</p>
+                        )}
+                      </div>
+                      <Badge
+                        variant="secondary"
+                        className="shrink-0 bg-emerald-500/15 font-mono text-emerald-800 dark:text-emerald-300"
+                      >
+                        {formatCents(total)}
+                      </Badge>
+                    </div>
+
+                    {items.length > 0 && (
+                      <div className="rounded border border-border/60 bg-muted/20">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedDraftIds((prev) => ({ ...prev, [draft.id]: !prev[draft.id] }))
+                          }
+                          className="flex w-full cursor-pointer items-center justify-between px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                        >
+                          <span>{isPt ? `Ver itens (${items.length})` : `Preview items (${items.length})`}</span>
+                          {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                        </button>
+                        {isExpanded && (
+                          <div className="divide-y divide-border/50 border-t border-border/60 px-2.5 py-1 text-xs">
+                            {items.map((item, idx) => (
+                              <div key={idx} className="flex items-center justify-between py-1">
+                                <span className="truncate pr-2">{item.description ?? `Item #${idx + 1}`}</span>
+                                <span className="shrink-0 font-mono">
+                                  {formatCents(item.price_cents ?? 0)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-[1fr_1fr_auto]">
+                      {draft.status === "processing" && (
+                        <>
+                          <Button size="sm" disabled>
+                            <Wallet className="mr-1.5 h-3.5 w-3.5" />
+                            {isPt ? "Abrir em Caixa" : "Open in Cash"}
+                          </Button>
+                          <Button variant="secondary" size="sm" disabled>
+                            <CreditCard className="mr-1.5 h-3.5 w-3.5" />
+                            {isPt ? "Abrir em Cartão" : "Open in Card"}
+                          </Button>
+                        </>
+                      )}
+                      {draft.status === "failed" && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="sm:col-span-2"
+                          onClick={() => retryOcrMutation.mutate(draft.id)}
+                        >
+                          <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                          Retry OCR
+                        </Button>
+                      )}
+                      {draft.status === "ready" && (
+                        <>
+                          <SafeLink
+                            to={buildTxDraftUrl(draft.id, "cash")}
+                            className="inline-flex h-9 items-center justify-center rounded-md bg-sky-700 px-3 text-xs font-semibold text-white transition hover:bg-sky-800"
+                          >
+                            <Wallet className="mr-1.5 h-3.5 w-3.5" />
+                            {isPt ? "Abrir em Caixa" : "Open in Cash"}
+                          </SafeLink>
+                          <SafeLink
+                            to={buildTxDraftUrl(draft.id, "card")}
+                            className="inline-flex h-9 items-center justify-center rounded-md border border-border bg-background px-3 text-xs font-semibold text-foreground transition hover:bg-accent"
                           >
                             <CreditCard className="mr-1.5 h-3.5 w-3.5" />
-                            Convert to Card
-                          </Button>
-                        )}
-                      </>
-                    )}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="ml-auto text-destructive hover:bg-destructive/10"
-                      onClick={() => deleteDraftMutation.mutate(draft.id)}
-                    >
-                      <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-                      {t.deleteItem}
-                    </Button>
+                            {isPt ? "Abrir em Cartão" : "Open in Card"}
+                          </SafeLink>
+                        </>
+                      )}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="text-destructive hover:bg-destructive/10"
+                        onClick={() => deleteDraftMutation.mutate(draft.id)}
+                      >
+                        <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                        {t.deleteItem}
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t.receiptAttachmentsTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className="space-y-1">
-              <Label htmlFor="att-cash-select">Cash Transaction</Label>
-              <select
-                id="att-cash-select"
-                className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                value={activeCashId || ""}
-                onChange={(e) => setSelectedCashId(e.target.value)}
-              >
-                {(cashQuery.data?.transactions ?? []).map((tx) => (
-                  <option key={tx.id} value={tx.id}>
-                    {tx.description} ({formatCents(tx.price)})
-                  </option>
-                ))}
-              </select>
+                );
+              })}
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="att-file-upload">Attach Receipt File</Label>
-              <Input
-                id="att-file-upload"
-                type="file"
-                disabled={activeCashId === 0}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) uploadAttachmentMutation.mutate(f);
-                }}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            {(attachmentsQuery.data?.attachments ?? []).map((att) => (
-              <div
-                key={att.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded border border-border p-3 text-sm"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{att.filename}</span>
-                  {att.content_type && <Badge variant="secondary">{att.content_type}</Badge>}
-                  <span className="text-xs text-muted-foreground">{att.byte_size} bytes</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <SafeLink
-                    to={`/cash/${activeCashId}`}
-                    className="inline-flex items-center gap-1 rounded border border-border px-2.5 py-1 text-xs hover:bg-accent"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    <span>{isPt ? "Abrir" : "Open"}</span>
-                  </SafeLink>
-                  <Button variant="outline" size="sm" onClick={() => deleteAttachmentMutation.mutate(att.id)}>
-                    {t.deleteItem}
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
+          )}
         </CardContent>
       </Card>
     </div>

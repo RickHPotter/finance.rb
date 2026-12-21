@@ -155,6 +155,7 @@ pub struct TxEntityChip {
     pub id: i64,
     pub entity_name: String,
     pub avatar_name: String,
+    pub avatar_attachment_id: Option<i64>,
     pub exchanges_count: i32,
     pub price_to_be_returned: Cents,
     pub exchange_bound_type: Option<String>,
@@ -2337,6 +2338,7 @@ struct EntChipDbRow {
     id: i64,
     entity_name: String,
     avatar_name: String,
+    avatar_attachment_id: Option<i64>,
     exchanges_count: i32,
     price_to_be_returned: i32,
     exchange_bound_type: Option<String>,
@@ -2430,6 +2432,20 @@ pub async fn fetch_allocations_for_tx_ids(
     let ent_rows = sqlx::query_as::<_, EntChipDbRow>(
         "SELECT DISTINCT ON (src.tx_id, e.id) \
                 src.tx_id AS transactable_id, e.id, e.entity_name, e.avatar_name, \
+                COALESCE( \
+                  (SELECT asa.id FROM active_storage_attachments asa \
+                   WHERE asa.record_type = 'Entity' AND asa.record_id = e.id AND asa.name = 'avatar' \
+                   ORDER BY asa.id DESC LIMIT 1), \
+                  CASE WHEN e.avatar_name = 'default' AND e.friendship_id IS NOT NULL THEN \
+                    (SELECT asa.id FROM friendships f \
+                     INNER JOIN user_profiles up \
+                       ON up.user_id = CASE WHEN f.user_id = e.user_id THEN f.friend_id ELSE f.user_id END \
+                     INNER JOIN active_storage_attachments asa \
+                       ON asa.record_type = 'UserProfile' AND asa.record_id = up.id AND asa.name = 'avatar' \
+                     WHERE f.id = e.friendship_id AND f.state = 'accepted' \
+                     ORDER BY asa.id DESC LIMIT 1) \
+                  END \
+                ) AS avatar_attachment_id, \
                 src.exchanges_count, src.price_to_be_returned, src.exchange_bound_type \
          FROM ( \
            SELECT et.transactable_id AS tx_id, et.entity_id, et.id AS et_id, \
@@ -2461,6 +2477,7 @@ pub async fn fetch_allocations_for_tx_ids(
                 id: r.id,
                 entity_name: r.entity_name,
                 avatar_name: r.avatar_name,
+                avatar_attachment_id: r.avatar_attachment_id,
                 exchanges_count: r.exchanges_count,
                 price_to_be_returned: Cents::from(r.price_to_be_returned),
                 exchange_bound_type: r.exchange_bound_type,
@@ -2486,6 +2503,7 @@ pub async fn fetch_card_allocations_for_tx_ids(
     fetch_allocations_for_tx_ids(pool, "CardTransaction", card_transaction_ids).await
 }
 
+#[allow(clippy::too_many_lines)]
 pub async fn fetch_line_items_and_attachments_for_tx_ids(
     pool: &PgPool,
     owner_type: &str,
@@ -2537,6 +2555,20 @@ pub async fn fetch_line_items_and_attachments_for_tx_ids(
         let li_ents = sqlx::query_as::<_, EntChipDbRow>(
             "SELECT DISTINCT ON (et.transactable_id) \
                     et.transactable_id, e.id, e.entity_name, e.avatar_name, \
+                    COALESCE( \
+                      (SELECT asa.id FROM active_storage_attachments asa \
+                       WHERE asa.record_type = 'Entity' AND asa.record_id = e.id AND asa.name = 'avatar' \
+                       ORDER BY asa.id DESC LIMIT 1), \
+                      CASE WHEN e.avatar_name = 'default' AND e.friendship_id IS NOT NULL THEN \
+                        (SELECT asa.id FROM friendships f \
+                         INNER JOIN user_profiles up \
+                           ON up.user_id = CASE WHEN f.user_id = e.user_id THEN f.friend_id ELSE f.user_id END \
+                         INNER JOIN active_storage_attachments asa \
+                           ON asa.record_type = 'UserProfile' AND asa.record_id = up.id AND asa.name = 'avatar' \
+                         WHERE f.id = e.friendship_id AND f.state = 'accepted' \
+                         ORDER BY asa.id DESC LIMIT 1) \
+                      END \
+                    ) AS avatar_attachment_id, \
                     et.exchanges_count, et.price_to_be_returned, \
                     (SELECT ex.bound_type FROM exchanges ex WHERE ex.entity_transaction_id = et.id ORDER BY ex.number ASC, ex.id ASC LIMIT 1) AS exchange_bound_type \
              FROM entity_transactions et \
@@ -2554,6 +2586,7 @@ pub async fn fetch_line_items_and_attachments_for_tx_ids(
                     id: r.id,
                     entity_name: r.entity_name,
                     avatar_name: r.avatar_name,
+                    avatar_attachment_id: r.avatar_attachment_id,
                     exchanges_count: r.exchanges_count,
                     price_to_be_returned: Cents::from(r.price_to_be_returned),
                     exchange_bound_type: r.exchange_bound_type,

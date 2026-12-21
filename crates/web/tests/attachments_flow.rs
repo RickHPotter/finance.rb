@@ -438,3 +438,137 @@ async fn entity_avatar_saves_full_original_and_downscaled_thumb_variant() {
     cleanup_user(&pool, owner.user_id, owner.context_id).await;
     let _ = std::fs::remove_dir_all(&storage_root);
 }
+
+#[allow(clippy::too_many_lines)]
+#[tokio::test]
+async fn accepted_friend_can_read_friend_profile_avatar_but_stranger_cannot_and_friend_cannot_delete() {
+    let storage_root: PathBuf =
+        std::env::temp_dir().join(format!("finance_friend_avatar_{}", Uuid::new_v4()));
+    let cfg = test_config(&storage_root);
+    let pool = connect_pool(&cfg, PoolSettings::default())
+        .await
+        .expect("connect test postgres");
+    let app = build_router(AppState::new(cfg.clone(), pool.clone()));
+
+    let owner = seed_user(&pool, &cfg.jwt_secret).await;
+    let friend = seed_user(&pool, &cfg.jwt_secret).await;
+    let stranger = seed_user(&pool, &cfg.jwt_secret).await;
+
+    let owner_profile_id: i64 = sqlx::query_scalar(
+        "INSERT INTO user_profiles (user_id, locale, timezone, sex, created_at, updated_at) \
+         VALUES ($1, 'en', 'UTC', 'not_specified', NOW(), NOW()) RETURNING id",
+    )
+    .bind(owner.user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let friendship_id: i64 = sqlx::query_scalar(
+        "INSERT INTO friendships (user_id, friend_id, state, public_id, policies, created_at, updated_at) \
+         VALUES ($1, $2, 'accepted', $3, '{}'::jsonb, NOW(), NOW()) RETURNING id",
+    )
+    .bind(friend.user_id)
+    .bind(owner.user_id)
+    .bind(format!("fr-{}", Uuid::new_v4().simple()))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let friend_entity_id: i64 = sqlx::query_scalar(
+        "INSERT INTO entities (user_id, entity_name, built_in, active, friendship_id, avatar_name, created_at, updated_at) \
+         VALUES ($1, 'OwnerFriend', false, true, $2, 'default', NOW(), NOW()) RETURNING id",
+    )
+    .bind(friend.user_id)
+    .bind(friendship_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let mut raw_png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(300, 300, image::Rgba([10, 200, 90, 255]))
+        .write_to(&mut raw_png, image::ImageFormat::Png)
+        .unwrap();
+    let boundary = "----FinanceFriendAvatar";
+    let body = multipart_body(
+        boundary,
+        "UserProfile",
+        owner_profile_id,
+        "me.png",
+        "image/png",
+        &raw_png.into_inner(),
+    );
+    let (up_st, created) = send_multipart(&app, &owner.token, boundary, body).await;
+    assert_eq!(up_st, StatusCode::CREATED, "unexpected: {created}");
+    let avatar_id = created["id"].as_i64().unwrap();
+
+    // Accepted friend CAN download the thumb variant
+    let (fr_st, fr_bytes) = send_authed(
+        &app,
+        "GET",
+        &format!("/api/v1/attachments/{avatar_id}?variant=thumb"),
+        &friend.token,
+    )
+    .await;
+    assert_eq!(fr_st, StatusCode::OK);
+    let thumb = image::load_from_memory(&fr_bytes).unwrap();
+    assert_eq!((thumb.width(), thumb.height()), (256, 256));
+
+    // Stranger CANNOT download friend's avatar
+    let (st_st, _) = send_authed(
+        &app,
+        "GET",
+        &format!("/api/v1/attachments/{avatar_id}?variant=thumb"),
+        &stranger.token,
+    )
+    .await;
+    assert_eq!(st_st, StatusCode::NOT_FOUND);
+
+    // Accepted friend CANNOT delete friend's avatar
+    let (del_st, _) = send_authed(
+        &app,
+        "DELETE",
+        &format!("/api/v1/attachments/{avatar_id}"),
+        &friend.token,
+    )
+    .await;
+    assert_eq!(del_st, StatusCode::NOT_FOUND);
+
+    // GET /api/v1/entities resolves friend_avatar_attachment_id and avatar_attachment_id
+    let (ent_st, ent_bytes) = send_authed(&app, "GET", "/api/v1/entities", &friend.token).await;
+    assert_eq!(ent_st, StatusCode::OK);
+    let ent_json: serde_json::Value = serde_json::from_slice(&ent_bytes).unwrap();
+    let ent = ent_json["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == friend_entity_id)
+        .expect("friend entity present");
+    assert_eq!(ent["friend_avatar_attachment_id"], avatar_id);
+    assert_eq!(ent["avatar_attachment_id"], avatar_id);
+    assert!(ent["custom_avatar_attachment_id"].is_null());
+
+    // Cleanup
+    let _ = send_authed(
+        &app,
+        "DELETE",
+        &format!("/api/v1/attachments/{avatar_id}"),
+        &owner.token,
+    )
+    .await;
+    let _ = sqlx::query("DELETE FROM entities WHERE id = $1")
+        .bind(friend_entity_id)
+        .execute(&pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM friendships WHERE id = $1")
+        .bind(friendship_id)
+        .execute(&pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM user_profiles WHERE id = $1")
+        .bind(owner_profile_id)
+        .execute(&pool)
+        .await;
+    cleanup_user(&pool, stranger.user_id, stranger.context_id).await;
+    cleanup_user(&pool, friend.user_id, friend.context_id).await;
+    cleanup_user(&pool, owner.user_id, owner.context_id).await;
+    let _ = std::fs::remove_dir_all(&storage_root);
+}

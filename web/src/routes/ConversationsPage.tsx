@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, ExternalLink, MessageSquare } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { EntityAvatar } from "@/components/EntityAvatar";
 import { useSafeNavigate } from "@/components/ScreenChrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,16 +34,6 @@ type ReadFilter = "active" | "unread";
 type ConversationKindFilter = "human" | "assistant";
 type AssistantMessageFilter = "all" | "pending";
 type MessageSide = "theirs" | "mine";
-
-function conversationAvatarSrc(
-  kind: string,
-  avatarName: string | null | undefined,
-): string {
-  if (kind === "assistant") {
-    return "/avatars/people/21.png";
-  }
-  return `/avatars/${avatarName ?? "people/0.png"}`;
-}
 
 export function ConversationsPage() {
   const queryClient = useQueryClient();
@@ -360,10 +351,17 @@ export function ConversationsPage() {
                     } ${isSelected ? "ring-1 ring-inset ring-primary/60" : ""}`}
                   >
                     <div className="flex min-w-0 items-center gap-3">
-                      <img
-                        src={conversationAvatarSrc(conv.kind, conv.counterpart_avatar_name)}
-                        alt={counterpart}
-                        className={`size-10 shrink-0 rounded-full bg-white object-cover ring-2 ${
+                      <EntityAvatar
+                        name={counterpart}
+                        avatarName={
+                          isAssistant
+                            ? "people/21.png"
+                            : (conv.counterpart_avatar_name ?? "people/0.png")
+                        }
+                        avatarAttachmentId={isAssistant ? null : conv.counterpart_avatar_attachment_id}
+                        sizeClass="size-10"
+                        iconClass="h-5 w-5"
+                        className={`ring-2 ${
                           isAssistant
                             ? "ring-amber-200 dark:ring-amber-500/40"
                             : "ring-border"
@@ -400,16 +398,22 @@ export function ConversationsPage() {
             <CardTitle className="flex items-center gap-2">
               {activeConversation ? (
                 <div className="flex items-center gap-3">
-                  <img
-                    src={conversationAvatarSrc(
-                      activeConversation.kind,
-                      activeConversation.counterpart_avatar_name,
-                    )}
-                    alt={
+                  <EntityAvatar
+                    name={
                       activeConversation.counterpart_display_name ??
                       activeConversation.counterpart_email
                     }
-                    className={`size-11 shrink-0 rounded-full bg-white object-cover ring-2 ${
+                    avatarName={
+                      isAssistantConv
+                        ? "people/21.png"
+                        : (activeConversation.counterpart_avatar_name ?? "people/0.png")
+                    }
+                    avatarAttachmentId={
+                      isAssistantConv ? null : activeConversation.counterpart_avatar_attachment_id
+                    }
+                    sizeClass="size-11"
+                    iconClass="h-5 w-5"
+                    className={`ring-2 ${
                       isAssistantConv
                         ? "ring-amber-200 dark:ring-amber-500/40"
                         : "ring-border"

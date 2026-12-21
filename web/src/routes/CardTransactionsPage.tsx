@@ -5,6 +5,7 @@ import {
   CalendarDays,
   Copy,
   Filter,
+  HelpCircle,
   History,
   ListFilter,
   Paperclip,
@@ -36,6 +37,7 @@ import {
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { DatetimePickerInput } from "@/components/DatetimePickerInput";
 import { ConfirmDeleteDialog } from "@/components/DataResourceTable";
+import { EntityAvatar } from "@/components/EntityAvatar";
 import {
   AutoGrowTextarea,
   FormActionRow,
@@ -75,7 +77,10 @@ import {
   createCardTransactionApi,
   deleteAttachmentApi,
   deleteCardTransactionApi,
+  deleteFiscalDraftApi,
   fetchCardTransaction,
+  getFiscalDraft,
+  linkFiscalDocumentApi,
   listAttachments,
   listCardInstallmentIndex,
   listCategories,
@@ -91,6 +96,11 @@ import {
   upsertEntityTransactionApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import {
+  buildFiscalDraftPrefill,
+  readFiscalDraftIdFromSearch,
+  type FiscalDraftPrefill,
+} from "@/lib/fiscal-draft-prefill";
 import { getErrorToastDetails, getTranslations, translateCategoryName } from "@/lib/i18n";
 import {
   formatCents,
@@ -226,10 +236,38 @@ export function CardTransactionsPage({
   const [chainRecordIds, setChainRecordIds] = useState<number[]>([]);
   const [deletingAttachmentId, setDeletingAttachmentId] = useState<number | null>(null);
   const [editDeleteOpen, setEditDeleteOpen] = useState(false);
+  const [appliedFiscalDraftId, setAppliedFiscalDraftId] = useState<number | null>(null);
+  const [activeFiscalDraft, setActiveFiscalDraft] = useState<FiscalDraftPrefill | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const searchUrlKey = urlSearch ?? (typeof window !== "undefined" ? window.location.search : "");
+  const fiscalDraftIdParam = view === "new" ? readFiscalDraftIdFromSearch(searchUrlKey) : null;
+  const fiscalDraftQuery = useQuery({
+    queryKey: ["fiscal-draft", fiscalDraftIdParam],
+    queryFn: () => getFiscalDraft(fiscalDraftIdParam!),
+    enabled: view === "new" && fiscalDraftIdParam !== null,
+  });
+  useEffect(() => {
+    if (view !== "new") return;
+    if (fiscalDraftIdParam === null) {
+      setAppliedFiscalDraftId(null);
+      setActiveFiscalDraft(null);
+      return;
+    }
+    const draft = fiscalDraftQuery.data;
+    if (!draft || draft.id !== fiscalDraftIdParam || appliedFiscalDraftId === draft.id) return;
+    const prefill = buildFiscalDraftPrefill(draft, isPt);
+    setDescription(prefill.description);
+    setPriceCents(-prefill.totalCents);
+    if (prefill.datetimeValue) setDate(prefill.datetimeValue);
+    if (prefill.lineItems.length > 0) {
+      setSplitMode(true);
+      setDraftLineItems(prefill.lineItems);
+    }
+    setActiveFiscalDraft(prefill);
+    setAppliedFiscalDraftId(draft.id);
+  }, [view, fiscalDraftIdParam, fiscalDraftQuery.data, appliedFiscalDraftId, isPt]);
   useEffect(() => {
     const next = readCardUrlParams(searchUrlKey);
     setFilterCardId((prev) => {
@@ -473,12 +511,13 @@ export function CardTransactionsPage({
     () => buildCategoryOptions(categories, locale),
     [categories, locale],
   );
-  const entityOptions = useMemo<SelectOption[]>(
+      const entityOptions = useMemo<SelectOption[]>(
     () =>
       entities.map((e) => ({
         value: String(e.id),
         label: e.entity_name,
         avatarName: e.avatar_name,
+        avatarAttachmentId: e.avatar_attachment_id,
       })),
     [entities],
   );
@@ -725,6 +764,26 @@ export function CardTransactionsPage({
 
       for (const file of pendingFiles) {
         await uploadAttachmentApi("CardTransaction", txId, file);
+      }
+
+      if (view === "new" && activeFiscalDraft) {
+        if (activeFiscalDraft.accessKey) {
+          try {
+            await linkFiscalDocumentApi({
+              access_key: activeFiscalDraft.accessKey,
+              transactable_type: "CardTransaction",
+              transactable_id: txId,
+            });
+          } catch {
+            // Keep transaction save succeeding even if duplicate link exists
+          }
+        }
+        try {
+          await deleteFiscalDraftApi(activeFiscalDraft.draftId);
+        } catch {
+          // Draft may already have been deleted
+        }
+        await queryClient.invalidateQueries({ queryKey: ["fiscal-drafts"] });
       }
 
       return { res, finishChain: opts?.finishChain ?? false, isDuplicateMode };
@@ -1016,7 +1075,30 @@ export function CardTransactionsPage({
 
     return (
       <>
-        <FormScreenShell mode={formMode} backTo={backHref} errorText={errorText}>
+        <FormScreenShell
+          mode={formMode}
+          backTo={backHref}
+          errorText={errorText}
+          floatingTopAction={
+            view === "new" ? (
+              <SafeLink
+                to={
+                  fiscalDraftIdParam
+                    ? `/cash/new?fiscal_receipt_draft_id=${fiscalDraftIdParam}`
+                    : "/cash/new"
+                }
+                title={isPt ? "Mudar para transação em caixa" : "Switch to cash transaction"}
+                aria-label={isPt ? "Mudar para transação em caixa" : "Switch to cash transaction"}
+                className="group inline-flex h-7 items-center gap-1 rounded-full border border-border/80 bg-background/95 px-2 text-xs font-medium text-muted-foreground shadow-xs backdrop-blur-sm transition-all hover:border-sky-500/60 hover:text-sky-700 dark:hover:text-sky-300"
+              >
+                <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden max-w-0 overflow-hidden whitespace-nowrap transition-all duration-150 group-hover:max-w-[14rem] sm:inline">
+                  {isPt ? "Mudar para caixa" : "Switch to cash transaction"}
+                </span>
+              </SafeLink>
+            ) : undefined
+          }
+        >
           <form
             ref={formRef}
             className="space-y-3.5"
@@ -1026,6 +1108,19 @@ export function CardTransactionsPage({
               saveMutation.mutate({});
             }}
           >
+            {activeFiscalDraft && (
+              <div
+                data-testid="fiscal-draft-banner"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-sky-300/70 bg-sky-50/70 px-3 py-1.5 text-xs text-sky-900 dark:border-sky-700/60 dark:bg-sky-950/30 dark:text-sky-200"
+              >
+                <span className="font-medium">
+                  {isPt
+                    ? `Cupom salvo aplicado: ${activeFiscalDraft.issuer}`
+                    : `Saved receipt applied: ${activeFiscalDraft.issuer}`}
+                </span>
+                <span className="font-mono">{formatCents(activeFiscalDraft.totalCents)}</span>
+              </div>
+            )}
             {/* Row 1: Description in OutdoorInput */}
             <OutdoorInput
               id="card-tx-desc"
@@ -1563,13 +1658,14 @@ export function CardTransactionsPage({
                           to={`/entities/${ent.id}`}
                           className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-semibold hover:bg-muted"
                         >
-                          {ent.avatar_name && (
-                            <img
-                              src={`/avatars/${ent.avatar_name}`}
-                              alt=""
-                              className="h-5 w-5 rounded-full border border-border bg-white object-cover"
-                            />
-                          )}
+                          <EntityAvatar
+                            name={ent.entity_name}
+                            avatarName={ent.avatar_name}
+                            avatarAttachmentId={ent.avatar_attachment_id}
+                            sizeClass="h-5 w-5"
+                            iconClass="h-3 w-3"
+                            alt=""
+                          />
                           <span>{ent.entity_name}</span>
                         </SafeLink>
                       ))}
@@ -1748,13 +1844,14 @@ export function CardTransactionsPage({
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
-                            {matchedEnt?.avatar_name && (
-                              <img
-                                src={`/avatars/${matchedEnt.avatar_name}`}
-                                alt=""
-                                className="h-6 w-6 rounded-full border border-border bg-white object-cover"
-                              />
-                            )}
+                            <EntityAvatar
+                              name={entLabel}
+                              avatarName={matchedEnt?.avatar_name}
+                              avatarAttachmentId={matchedEnt?.avatar_attachment_id}
+                              sizeClass="h-6 w-6"
+                              iconClass="h-3.5 w-3.5"
+                              alt=""
+                            />
                             <SafeLink
                               to={`/entities/${et.entity_id}`}
                               className="text-sm font-bold hover:underline"

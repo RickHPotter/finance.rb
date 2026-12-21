@@ -11,12 +11,12 @@ import {
   RefreshCw,
   Shapes,
   Trash2,
-  User,
 } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { DatetimePickerInput } from "@/components/DatetimePickerInput";
+import { EntityAvatar as SharedEntityAvatar } from "@/components/EntityAvatar";
 import { ModalDialog } from "@/components/ModalDialog";
 import { SafeLink } from "@/components/ScreenChrome";
 import { Button } from "@/components/ui/button";
@@ -568,25 +568,14 @@ export function CompositeBadgeCell({
 }
 
 function EntityAvatar({ entity, sizeClass = "size-5" }: { entity: TxEntityChipDto; sizeClass?: string }) {
-  const [failed, setFailed] = useState(false);
-  if (entity.avatar_name && !failed) {
-    return (
-      <img
-        src={`/avatars/${entity.avatar_name}`}
-        alt={entity.entity_name}
-        title={entity.entity_name}
-        onError={() => setFailed(true)}
-        className={`${sizeClass} shrink-0 rounded-full border border-border bg-white object-cover`}
-      />
-    );
-  }
   return (
-    <span
-      title={entity.entity_name}
-      className={`${sizeClass} inline-flex shrink-0 items-center justify-center rounded-full border border-border bg-muted text-muted-foreground`}
-    >
-      <User className="h-3 w-3" />
-    </span>
+    <SharedEntityAvatar
+      name={entity.entity_name}
+      avatarName={entity.avatar_name}
+      avatarAttachmentId={entity.avatar_attachment_id}
+      sizeClass={sizeClass}
+      iconClass="h-3 w-3"
+    />
   );
 }
 

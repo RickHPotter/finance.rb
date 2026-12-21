@@ -227,14 +227,20 @@ pub async fn create_entity_for_user(
     }
 
     let mut tx = pool.begin().await?;
+    let default_avatar = if friendship_id.is_some() {
+        "default"
+    } else {
+        "people/0.png"
+    };
     let row = sqlx::query_as::<_, EntityRecord>(
-        "INSERT INTO entities (user_id, entity_name, built_in, active, friendship_id, created_at, updated_at) \
-         VALUES ($1, $2, false, true, $3, NOW(), NOW()) \
+        "INSERT INTO entities (user_id, entity_name, built_in, active, friendship_id, avatar_name, created_at, updated_at) \
+         VALUES ($1, $2, false, true, $3, $4, NOW(), NOW()) \
          RETURNING id, user_id, entity_name, built_in, active, friendship_id",
     )
     .bind(user_id)
     .bind(trimmed)
     .bind(friendship_id)
+    .bind(default_avatar)
     .fetch_one(&mut *tx)
     .await;
 
@@ -1094,6 +1100,7 @@ struct BudgetEntChipDbRow {
     id: i64,
     entity_name: String,
     avatar_name: String,
+    avatar_attachment_id: Option<i64>,
 }
 
 pub(crate) fn compute_default_budget_month_years(min_year: i32, min_month: i32) -> Vec<i32> {
@@ -1144,7 +1151,21 @@ pub async fn fetch_budget_chips_for_ids(
     }
 
     let ent_rows = sqlx::query_as::<_, BudgetEntChipDbRow>(
-        "SELECT DISTINCT be.budget_id AS transactable_id, e.id, e.entity_name, e.avatar_name \
+        "SELECT DISTINCT be.budget_id AS transactable_id, e.id, e.entity_name, e.avatar_name, \
+                COALESCE( \
+                  (SELECT asa.id FROM active_storage_attachments asa \
+                   WHERE asa.record_type = 'Entity' AND asa.record_id = e.id AND asa.name = 'avatar' \
+                   ORDER BY asa.id DESC LIMIT 1), \
+                  CASE WHEN e.avatar_name = 'default' AND e.friendship_id IS NOT NULL THEN \
+                    (SELECT asa.id FROM friendships f \
+                     INNER JOIN user_profiles up \
+                       ON up.user_id = CASE WHEN f.user_id = e.user_id THEN f.friend_id ELSE f.user_id END \
+                     INNER JOIN active_storage_attachments asa \
+                       ON asa.record_type = 'UserProfile' AND asa.record_id = up.id AND asa.name = 'avatar' \
+                     WHERE f.id = e.friendship_id AND f.state = 'accepted' \
+                     ORDER BY asa.id DESC LIMIT 1) \
+                  END \
+                ) AS avatar_attachment_id \
          FROM budget_entities be \
          INNER JOIN entities e ON e.id = be.entity_id \
          WHERE be.budget_id = ANY($1) \
@@ -1161,6 +1182,7 @@ pub async fn fetch_budget_chips_for_ids(
                 id: row.id,
                 entity_name: row.entity_name,
                 avatar_name: row.avatar_name,
+                avatar_attachment_id: row.avatar_attachment_id,
                 exchanges_count: 0,
                 price_to_be_returned: Cents::ZERO,
                 exchange_bound_type: None,

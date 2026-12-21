@@ -74,6 +74,8 @@ pub struct LineItemDto {
     pub entity_id: Option<i64>,
     pub entity_name: Option<String>,
     pub entity_avatar_name: Option<String>,
+    #[ts(type = "number | null")]
+    pub entity_avatar_attachment_id: Option<i64>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -101,6 +103,7 @@ impl From<&LineItemRow> for LineItemDto {
             entity_id: r.entity_id,
             entity_name: r.entity_name.clone(),
             entity_avatar_name: r.entity_avatar_name.clone(),
+            entity_avatar_attachment_id: r.entity_avatar_attachment_id,
         }
     }
 }

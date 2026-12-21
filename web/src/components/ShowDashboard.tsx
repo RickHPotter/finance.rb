@@ -23,6 +23,7 @@ import {
   User,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { EntityAvatar } from "@/components/EntityAvatar";
 import { SafeLink } from "@/components/ScreenChrome";
 import { Button } from "@/components/ui/button";
 import { fetchAttachmentBlob } from "@/lib/api";
@@ -70,6 +71,7 @@ export interface BreakdownEntry {
   colour?: string | null;
   textColour?: string | null;
   avatarName?: string | null;
+  avatarAttachmentId?: number | null;
 }
 
 export function ShowDashboardShell({
@@ -468,11 +470,14 @@ export function AllocationBreakdownGrid({
                 : undefined
             }
           >
-            {entry.avatarName && (
-              <img
-                src={`/avatars/${entry.avatarName}`}
+            {(entry.avatarAttachmentId || entry.avatarName) && (
+              <EntityAvatar
+                name={entry.label}
+                avatarName={entry.avatarName}
+                avatarAttachmentId={entry.avatarAttachmentId}
+                sizeClass="h-6 w-6"
+                iconClass="h-3.5 w-3.5"
                 alt=""
-                className="h-6 w-6 shrink-0 rounded-full border border-border bg-white object-cover"
               />
             )}
             <span className="truncate">{entry.label}</span>
@@ -602,11 +607,14 @@ export function PieBreakdownSection({
           const inner = (
             <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-3 py-2 text-xs transition-colors hover:bg-muted/40">
               <div className="flex min-w-0 items-center gap-2">
-                {entry.avatarName ? (
-                  <img
-                    src={`/avatars/${entry.avatarName}`}
+                {entry.avatarAttachmentId || entry.avatarName ? (
+                  <EntityAvatar
+                    name={entry.label}
+                    avatarName={entry.avatarName}
+                    avatarAttachmentId={entry.avatarAttachmentId}
+                    sizeClass="h-5 w-5"
+                    iconClass="h-3 w-3"
                     alt=""
-                    className="h-5 w-5 shrink-0 rounded-full border border-border bg-white object-cover"
                   />
                 ) : (
                   <span
@@ -784,6 +792,7 @@ export function aggregateEntityBreakdowns(
         totalCents: 0,
         count: 0,
         avatarName: ent.avatar_name,
+        avatarAttachmentId: ent.avatar_attachment_id ?? null,
       };
       existing.totalCents += item.price;
       existing.count += 1;
@@ -929,11 +938,14 @@ export function TransactionLineItemsSection({
                   <td className="px-3 py-2 text-center text-xs">
                     {item.entity_name ? (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/50 px-2.5 py-0.5 text-[11px] font-medium text-foreground whitespace-nowrap">
-                        {item.entity_avatar_name ? (
-                          <img
-                            src={`/avatars/${item.entity_avatar_name}`}
+                        {item.entity_avatar_attachment_id || item.entity_avatar_name ? (
+                          <EntityAvatar
+                            name={item.entity_name}
+                            avatarName={item.entity_avatar_name}
+                            avatarAttachmentId={item.entity_avatar_attachment_id}
+                            sizeClass="h-4 w-4"
+                            iconClass="h-2.5 w-2.5"
                             alt=""
-                            className="h-4 w-4 shrink-0 rounded-full border border-border bg-white object-cover"
                           />
                         ) : (
                           <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
