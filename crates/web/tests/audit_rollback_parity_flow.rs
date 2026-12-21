@@ -101,7 +101,8 @@ async fn seed_user_env(pool: &PgPool, secret: &str) -> (i64, i64, i64, i64, i64,
     {
         Some(id) => id,
         None => sqlx::query_scalar(
-            "INSERT INTO banks (bank_name, created_at, updated_at) VALUES ($1, NOW(), NOW()) RETURNING id",
+            "INSERT INTO banks (bank_name, bank_code, created_at, updated_at) \
+             VALUES ($1, 999, NOW(), NOW()) RETURNING id",
         )
         .bind(format!("Bank-{tag}"))
         .fetch_one(pool)
@@ -116,9 +117,11 @@ async fn seed_user_env(pool: &PgPool, secret: &str) -> (i64, i64, i64, i64, i64,
     {
         Some(id) => id,
         None => sqlx::query_scalar(
-            "INSERT INTO cards (card_name, created_at, updated_at) VALUES ($1, NOW(), NOW()) RETURNING id",
+            "INSERT INTO cards (card_name, bank_id, created_at, updated_at) \
+             VALUES ($1, $2, NOW(), NOW()) RETURNING id",
         )
         .bind(format!("Card-{tag}"))
+        .bind(bank_id)
         .fetch_one(pool)
         .await
         .unwrap(),
@@ -132,8 +135,8 @@ async fn seed_user_env(pool: &PgPool, secret: &str) -> (i64, i64, i64, i64, i64,
         {
             Some(id) => id,
             None => sqlx::query_scalar(
-                "INSERT INTO investment_types (name, active, colour, created_at, updated_at) \
-                 VALUES ($1, true, '#336699', NOW(), NOW()) RETURNING id",
+                "INSERT INTO investment_types (investment_type_name_fallback, built_in, created_at, updated_at) \
+                 VALUES ($1, false, NOW(), NOW()) RETURNING id",
             )
             .bind(format!("InvType-{tag}"))
             .fetch_one(pool)
