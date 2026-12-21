@@ -3,9 +3,10 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: bin/desktop-release <linux|windows|all> [--local] [API_BASE_URL]
+Usage: bin/desktop-release <linux|windows|all|publish> [options] [API_BASE_URL]
 
-Builds or fetches Tauri v2 desktop installers with VITE_API_BASE_URL baked in.
+Builds locally or fetches Tauri v2 desktop installers with VITE_API_BASE_URL baked in,
+and optionally publishes them directly to a GitHub Release via `gh` (no CI wait).
 
 Targets:
   linux     Build .deb and .AppImage locally into dist/desktop/linux/
@@ -13,21 +14,27 @@ Targets:
               - Default: dispatch GitHub Actions workflow (rust_ci.yml) via `gh`
               - --local: cross-compile locally via x86_64-pc-windows-gnu + NSIS
   all       Build/fetch both Linux and Windows installers
+  publish   Upload existing dist/desktop/{linux,windows}/* files to a GitHub Release
 
-Arguments:
-  --local       Force local cross-compilation for Windows (requires mingw-w64 + nsis)
-  API_BASE_URL  Backend API base URL (default: $VITE_API_BASE_URL or https://rust.30fev.com)
+Options:
+  --local         Force local cross-compilation for Windows (requires mingw-w64 + nsis)
+  --if-available  When building `all --local`, skip Windows if cross-compile tools are missing
+  --publish TAG   Create or update GitHub Release TAG with all built installers via `gh`
+  API_BASE_URL    Backend API base URL (default: $VITE_API_BASE_URL or https://rust.30fev.com)
 
 Examples:
   bin/desktop-release linux
-  bin/desktop-release windows
+  bin/desktop-release linux --publish v0.1.0 https://rust.30fev.com
   bin/desktop-release windows --local https://30fev.com
-  bin/desktop-release all https://rust.30fev.com
+  bin/desktop-release all --local --if-available --publish v0.1.0
+  bin/desktop-release publish v0.1.0
 EOF
 }
 
 TARGET=""
 LOCAL_MODE=false
+IF_AVAILABLE=false
+PUBLISH_TAG=""
 API_BASE_URL="${VITE_API_BASE_URL:-https://rust.30fev.com}"
 
 while [[ "$#" -gt 0 ]]; do
@@ -40,7 +47,20 @@ while [[ "$#" -gt 0 ]]; do
       LOCAL_MODE=true
       shift
       ;;
-    linux|windows|all)
+    --if-available)
+      IF_AVAILABLE=true
+      shift
+      ;;
+    --publish)
+      shift
+      if [[ "$#" -eq 0 ]]; then
+        echo "ERROR: --publish requires a TAG argument" >&2
+        exit 1
+      fi
+      PUBLISH_TAG="$1"
+      shift
+      ;;
+    linux|windows|all|publish)
       TARGET="$1"
       shift
       ;;
@@ -49,9 +69,14 @@ while [[ "$#" -gt 0 ]]; do
       shift
       ;;
     *)
-      echo "ERROR: Unknown argument: $1" >&2
-      usage >&2
-      exit 1
+      if [[ "${TARGET}" == "publish" && -z "${PUBLISH_TAG}" ]]; then
+        PUBLISH_TAG="$1"
+        shift
+      else
+        echo "ERROR: Unknown argument: $1" >&2
+        usage >&2
+        exit 1
+      fi
       ;;
   esac
 done
@@ -66,6 +91,7 @@ OUT_ROOT="dist/desktop"
 build_linux_local() {
   local out_dir="${OUT_ROOT}/linux"
   mkdir -p "${out_dir}"
+  rm -f "${out_dir}"/*.deb "${out_dir}"/*.AppImage
   echo "Building Linux Tauri bundles (.deb, .AppImage) for API=${API_BASE_URL}..."
   VITE_API_BASE_URL="${API_BASE_URL}" cargo tauri build --bundles deb,appimage
 
@@ -76,7 +102,7 @@ build_linux_local() {
   ls -lh "${out_dir}"
 }
 
-build_windows_local() {
+windows_cross_missing() {
   local missing=()
   if ! rustup target list --installed | grep -q '^x86_64-pc-windows-gnu$'; then
     missing+=("rustup target add x86_64-pc-windows-gnu")
@@ -87,18 +113,34 @@ build_windows_local() {
   if ! command -v makensis >/dev/null 2>&1; then
     missing+=("install NSIS (e.g., sudo pacman -S nsis or sudo apt install nsis)")
   fi
-
   if [[ "${#missing[@]}" -gt 0 ]]; then
+    printf '%s\n' "${missing[@]}"
+    return 1
+  fi
+  return 0
+}
+
+build_windows_local() {
+  local missing_out=""
+  if ! missing_out="$(windows_cross_missing)"; then
+    if [[ "${IF_AVAILABLE}" == "true" ]]; then
+      echo "INFO: Skipping local Windows cross-compile (missing prerequisites):" >&2
+      while IFS= read -r line; do
+        echo "  - ${line}" >&2
+      done <<< "${missing_out}"
+      return 0
+    fi
     echo "ERROR: Missing prerequisites for local Windows cross-compilation:" >&2
-    for item in "${missing[@]}"; do
-      echo "  - ${item}" >&2
-    done
+    while IFS= read -r line; do
+      echo "  - ${line}" >&2
+    done <<< "${missing_out}"
     echo "Alternatively, run without --local to build on GitHub Actions windows-latest." >&2
     exit 1
   fi
 
   local out_dir="${OUT_ROOT}/windows"
   mkdir -p "${out_dir}"
+  rm -f "${out_dir}"/*.exe "${out_dir}"/*.msi
   echo "Cross-compiling Windows Tauri NSIS bundle (.exe) for API=${API_BASE_URL}..."
   VITE_API_BASE_URL="${API_BASE_URL}" cargo tauri build --target x86_64-pc-windows-gnu --bundles nsis
 
@@ -106,6 +148,36 @@ build_windows_local() {
 
   echo "Windows bundles saved to ${out_dir}:"
   ls -lh "${out_dir}"
+}
+
+publish_github_release() {
+  local tag="$1"
+  if [[ -z "${tag}" ]]; then
+    echo "ERROR: Release tag is required to publish." >&2
+    exit 1
+  fi
+  if ! command -v gh >/dev/null 2>&1; then
+    echo "ERROR: GitHub CLI (\`gh\`) is required to publish releases." >&2
+    exit 1
+  fi
+
+  shopt -s nullglob
+  local assets=("${OUT_ROOT}/linux"/* "${OUT_ROOT}/windows"/*)
+  shopt -u nullglob
+  if [[ "${#assets[@]}" -eq 0 ]]; then
+    echo "ERROR: No desktop installer assets found in ${OUT_ROOT}/{linux,windows}/" >&2
+    exit 1
+  fi
+
+  echo "Publishing ${#assets[@]} desktop asset(s) to GitHub Release '${tag}'..."
+  if gh release view "${tag}" >/dev/null 2>&1; then
+    gh release upload "${tag}" "${assets[@]}" --clobber
+  else
+    gh release create "${tag}" "${assets[@]}" \
+      --title "${tag}" \
+      --generate-notes
+  fi
+  echo "GitHub Release '${tag}' published."
 }
 
 print_windows_instructions() {
@@ -185,4 +257,12 @@ case "${TARGET}" in
       print_windows_instructions
     fi
     ;;
+  publish)
+    publish_github_release "${PUBLISH_TAG}"
+    exit 0
+    ;;
 esac
+
+if [[ -n "${PUBLISH_TAG}" ]]; then
+  publish_github_release "${PUBLISH_TAG}"
+fi

@@ -14,4 +14,11 @@ set -a
 source "${ENV_FILE}"
 set +a
 
+if [[ "${1:-}" == "deploy" && "${SKIP_DESKTOP_RELEASE:-0}" != "1" ]]; then
+  RELEASE_TAG="${RELEASE_TAG:-desktop-$(date -u +%Y%m%d-%H%M%S)}"
+  API_URL="${API_URL:-https://rust.30fev.com}"
+  echo "Building local desktop installers and publishing GitHub Release '${RELEASE_TAG}' (set SKIP_DESKTOP_RELEASE=1 to skip)..."
+  bin/desktop-release all --local --if-available --publish "${RELEASE_TAG}" "${API_URL}"
+fi
+
 exec kamal "$@" -d rust
