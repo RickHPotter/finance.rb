@@ -124,7 +124,7 @@ export function SettingsPage({
     }
     let active = true;
     let createdUrl: string | null = null;
-    void fetchAttachmentBlob(avatarAttachment.id)
+    void fetchAttachmentBlob(avatarAttachment.id, "thumb")
       .then((blob) => {
         if (!active) return;
         createdUrl = URL.createObjectURL(blob);

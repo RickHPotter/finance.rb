@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ListFilter, Pencil, Trash2, User } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { ArrowLeft, ListFilter, Pencil, Trash2, Upload, User } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AvatarPicker } from "@/components/AvatarPicker";
 import {
   ConfirmDeleteDialog,
@@ -34,13 +34,17 @@ import {
   ApiClientError,
   applyEntityMergeApi,
   createEntityApi,
+  deleteAttachmentApi,
   deleteEntityApi,
+  fetchAttachmentBlob,
   getEntity,
+  listAttachments,
   listCardInstallmentIndex,
   listCashInstallmentIndex,
   listEntities,
   previewEntityMergeApi,
   updateEntityApi,
+  uploadAttachmentApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { DEFAULT_AVATAR } from "@/lib/avatars";
@@ -96,6 +100,10 @@ export function EntitiesPage({
 
   const [entityName, setEntityName] = useState("");
   const [avatarName, setAvatarName] = useState(DEFAULT_AVATAR);
+  const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
+  const [pendingAvatarPreviewUrl, setPendingAvatarPreviewUrl] = useState<string | null>(null);
+  const [uploadedAvatarUrl, setUploadedAvatarUrl] = useState<string | null>(null);
+  const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
   const [active, setActive] = useState(true);
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -113,6 +121,48 @@ export function EntitiesPage({
     queryFn: () => getEntity(entityId!),
     enabled: (view === "show" || view === "edit") && entityId !== undefined,
   });
+  const entityAvatarQuery = useQuery({
+    queryKey: ["entity-avatar", entityId],
+    queryFn: () => listAttachments("Entity", entityId!),
+    enabled: (view === "show" || view === "edit") && entityId !== undefined,
+  });
+  const entityAttachments = Array.isArray(entityAvatarQuery.data?.attachments)
+    ? entityAvatarQuery.data.attachments
+    : [];
+  const uploadedAvatarAttachment =
+    entityAttachments.find((att) => att.name === "avatar") ?? entityAttachments[0] ?? null;
+
+  useEffect(() => {
+    if (!uploadedAvatarAttachment?.id) {
+      setUploadedAvatarUrl(null);
+      return;
+    }
+    let alive = true;
+    let createdUrl: string | null = null;
+    void fetchAttachmentBlob(uploadedAvatarAttachment.id, "thumb")
+      .then((blob) => {
+        if (!alive) return;
+        createdUrl = URL.createObjectURL(blob);
+        setUploadedAvatarUrl(createdUrl);
+      })
+      .catch(() => {
+        if (alive) setUploadedAvatarUrl(null);
+      });
+    return () => {
+      alive = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [uploadedAvatarAttachment?.id]);
+
+  useEffect(() => {
+    if (!pendingAvatarFile) {
+      setPendingAvatarPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(pendingAvatarFile);
+    setPendingAvatarPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [pendingAvatarFile]);
 
   const entities = Array.isArray(entitiesQuery.data?.entities)
     ? entitiesQuery.data.entities
@@ -157,19 +207,50 @@ export function EntitiesPage({
     mutationFn: async () => {
       const created = await createEntityApi({ entity_name: entityName.trim() });
       if (avatarName !== DEFAULT_AVATAR || !active) {
-        return updateEntityApi(created.id, {
+        await updateEntityApi(created.id, {
           avatar_name: avatarName,
           active,
         });
+      }
+      if (pendingAvatarFile) {
+        await uploadAttachmentApi("Entity", created.id, pendingAvatarFile, "avatar");
       }
       return created;
     },
     onSuccess: async () => {
       setErrorText(null);
       setEntityName("");
+      setPendingAvatarFile(null);
       notifySuccess(isPt ? "Entidade criada." : "Entity created.");
       await queryClient.invalidateQueries({ queryKey: ["entities"] });
       navigate("/entities");
+    },
+    onError: handleErr,
+  });
+
+  const uploadEntityAvatarMutation = useMutation({
+    mutationFn: async (file: File) => {
+      if (uploadedAvatarAttachment) {
+        await deleteAttachmentApi(uploadedAvatarAttachment.id);
+      }
+      return uploadAttachmentApi("Entity", entityId!, file, "avatar");
+    },
+    onSuccess: async () => {
+      notifySuccess(isPt ? "Avatar enviado." : "Avatar uploaded.");
+      await queryClient.invalidateQueries({ queryKey: ["entity-avatar", entityId] });
+    },
+    onError: handleErr,
+  });
+
+  const removeEntityAvatarMutation = useMutation({
+    mutationFn: async () => {
+      if (uploadedAvatarAttachment) {
+        await deleteAttachmentApi(uploadedAvatarAttachment.id);
+      }
+    },
+    onSuccess: async () => {
+      notifySuccess(isPt ? "Avatar removido." : "Avatar removed.");
+      await queryClient.invalidateQueries({ queryKey: ["entity-avatar", entityId] });
     },
     onError: handleErr,
   });
@@ -317,8 +398,65 @@ export function EntitiesPage({
               required
             />
 
-            <div className="flex justify-center py-1">
-              <AvatarPicker value={avatarName} onChange={setAvatarName} />
+            <div className="space-y-3 py-1">
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <input
+                  ref={avatarFileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  className="sr-only"
+                  aria-label={isPt ? "Enviar avatar personalizado" : "Upload custom avatar"}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    if (isEdit && entityId !== undefined) {
+                      uploadEntityAvatarMutation.mutate(file);
+                    } else {
+                      setPendingAvatarFile(file);
+                    }
+                  }}
+                />
+                {(pendingAvatarPreviewUrl || uploadedAvatarUrl) && (
+                  <img
+                    src={pendingAvatarPreviewUrl ?? uploadedAvatarUrl ?? ""}
+                    alt={entityName || "Entity avatar"}
+                    className="size-16 rounded-full border border-border bg-white object-cover shadow-xs"
+                  />
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={uploadEntityAvatarMutation.isPending}
+                  onClick={() => avatarFileInputRef.current?.click()}
+                >
+                  <Upload className="mr-1.5 h-3.5 w-3.5" />
+                  {isPt ? "Enviar foto" : "Upload avatar"}
+                </Button>
+                {(pendingAvatarFile || uploadedAvatarAttachment) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={removeEntityAvatarMutation.isPending}
+                    onClick={() => {
+                      if (isEdit && uploadedAvatarAttachment) {
+                        removeEntityAvatarMutation.mutate();
+                      } else {
+                        setPendingAvatarFile(null);
+                      }
+                    }}
+                  >
+                    <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                    {isPt ? "Remover foto" : "Remove avatar"}
+                  </Button>
+                )}
+              </div>
+
+              <div className="flex justify-center">
+                <AvatarPicker value={avatarName} onChange={setAvatarName} />
+              </div>
             </div>
 
             <ActiveStatusCard
@@ -408,7 +546,13 @@ export function EntitiesPage({
           <ShowDashboardShell
             title={detail.entity_name}
             leading={
-              detail.avatar_name ? (
+              uploadedAvatarUrl ? (
+                <img
+                  src={uploadedAvatarUrl}
+                  alt={detail.entity_name}
+                  className="size-12 shrink-0 rounded-full border border-border bg-white object-cover"
+                />
+              ) : detail.avatar_name ? (
                 <img
                   src={`/avatars/${detail.avatar_name}`}
                   alt={detail.entity_name}

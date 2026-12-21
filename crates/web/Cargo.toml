@@ -15,6 +15,7 @@ chrono.workspace = true
 finance-db.workspace = true
 finance-domain.workspace = true
 finance-fiscal.workspace = true
+image.workspace = true
 jsonwebtoken.workspace = true
 mime_guess.workspace = true
 rust-embed.workspace = true

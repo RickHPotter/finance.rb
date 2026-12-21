@@ -11,6 +11,7 @@ pub enum AttachmentRecordType {
     LineItem,
     FiscalReceiptDraft,
     UserProfile,
+    Entity,
 }
 
 impl AttachmentRecordType {
@@ -21,6 +22,7 @@ impl AttachmentRecordType {
             "LineItem" => Ok(Self::LineItem),
             "FiscalReceiptDraft" => Ok(Self::FiscalReceiptDraft),
             "UserProfile" => Ok(Self::UserProfile),
+            "Entity" => Ok(Self::Entity),
             other => Err(AttachmentError::Validation {
                 code: "unsupported_attachment_record_type",
                 detail: format!("unsupported record_type '{other}'"),
@@ -36,6 +38,7 @@ impl AttachmentRecordType {
             Self::LineItem => "LineItem",
             Self::FiscalReceiptDraft => "FiscalReceiptDraft",
             Self::UserProfile => "UserProfile",
+            Self::Entity => "Entity",
         }
     }
 
@@ -44,7 +47,7 @@ impl AttachmentRecordType {
         match self {
             Self::CashTransaction | Self::CardTransaction | Self::LineItem => "receipts",
             Self::FiscalReceiptDraft => "source",
-            Self::UserProfile => "avatar",
+            Self::UserProfile | Self::Entity => "avatar",
         }
     }
 
@@ -60,7 +63,7 @@ impl AttachmentRecordType {
             }
             (Self::FiscalReceiptDraft, "source") => Ok("source"),
             (Self::FiscalReceiptDraft, "evidence_files") => Ok("evidence_files"),
-            (Self::UserProfile, "avatar") => Ok("avatar"),
+            (Self::UserProfile | Self::Entity, "avatar") => Ok("avatar"),
             _ => Err(AttachmentError::Validation {
                 code: "unsupported_attachment_name",
                 detail: format!("attachment name '{name}' is not allowed for {}", self.as_str()),
@@ -71,7 +74,9 @@ impl AttachmentRecordType {
     #[must_use]
     pub fn max_attachments_per_name(self, name: &str) -> Option<i64> {
         match (self, name) {
-            (Self::FiscalReceiptDraft, "source") | (Self::UserProfile, "avatar") => Some(1),
+            (Self::FiscalReceiptDraft, "source") | (Self::UserProfile | Self::Entity, "avatar") => {
+                Some(1)
+            }
             (Self::FiscalReceiptDraft, "evidence_files") => Some(3),
             _ => None,
         }
@@ -91,6 +96,7 @@ pub struct AttachmentRow {
     pub byte_size: i64,
     pub checksum: Option<String>,
     pub service_name: String,
+    pub metadata: Option<String>,
     pub created_at: NaiveDateTime,
 }
 
@@ -184,6 +190,13 @@ where
                 .fetch_optional(executor)
                 .await?
         }
+        AttachmentRecordType::Entity => {
+            sqlx::query_scalar("SELECT id FROM entities WHERE id = $1 AND user_id = $2")
+                .bind(record_id)
+                .bind(user_id)
+                .fetch_optional(executor)
+                .await?
+        }
     };
 
     if exists.is_some() {
@@ -207,6 +220,7 @@ const ATTACHMENT_SELECT: &str = "SELECT \
     asb.byte_size, \
     asb.checksum, \
     asb.service_name, \
+    asb.metadata, \
     asa.created_at \
     FROM active_storage_attachments asa \
     INNER JOIN active_storage_blobs asb ON asb.id = asa.blob_id";
@@ -305,6 +319,7 @@ pub async fn create_blob_and_attach(
         byte_size: input.byte_size,
         checksum: Some(input.checksum),
         service_name: input.service_name,
+        metadata: input.metadata_json,
         created_at,
     })
 }

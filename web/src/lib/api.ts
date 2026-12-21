@@ -1362,8 +1362,8 @@ export function deleteAttachmentApi(id: number): Promise<void> {
   return apiFetch<void>(`/api/v1/attachments/${id}`, { method: "DELETE" });
 }
 
-export async function fetchAttachmentBlob(id: number): Promise<Blob> {
-  const path = `/api/v1/attachments/${id}`;
+export async function fetchAttachmentBlob(id: number, variant?: "thumb"): Promise<Blob> {
+  const path = `/api/v1/attachments/${id}${variant ? `?variant=${encodeURIComponent(variant)}` : ""}`;
   const init: RequestInit = { method: "GET", headers: { Accept: "*/*" } };
   let response = await fetch(`${apiBaseUrl()}${path}`, {
     ...init,

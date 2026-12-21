@@ -15,11 +15,45 @@ use finance_fiscal::{
     validate_attachment_input,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::io::Cursor;
 use ts_rs::TS;
 
 use crate::auth::BearerAuth;
 use crate::error::ApiError;
 use crate::state::AppState;
+
+const AVATAR_THUMB_MAX_DIM: u32 = 256;
+
+#[derive(Debug, Deserialize)]
+pub struct DownloadAttachmentQuery {
+    pub variant: Option<String>,
+}
+
+fn extract_thumb_key(metadata: Option<&str>) -> Option<String> {
+    let raw = metadata?;
+    let val: serde_json::Value = serde_json::from_str(raw).ok()?;
+    val.get("thumb_key")
+        .and_then(serde_json::Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+fn build_avatar_thumb_png(bytes: &[u8]) -> Option<Vec<u8>> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let resized = if img.width() > AVATAR_THUMB_MAX_DIM || img.height() > AVATAR_THUMB_MAX_DIM {
+        img.resize(
+            AVATAR_THUMB_MAX_DIM,
+            AVATAR_THUMB_MAX_DIM,
+            image::imageops::FilterType::Lanczos3,
+        )
+    } else {
+        img
+    };
+    let mut out = Cursor::new(Vec::new());
+    resized.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
 
 #[derive(Debug, Deserialize)]
 pub struct ListAttachmentsQuery {
@@ -248,6 +282,21 @@ pub async fn upload(
     let key = generate_blob_key();
 
     let store = LocalBlobStore::new(&state.config.storage_root).map_err(map_storage_err)?;
+    let mut metadata_json: Option<String> = None;
+    let mut stored_thumb_key: Option<String> = None;
+
+    if attachment_name == "avatar"
+        && let Some(thumb_png) = build_avatar_thumb_png(&bytes)
+    {
+        let thumb_key = generate_blob_key();
+        store
+            .put_sharded(&thumb_key, Bytes::from(thumb_png))
+            .await
+            .map_err(map_storage_err)?;
+        metadata_json = Some(json!({ "thumb_key": thumb_key }).to_string());
+        stored_thumb_key = Some(thumb_key);
+    }
+
     store.put_sharded(&key, bytes).await.map_err(map_storage_err)?;
 
     let row = match create_blob_and_attach(
@@ -263,7 +312,7 @@ pub async fn upload(
             byte_size,
             checksum,
             service_name: LOCAL_SERVICE_NAME.to_owned(),
-            metadata_json: None,
+            metadata_json,
         },
     )
     .await
@@ -271,6 +320,9 @@ pub async fn upload(
         Ok(row) => row,
         Err(err) => {
             let _ = store.delete_compat(&key).await;
+            if let Some(tk) = stored_thumb_key {
+                let _ = store.delete_compat(&tk).await;
+            }
             return Err(map_attachment_err(err));
         }
     };
@@ -282,11 +334,39 @@ pub async fn download(
     auth: BearerAuth,
     State(state): State<AppState>,
     Path(id): Path<i64>,
+    Query(query): Query<DownloadAttachmentQuery>,
 ) -> Result<Response, ApiError> {
     let row = find_owned_attachment(&state.db, auth.user_id, id)
         .await
         .map_err(map_attachment_err)?;
     let store = LocalBlobStore::new(&state.config.storage_root).map_err(map_storage_err)?;
+
+    if query.variant.as_deref() == Some("thumb") {
+        let thumb_bytes = if let Some(thumb_key) = extract_thumb_key(row.metadata.as_deref()) {
+            store.get_compat(&thumb_key).await.ok()
+        } else {
+            None
+        };
+        let resolved_thumb = if let Some(b) = thumb_bytes {
+            Some(b)
+        } else {
+            let full = store.get_compat(&row.key).await.map_err(map_storage_err)?;
+            build_avatar_thumb_png(&full).map(Bytes::from)
+        };
+        if let Some(png_bytes) = resolved_thumb {
+            let mut resp = Response::new(Body::from(png_bytes));
+            *resp.status_mut() = StatusCode::OK;
+            resp.headers_mut()
+                .insert(CONTENT_TYPE, HeaderValue::from_static("image/png"));
+            let clean_name = sanitize_header_filename(&row.filename);
+            if let Ok(val) = HeaderValue::from_str(&format!("inline; filename=\"thumb-{clean_name}\""))
+            {
+                resp.headers_mut().insert(CONTENT_DISPOSITION, val);
+            }
+            return Ok(resp);
+        }
+    }
+
     let bytes = store.get_compat(&row.key).await.map_err(map_storage_err)?;
 
     let mut resp = Response::new(Body::from(bytes));
@@ -312,6 +392,11 @@ pub async fn destroy(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
+    let thumb_key = find_owned_attachment(&state.db, auth.user_id, id)
+        .await
+        .ok()
+        .and_then(|row| extract_thumb_key(row.metadata.as_deref()));
+
     let orphaned_key = delete_owned_attachment(&state.db, auth.user_id, id)
         .await
         .map_err(map_attachment_err)?;
@@ -319,6 +404,9 @@ pub async fn destroy(
     if let Some(key) = orphaned_key {
         let store = LocalBlobStore::new(&state.config.storage_root).map_err(map_storage_err)?;
         store.delete_compat(&key).await.map_err(map_storage_err)?;
+        if let Some(tk) = thumb_key {
+            let _ = store.delete_compat(&tk).await;
+        }
     }
 
     Ok(StatusCode::NO_CONTENT)

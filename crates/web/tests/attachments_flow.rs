@@ -339,3 +339,102 @@ async fn attachment_upload_sharded_storage_download_isolation_and_delete() {
     cleanup_user(&pool, owner.user_id, owner.context_id).await;
     let _ = std::fs::remove_dir_all(&storage_root);
 }
+
+#[tokio::test]
+async fn entity_avatar_saves_full_original_and_downscaled_thumb_variant() {
+    let storage_root: PathBuf =
+        std::env::temp_dir().join(format!("finance_avatar_test_{}", Uuid::new_v4()));
+    let cfg = test_config(&storage_root);
+    let pool = connect_pool(&cfg, PoolSettings::default())
+        .await
+        .expect("connect test postgres");
+    let app = build_router(AppState::new(cfg.clone(), pool.clone()));
+
+    let owner = seed_user(&pool, &cfg.jwt_secret).await;
+    let entity_id: i64 = sqlx::query_scalar(
+        "INSERT INTO entities (user_id, entity_name, built_in, active, created_at, updated_at) \
+         VALUES ($1, 'AvatarTestEnt', false, true, NOW(), NOW()) RETURNING id",
+    )
+    .bind(owner.user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    // Build a 600x400 PNG in memory
+    let mut raw_png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(600, 400, image::Rgba([30, 120, 200, 255]))
+        .write_to(&mut raw_png, image::ImageFormat::Png)
+        .unwrap();
+    let png_bytes = raw_png.into_inner();
+
+    let boundary = "----FinanceAvatarBoundary";
+    let body = multipart_body(
+        boundary,
+        "Entity",
+        entity_id,
+        "avatar.png",
+        "image/png",
+        &png_bytes,
+    );
+    let (status, created) = send_multipart(&app, &owner.token, boundary, body).await;
+    assert_eq!(status, StatusCode::CREATED, "unexpected: {created}");
+    let attachment_id = created["id"].as_i64().unwrap();
+    let blob_id = created["blob_id"].as_i64().unwrap();
+    assert_eq!(created["name"], "avatar");
+
+    // Full download preserves exact 600x400 original
+    let (full_st, full_bytes) = send_authed(
+        &app,
+        "GET",
+        &format!("/api/v1/attachments/{attachment_id}"),
+        &owner.token,
+    )
+    .await;
+    assert_eq!(full_st, StatusCode::OK);
+    let full_img = image::load_from_memory(&full_bytes).unwrap();
+    assert_eq!((full_img.width(), full_img.height()), (600, 400));
+
+    // Thumb variant returns crisp downscaled image <= 256px preserving aspect ratio
+    let (thumb_st, thumb_bytes) = send_authed(
+        &app,
+        "GET",
+        &format!("/api/v1/attachments/{attachment_id}?variant=thumb"),
+        &owner.token,
+    )
+    .await;
+    assert_eq!(thumb_st, StatusCode::OK);
+    let thumb_img = image::load_from_memory(&thumb_bytes).unwrap();
+    assert_eq!(thumb_img.width(), 256);
+    assert!(thumb_img.height() > 160 && thumb_img.height() < 180);
+
+    // Both main blob and thumb blob live in sharded storage and are deleted on destroy
+    let metadata: String =
+        sqlx::query_scalar("SELECT metadata FROM active_storage_blobs WHERE id = $1")
+            .bind(blob_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let meta_json: serde_json::Value = serde_json::from_str(&metadata).unwrap();
+    let thumb_key = meta_json["thumb_key"].as_str().unwrap().to_owned();
+    let thumb_rel = PathBuf::from(&thumb_key[0..2])
+        .join(&thumb_key[2..4])
+        .join(&thumb_key);
+    assert!(storage_root.join(&thumb_rel).exists());
+
+    let (del_st, _) = send_authed(
+        &app,
+        "DELETE",
+        &format!("/api/v1/attachments/{attachment_id}"),
+        &owner.token,
+    )
+    .await;
+    assert_eq!(del_st, StatusCode::NO_CONTENT);
+    assert!(!storage_root.join(&thumb_rel).exists());
+
+    let _ = sqlx::query("DELETE FROM entities WHERE id = $1")
+        .bind(entity_id)
+        .execute(&pool)
+        .await;
+    cleanup_user(&pool, owner.user_id, owner.context_id).await;
+    let _ = std::fs::remove_dir_all(&storage_root);
+}
