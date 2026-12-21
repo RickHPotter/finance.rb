@@ -611,6 +611,7 @@ dependencies = [
  "finance-fiscal",
  "finance-jobs",
  "http-body-util",
+ "image",
  "jsonwebtoken",
  "mime_guess",
  "rust-embed",
