@@ -7,6 +7,10 @@ description = "Finance desktop shell for Windows and Linux"
 edition = "2024"
 license = "AGPL-3.0"
 
+[lib]
+name = "finance_desktop"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

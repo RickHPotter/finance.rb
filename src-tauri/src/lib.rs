@@ -1,4 +1,4 @@
-pub const APP_IDENTIFIER: &str = "com.30fev.finance";
+pub const APP_IDENTIFIER: &str = "com.fev30.finance";
 pub const MIN_ZOOM_SCALE: f64 = 0.5;
 pub const MAX_ZOOM_SCALE: f64 = 2.5;
 
@@ -34,7 +34,7 @@ mod tests {
 
     #[test]
     fn desktop_identifier_matches_tauri_conf() {
-        assert_eq!(APP_IDENTIFIER, "com.30fev.finance");
+        assert_eq!(APP_IDENTIFIER, "com.fev30.finance");
     }
 
     #[test]
