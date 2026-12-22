@@ -166,12 +166,22 @@ async fn cleanup_user(pool: &PgPool, user_id: i64) {
     .execute(pool)
     .await;
     let _ = sqlx::query(
+        "DELETE FROM entity_transactions WHERE transactable_id IN (SELECT id FROM cash_transactions WHERE user_id = $1)",
+    )
+    .bind(user_id)
+    .execute(pool)
+    .await;
+    let _ = sqlx::query(
         "DELETE FROM category_transactions WHERE transactable_id IN (SELECT id FROM cash_transactions WHERE user_id = $1)",
     )
     .bind(user_id)
     .execute(pool)
     .await;
     let _ = sqlx::query("DELETE FROM cash_transactions WHERE user_id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM entities WHERE user_id = $1")
         .bind(user_id)
         .execute(pool)
         .await;
@@ -535,4 +545,154 @@ async fn investments_crud_period_default_and_filters() {
         .bind(inv_type_id)
         .execute(&pool)
         .await;
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn slice2_investment_positive_price_and_monthly_rollup_link() {
+    let config = test_config();
+    let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
+    let seeded = seed_user(&pool, &config.jwt_secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+
+    let inv_type_id: i64 = sqlx::query_scalar(
+        "SELECT id FROM investment_types WHERE investment_type_code = 'outros_cofrinho' LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    // 1. Negative and zero prices are rejected with 422
+    for bad_price in [0, -100] {
+        let (st, body) = send_json(
+            &app,
+            "POST",
+            "/api/v1/investments",
+            &seeded.token,
+            Some(serde_json::json!({
+                "description": "Invalid",
+                "date": "2026-12-10",
+                "price": bad_price,
+                "user_bank_account_id": seeded.bank_account_id,
+                "investment_type_id": inv_type_id
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error_key"], "invalid_price");
+    }
+
+    // 2. Two positive investments in the same month/account/type share one rollup CashTransaction
+    let (st1, inv1) = send_json(
+        &app,
+        "POST",
+        "/api/v1/investments",
+        &seeded.token,
+        Some(serde_json::json!({
+            "description": "Yield 1",
+            "date": "2026-12-10",
+            "price": 100,
+            "user_bank_account_id": seeded.bank_account_id,
+            "investment_type_id": inv_type_id
+        })),
+    )
+    .await;
+    assert_eq!(st1, StatusCode::CREATED);
+    let inv1_id = inv1["id"].as_i64().unwrap();
+    let rollup_id = inv1["cash_transaction_id"]
+        .as_i64()
+        .expect("investment must link to monthly rollup cash_transaction");
+
+    let (st2, inv2) = send_json(
+        &app,
+        "POST",
+        "/api/v1/investments",
+        &seeded.token,
+        Some(serde_json::json!({
+            "description": "Yield 2",
+            "date": "2026-12-12",
+            "price": 250,
+            "user_bank_account_id": seeded.bank_account_id,
+            "investment_type_id": inv_type_id
+        })),
+    )
+    .await;
+    assert_eq!(st2, StatusCode::CREATED);
+    let inv2_id = inv2["id"].as_i64().unwrap();
+    assert_eq!(inv2["cash_transaction_id"].as_i64(), Some(rollup_id));
+
+    let (ct_price, ct_type, ct_comment): (i32, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT price, cash_transaction_type, comment FROM cash_transactions WHERE id = $1",
+    )
+    .bind(rollup_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(ct_price, 350);
+    assert_eq!(ct_type.as_deref(), Some("Investment"));
+    assert_eq!(ct_comment.as_deref(), Some("Days: [10, 12]"));
+
+    // 3. Updating price refreshes rollup; deleting both removes empty rollup
+    let (up_bad, _) = send_json(
+        &app,
+        "PATCH",
+        &format!("/api/v1/investments/{inv1_id}"),
+        &seeded.token,
+        Some(serde_json::json!({ "price": -50 })),
+    )
+    .await;
+    assert_eq!(up_bad, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (up_ok, _) = send_json(
+        &app,
+        "PATCH",
+        &format!("/api/v1/investments/{inv1_id}"),
+        &seeded.token,
+        Some(serde_json::json!({ "price": 150 })),
+    )
+    .await;
+    assert_eq!(up_ok, StatusCode::OK);
+    let updated_price: i32 =
+        sqlx::query_scalar("SELECT price FROM cash_transactions WHERE id = $1")
+            .bind(rollup_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(updated_price, 400);
+
+    let (del1, _) = send_json(
+        &app,
+        "DELETE",
+        &format!("/api/v1/investments/{inv1_id}"),
+        &seeded.token,
+        None,
+    )
+    .await;
+    assert_eq!(del1, StatusCode::NO_CONTENT);
+    let after_del1: i32 =
+        sqlx::query_scalar("SELECT price FROM cash_transactions WHERE id = $1")
+            .bind(rollup_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(after_del1, 250);
+
+    let (del2, _) = send_json(
+        &app,
+        "DELETE",
+        &format!("/api/v1/investments/{inv2_id}"),
+        &seeded.token,
+        None,
+    )
+    .await;
+    assert_eq!(del2, StatusCode::NO_CONTENT);
+    let rollup_exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM cash_transactions WHERE id = $1)")
+            .bind(rollup_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(!rollup_exists, "empty investment rollup should be removed");
+
+    cleanup_user(&pool, seeded.user_id).await;
 }

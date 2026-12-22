@@ -162,8 +162,8 @@ export function buildInstallmentDrafts({
       for (let num = next.length + 1; num <= count; num++) {
         const prev = next.at(-1);
         const shiftedDate = prev
-          ? addMonthsToIso(prev.date, 1, dueDateDay)
-          : addMonthsToIso(date, num - 1, dueDateDay);
+          ? addMonthsToIso(prev.date, 1)
+          : addMonthsToIso(date, num - 1);
         const shiftedPeriod = prev
           ? addMonthsToYearMonth(prev.year, prev.month, 1)
           : { month: shiftedDate.month, year: shiftedDate.year };

@@ -622,6 +622,7 @@ export function PiggyBanksPage({
                 id="inv-price"
                 label={t.amountLabel}
                 compactSign
+                forceIncome
                 valueCents={priceCents}
                 onChangeCents={setPriceCents}
                 autoFocus={!isEdit && (newParams.nextDay || duplicateFrom !== undefined)}

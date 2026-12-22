@@ -56,6 +56,7 @@ struct LiveCashRow {
     description: String,
     price: i32,
     paid: Option<bool>,
+    cash_transaction_type: Option<String>,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -1105,13 +1106,20 @@ async fn load_live_state_and_guards(
     match record_type {
         "CashTransaction" => {
             let live = sqlx::query_as::<_, LiveCashRow>(
-                "SELECT id, description, price, paid FROM cash_transactions WHERE id = $1 LIMIT 1",
+                "SELECT id, description, price, paid, cash_transaction_type FROM cash_transactions WHERE id = $1 LIMIT 1",
             )
             .bind(item_id)
             .fetch_optional(&mut *conn)
             .await?;
             check_presence_and_snapshot(action, live.is_some(), before_state, conflicts, support_issues);
-            if live.is_some() && cash_transaction_has_paid_history_tx_conn(conn, item_id).await? {
+            let is_investment_rollup = live
+                .as_ref()
+                .and_then(|r| r.cash_transaction_type.as_deref())
+                == Some("Investment");
+            if live.is_some()
+                && !is_investment_rollup
+                && cash_transaction_has_paid_history_tx_conn(conn, item_id).await?
+            {
                 prohibitions.push("paid_history_locked".to_owned());
             }
             Ok(live.map(|r| json!({ "id": r.id, "description": r.description, "price": r.price, "paid": r.paid })))

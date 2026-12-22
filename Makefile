@@ -1,6 +1,6 @@
 .PHONY: help api web worker desktop tauri dev dev-web dev-worker dev-desktop \
 	build-web build-desktop build-api build test \
-	desktop-linux desktop-windows desktop-all desktop-publish \
+	desktop-linux desktop-windows desktop-android desktop-all desktop-publish \
 	kamal kamal-homolog kamal-rust deploy-rust deploy-homolog \
 	prod-backup homolog-refresh dev-refresh-homolog dev-refresh-prod
 
@@ -22,11 +22,12 @@ help:
 	@echo "Desktop Release Targets:"
 	@echo "  make desktop-linux       Build Linux (.deb, .AppImage) [API_URL=...] [PUBLISH=vX.Y.Z]"
 	@echo "  make desktop-windows     Build/fetch Windows (.exe) [LOCAL=1] [API_URL=...] [PUBLISH=vX.Y.Z]"
-	@echo "  make desktop-all         Build/fetch Linux + Windows [LOCAL=1] [API_URL=...] [PUBLISH=vX.Y.Z]"
+	@echo "  make desktop-android     Build Android APK locally [API_URL=...] [PUBLISH=vX.Y.Z]"
+	@echo "  make desktop-all         Build/fetch Linux + Windows + Android [LOCAL=1] [API_URL=...] [PUBLISH=vX.Y.Z]"
 	@echo "  make desktop-publish     Upload dist/desktop/*/* to GitHub Release TAG=vX.Y.Z"
 	@echo ""
 	@echo "Deploy & Ops Targets:"
-	@echo "  make deploy-rust         Build/publish desktop release then deploy rust.30fev.com"
+	@echo "  make deploy-rust         Build/publish Linux + Windows + Android APK then deploy rust.30fev.com"
 	@echo "                           [RELEASE_TAG=vX.Y.Z] [API_URL=...] [SKIP_DESKTOP_RELEASE=1]"
 	@echo "  make deploy-homolog      Deploy Rails homolog environment"
 	@echo "  make kamal               Run Kamal for prod (CMD='logs')"
@@ -76,6 +77,9 @@ desktop-linux:
 
 desktop-windows:
 	bin/desktop-release windows $(if $(LOCAL),--local) $(if $(PUBLISH),--publish $(PUBLISH)) $(API_URL)
+
+desktop-android:
+	bin/desktop-release android $(if $(PUBLISH),--publish $(PUBLISH)) $(API_URL)
 
 desktop-all:
 	bin/desktop-release all $(if $(LOCAL),--local) $(if $(PUBLISH),--publish $(PUBLISH)) $(API_URL)

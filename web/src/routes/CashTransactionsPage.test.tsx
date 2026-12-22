@@ -405,19 +405,21 @@ describe("CashTransactionsPage", () => {
     expect(screen.getByRole("menuitem", { name: "Delete" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("menuitem", { name: "Pay" }));
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalledWith(
-        expect.stringContaining("/api/v1/cash_transactions/10/installments/201/toggle_paid"),
-        expect.anything(),
-      );
+      expect(screen.getByRole("dialog", { name: "Pay selected" })).toBeInTheDocument();
     });
+    expect(fetchSpy).not.toHaveBeenCalledWith(
+      expect.stringContaining("/api/v1/cash_transactions/10/installments/201/toggle_paid"),
+      expect.anything(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
     // Active budget row renders in Cash dress code (BUDGET pill, BUDGET: limit link, INC/N/N chips, remaining value, and vertical menu)
     const budgetRow = document.querySelector('tr[data-row-kind="budget"]');
     expect(budgetRow).toBeInTheDocument();
-    expect(budgetRow).toHaveTextContent("BUDGET: -R$500.00");
+    expect(budgetRow).toHaveTextContent("BUDGET: R$ -500.00");
     expect(budgetRow).toHaveTextContent("INC");
     expect(budgetRow).toHaveTextContent("N/N");
-    expect(budgetRow).toHaveTextContent("-R$300.00");
+    expect(budgetRow).toHaveTextContent("R$ -300.00");
     expect(screen.getByRole("button", { name: "Actions for [ Housing ]" })).toBeInTheDocument();
 
     // Check row -> BulkActionBar with standout Select all / Clear + Toggle paid, Pay, Transfer, Allocations

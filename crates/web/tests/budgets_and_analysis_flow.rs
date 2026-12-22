@@ -430,5 +430,19 @@ async fn budget_matching_uniqueness_and_monthly_analysis_work_end_to_end() {
     assert_eq!(bulk_status, StatusCode::OK);
     assert_eq!(bulk_body["affected_count"], 1);
 
+    // Verify bulk budget update recorded meaningful object_changes diff
+    let bulk_changes: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT object_changes FROM audit_versions \
+         WHERE owner_id = $1 AND item_type = 'Budget' AND item_id = $2 AND event = 'update' \
+         ORDER BY id DESC LIMIT 1",
+    )
+    .bind(seeded.user_id)
+    .bind(budget_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let changes = bulk_changes.expect("expected object_changes on bulk budget update");
+    assert_eq!(changes["inclusive"], serde_json::json!([true, false]));
+
     cleanup(&pool, seeded.user_id).await;
 }

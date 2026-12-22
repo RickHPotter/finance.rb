@@ -528,3 +528,134 @@ async fn cash_installments_index_period_default_sort_and_filters() {
 
     cleanup(&pool, seeded.user_id).await;
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn slice1_cash_brt_time_autopaids_unaccent_and_installment_audit_item_type() {
+    let config = test_config();
+    let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
+    let seeded = seed_user(&pool, &config.jwt_secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+
+    let now_br = finance_domain::now_brasilia();
+    let future_br = now_br + chrono::Duration::minutes(10);
+    let past_br = now_br - chrono::Duration::minutes(10);
+    let future_str = future_br.format("%Y-%m-%dT%H:%M").to_string();
+    let past_str = past_br.format("%Y-%m-%dT%H:%M").to_string();
+
+    // 1. Create cash tx 10 minutes in the future -> defaults to unpaid and preserves real time
+    let created_future = send_authed(
+        &app,
+        "POST",
+        "/api/v1/cash_transactions",
+        &seeded.token,
+        None,
+        Some(serde_json::json!({
+            "description": "ÁGUA CASA RENO",
+            "date": future_str,
+            "price": -5000,
+            "installments_count": 1
+        })),
+    )
+    .await;
+    assert_eq!(created_future.status(), StatusCode::CREATED);
+    let future_json = json_body(created_future).await;
+    let future_tx_id = future_json["transaction"]["id"].as_i64().unwrap();
+    let future_inst_id = future_json["installments"][0]["id"].as_i64().unwrap();
+    assert_eq!(future_json["installments"][0]["paid"], false);
+    assert_eq!(future_json["transaction"]["paid"], false);
+
+    // Verify stored UTC timestamp matches future_br converted to UTC
+    let expected_future_utc =
+        finance_domain::brasilia_naive_to_utc_naive(future_br.naive_local());
+    let stored_future_utc: chrono::NaiveDateTime =
+        sqlx::query_scalar("SELECT date FROM installments WHERE id = $1")
+            .bind(future_inst_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        stored_future_utc.format("%Y-%m-%d %H:%M").to_string(),
+        expected_future_utc.format("%Y-%m-%d %H:%M").to_string()
+    );
+
+    // 2. Unaccent search: "agua casa reno" matches "ÁGUA CASA RENO"
+    let search_res = send_authed(
+        &app,
+        "GET",
+        "/api/v1/cash_installments?all_month_years=true&search=agua%20casa%20reno",
+        &seeded.token,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(search_res.status(), StatusCode::OK);
+    let search_json = json_body(search_res).await;
+    assert_eq!(search_json["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(search_json["rows"][0]["description"], "ÁGUA CASA RENO");
+
+    // 3. Move cash tx from future into the past -> auto-flags installment as paid
+    let edit_past = send_authed(
+        &app,
+        "PATCH",
+        &format!("/api/v1/cash_transactions/{future_tx_id}"),
+        &seeded.token,
+        None,
+        Some(serde_json::json!({ "date": past_str })),
+    )
+    .await;
+    assert_eq!(edit_past.status(), StatusCode::OK);
+    let edit_past_json = json_body(edit_past).await;
+    assert_eq!(edit_past_json["installments"][0]["paid"], true);
+    assert_eq!(edit_past_json["transaction"]["paid"], true);
+
+    // 4. toggle_paid writes audit item_type == "Installment" (not "CashInstallment")
+    let toggle_res = send_authed(
+        &app,
+        "PATCH",
+        &format!("/api/v1/cash_transactions/{future_tx_id}/installments/{future_inst_id}/toggle_paid"),
+        &seeded.token,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(toggle_res.status(), StatusCode::OK);
+    let audit_item_type: String = sqlx::query_scalar(
+        "SELECT item_type FROM audit_versions \
+         WHERE owner_id = $1 AND item_id = $2 \
+         ORDER BY id DESC LIMIT 1",
+    )
+    .bind(seeded.user_id)
+    .bind(future_inst_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audit_item_type, "Installment");
+
+    // 5. pay_multiple converts BRT 09:06 -> 12:06 UTC (renders back as 09:06 BRT)
+    let pay_res = send_authed(
+        &app,
+        "POST",
+        "/api/v1/cash_installments/pay_multiple",
+        &seeded.token,
+        None,
+        Some(serde_json::json!({
+            "installment_ids": [future_inst_id],
+            "date": "2026-12-22T09:06"
+        })),
+    )
+    .await;
+    assert_eq!(pay_res.status(), StatusCode::OK);
+    let paid_utc: chrono::NaiveDateTime =
+        sqlx::query_scalar("SELECT date FROM installments WHERE id = $1")
+            .bind(future_inst_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        paid_utc.format("%Y-%m-%d %H:%M").to_string(),
+        "2026-12-22 12:06"
+    );
+
+    cleanup(&pool, seeded.user_id).await;
+}

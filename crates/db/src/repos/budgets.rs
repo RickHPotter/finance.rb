@@ -1,14 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{Datelike, NaiveDate};
-use finance_domain::{APP_TIMEZONE, AuditEventKind, Cents};
-use serde_json::json;
+use finance_domain::{APP_TIMEZONE, Cents};
 use sqlx::{FromRow, PgPool};
 
 use crate::pool::DbError;
 use crate::repos::audits::{
-    SimpleAuditEntry, record_graph_diff_audit_tx, record_simple_audit_tx, snapshot_budget_graph_tx,
-    snapshot_row_tx,
+    record_graph_diff_audit_tx, snapshot_budget_graph_tx, snapshot_row_tx,
 };
 use crate::repos::card_transactions::{
     CatChipDbRow, MonthYearCount, TxCategoryChip, TxEntityChip, cat_chip_from_row,
@@ -1373,6 +1371,12 @@ pub async fn bulk_mutate_budgets(
         return Ok(0);
     }
 
+    let mut before_graph = Vec::new();
+    for &bid in &owned_ids {
+        before_graph.extend(snapshot_budget_graph_tx(&mut tx, bid).await?);
+    }
+
+    let is_destroy = matches!(action, BulkBudgetAction::Destroy);
     let affected = match action {
         BulkBudgetAction::MakeInclusive => {
             sqlx::query("UPDATE budgets SET inclusive = true, updated_at = NOW() WHERE id = ANY($1)")
@@ -1426,26 +1430,19 @@ pub async fn bulk_mutate_budgets(
     refresh_context_budgets_tx(&mut tx, context_id).await?;
     recalculate_context_balances_tx(&mut tx, context_id).await?;
     if affected > 0 {
-        let is_destroy = matches!(action, BulkBudgetAction::Destroy);
-        record_simple_audit_tx(
+        let mut after_graph = Vec::new();
+        if !is_destroy {
+            for &bid in &owned_ids {
+                after_graph.extend(snapshot_budget_graph_tx(&mut tx, bid).await?);
+            }
+        }
+        record_graph_diff_audit_tx(
             &mut tx,
-            SimpleAuditEntry {
-                user_id,
-                context_id: Some(context_id),
-                action: "bulk_mutate_budgets",
-                item_type: "Budget",
-                item_id: owned_ids[0],
-                event: if is_destroy {
-                    AuditEventKind::Destroy
-                } else {
-                    AuditEventKind::Update
-                },
-                object: Some(json!({
-                    "affected": affected,
-                    "ids": owned_ids,
-                })),
-                object_changes: None,
-            },
+            user_id,
+            Some(context_id),
+            "bulk_mutate_budgets",
+            &before_graph,
+            &after_graph,
         )
         .await?;
     }

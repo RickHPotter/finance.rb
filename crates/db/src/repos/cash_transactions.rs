@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use chrono::{Datelike, NaiveDate, NaiveDateTime};
+use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime};
 use finance_domain::{
     APP_TIMEZONE, AuditEventKind, Cents, InstallmentSnapshot, add_months_clamped,
-    can_destroy_with_history, can_edit_unpaid_future_installments, has_paid_history,
-    split_installments,
+    brasilia_naive_to_utc_naive, can_destroy_with_history, can_edit_unpaid_future_installments,
+    has_paid_history, split_installments, to_brasilia, utc_from_naive,
 };
 use serde_json::json;
 use sqlx::{FromRow, PgPool};
@@ -70,6 +70,7 @@ pub struct CreateCashTransactionInput {
     pub description: String,
     pub comment: Option<String>,
     pub date: NaiveDate,
+    pub time: Option<NaiveTime>,
     pub price: Cents,
     pub installments_count: u32,
     pub paid: Option<bool>,
@@ -84,6 +85,7 @@ pub struct UpdateCashTransactionInput {
     pub description: Option<String>,
     pub comment: Option<Option<String>>,
     pub date: Option<NaiveDate>,
+    pub time: Option<NaiveTime>,
     pub price: Option<Cents>,
     pub user_bank_account_id: Option<Option<i64>>,
     pub category_ids: Option<Vec<i64>>,
@@ -188,6 +190,19 @@ pub fn default_paid_for_date(date: NaiveDate, explicit: Option<bool>, today: Nai
 }
 
 #[must_use]
+pub fn default_paid_for_timestamp(
+    ts_utc: NaiveDateTime,
+    explicit: Option<bool>,
+    now_utc: NaiveDateTime,
+) -> bool {
+    explicit.unwrap_or(now_utc >= ts_utc)
+}
+
+fn default_local_cash_time() -> NaiveTime {
+    NaiveTime::from_hms_opt(9, 0, 0).unwrap_or_default()
+}
+
+#[must_use]
 pub fn compute_propagated_unpaid_dates(
     installments: &[CashInstallmentRecord],
     new_parent_date: NaiveDate,
@@ -226,7 +241,7 @@ pub async fn list_cash_transactions(
            AND ($3::integer IS NULL OR year = $3) \
            AND ($4::integer IS NULL OR month = $4) \
            AND ($5::boolean IS NULL OR paid = $5) \
-           AND ($6::text IS NULL OR description ILIKE $6) \
+           AND ($6::text IS NULL OR unaccent(description) ILIKE unaccent($6)) \
            AND ($7::bigint IS NULL OR user_bank_account_id = $7) \
            AND ($8::bigint IS NULL OR EXISTS ( \
              SELECT 1 FROM category_transactions ct \
@@ -327,15 +342,14 @@ pub async fn create_cash_transaction(
         return Ok(Err(err));
     }
 
-    let today = chrono::Utc::now().with_timezone(&APP_TIMEZONE).date_naive();
-    let all_paid = plan
-        .iter()
-        .all(|item| default_paid_for_date(item.date, input.paid, today));
+    let local_time = input.time.unwrap_or_else(default_local_cash_time);
+    let now_utc = chrono::Utc::now().naive_utc();
+    let all_paid = plan.iter().all(|item| {
+        let inst_ts = brasilia_naive_to_utc_naive(item.date.and_time(local_time));
+        default_paid_for_timestamp(inst_ts, input.paid, now_utc)
+    });
     let count_i32 = i32::try_from(input.installments_count).unwrap_or(1);
-    let tx_ts = input
-        .date
-        .and_hms_opt(12, 0, 0)
-        .unwrap_or_else(|| input.date.and_hms_opt(0, 0, 0).unwrap_or_default());
+    let tx_ts = brasilia_naive_to_utc_naive(input.date.and_time(local_time));
 
     let (parent_year, parent_month) = input.reference_month_year.unwrap_or_else(|| {
         (
@@ -374,8 +388,9 @@ pub async fn create_cash_transaction(
         &mut tx,
         parent.id,
         &plan,
+        local_time,
         input.paid,
-        today,
+        now_utc,
         count_i32,
         input.reference_month_year,
     )
@@ -468,24 +483,23 @@ async fn validate_create_ownership(
     Ok(Ok(()))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn insert_cash_installments_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     parent_id: i64,
     plan: &[finance_domain::InstallmentPlanItem],
+    local_time: NaiveTime,
     explicit_paid: Option<bool>,
-    today: NaiveDate,
+    now_utc: NaiveDateTime,
     count_i32: i32,
     reference_month_year: Option<(i32, i32)>,
 ) -> Result<(), DbError> {
     for item in plan {
-        let inst_paid = default_paid_for_date(item.date, explicit_paid, today);
+        let inst_ts = brasilia_naive_to_utc_naive(item.date.and_time(local_time));
+        let inst_paid = default_paid_for_timestamp(inst_ts, explicit_paid, now_utc);
         let inst_price = cents_to_pg(item.price).map_err(|_| DbError::InvalidPoolSetting {
             detail: "installment price overflow",
         })?;
-        let inst_ts = item
-            .date
-            .and_hms_opt(12, 0, 0)
-            .unwrap_or_else(|| item.date.and_hms_opt(0, 0, 0).unwrap_or_default());
         let (inst_year, inst_month) = if let Some((base_y, base_m)) = reference_month_year {
             let base = NaiveDate::from_ymd_opt(base_y, u32::try_from(base_m).unwrap_or(1), 1)
                 .unwrap_or(item.date);
@@ -568,15 +582,14 @@ pub async fn update_cash_transaction(
     let next_bank = input
         .user_bank_account_id
         .unwrap_or(existing.user_bank_account_id);
-    let next_date_ts = input
-        .date
-        .and_then(|d| d.and_hms_opt(12, 0, 0))
-        .unwrap_or(existing.date);
-    let next_month = input
-        .date
-        .and_then(|d| i32::try_from(d.month()).ok())
-        .unwrap_or(existing.month);
-    let next_year = input.date.map_or(existing.year, |d| d.year());
+    let existing_brt = to_brasilia(utc_from_naive(existing.date));
+    let next_date = input.date.unwrap_or_else(|| existing_brt.date_naive());
+    let next_time = input.time.unwrap_or_else(|| existing_brt.time());
+    let time_changed = input.time.is_some() && next_time != existing_brt.time();
+    let next_date_ts = brasilia_naive_to_utc_naive(next_date.and_time(next_time));
+    let next_month = i32::try_from(next_date.month()).unwrap_or(existing.month);
+    let next_year = next_date.year();
+    let now_utc = chrono::Utc::now().naive_utc();
 
     let mut tx = pool.begin().await?;
     let before_graph = snapshot_cash_tx_graph_tx(&mut tx, existing.id).await?;
@@ -598,7 +611,17 @@ pub async fn update_cash_transaction(
         }
     }
 
-    apply_propagated_dates_tx(&mut tx, propagated).await?;
+    apply_propagated_dates_tx(
+        &mut tx,
+        existing.id,
+        &installments,
+        propagated,
+        next_time,
+        time_changed,
+        input.date.is_some() || time_changed,
+        now_utc,
+    )
+    .await?;
 
     sqlx::query(
         "UPDATE cash_transactions \
@@ -806,23 +829,61 @@ async fn resplit_cash_installments_tx(
 }
 
 
+#[allow(clippy::too_many_arguments)]
 async fn apply_propagated_dates_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    parent_id: i64,
+    installments: &[CashInstallmentRecord],
     propagated: Vec<(i64, NaiveDate)>,
+    next_time: NaiveTime,
+    time_changed: bool,
+    datetime_edited: bool,
+    now_utc: NaiveDateTime,
 ) -> Result<(), DbError> {
-    for (inst_id, new_inst_date) in propagated {
-        let inst_ts = new_inst_date
-            .and_hms_opt(12, 0, 0)
-            .unwrap_or_else(|| new_inst_date.and_hms_opt(0, 0, 0).unwrap_or_default());
-        sqlx::query(
-            "UPDATE installments SET date = $1, month = $2, year = $3, updated_at = NOW() WHERE id = $4",
-        )
-        .bind(inst_ts)
-        .bind(i32::try_from(new_inst_date.month()).unwrap_or(1))
-        .bind(new_inst_date.year())
-        .bind(inst_id)
-        .execute(&mut **tx)
-        .await?;
+    let date_map: HashMap<i64, NaiveDate> = propagated.into_iter().collect();
+    let mut paid_synced = false;
+
+    for inst in installments {
+        let is_paid = inst.paid.unwrap_or(false);
+        if is_paid {
+            continue;
+        }
+        let maybe_new_date = date_map.get(&inst.id).copied();
+        if maybe_new_date.is_none() && !time_changed {
+            continue;
+        }
+        let eff_date =
+            maybe_new_date.unwrap_or_else(|| to_brasilia(utc_from_naive(inst.date)).date_naive());
+        let inst_ts = brasilia_naive_to_utc_naive(eff_date.and_time(next_time));
+        let auto_paid = datetime_edited && inst.date > now_utc && inst_ts <= now_utc;
+        if auto_paid {
+            paid_synced = true;
+        }
+        if let Some(new_date) = maybe_new_date {
+            sqlx::query(
+                "UPDATE installments SET date = $1, month = $2, year = $3, paid = CASE WHEN $4 THEN true ELSE paid END, updated_at = NOW() WHERE id = $5",
+            )
+            .bind(inst_ts)
+            .bind(i32::try_from(new_date.month()).unwrap_or(1))
+            .bind(new_date.year())
+            .bind(auto_paid)
+            .bind(inst.id)
+            .execute(&mut **tx)
+            .await?;
+        } else {
+            sqlx::query(
+                "UPDATE installments SET date = $1, paid = CASE WHEN $2 THEN true ELSE paid END, updated_at = NOW() WHERE id = $3",
+            )
+            .bind(inst_ts)
+            .bind(auto_paid)
+            .bind(inst.id)
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
+
+    if paid_synced {
+        sync_cash_tx_paid_state_tx(tx, parent_id, None).await?;
     }
     Ok(())
 }
@@ -889,7 +950,7 @@ pub async fn toggle_cash_installment_paid(
             user_id,
             context_id: Some(context_id),
             action: "toggle_cash_installment_paid",
-            item_type: "CashInstallment",
+            item_type: "Installment",
             item_id: installment_id,
             event: AuditEventKind::Update,
             object: Some(json!({
@@ -1448,7 +1509,7 @@ fn cash_installment_index_sql(order_clause: &str) -> String {
              OR ($4 IN ('unpaid', 'pending') AND COALESCE(i.paid, false) = false) \
              OR ($4 = 'overdue' AND COALESCE(i.paid, false) = false AND i.date::date < $17) \
            )) \
-           AND ($5::text IS NULL OR ct.description ILIKE $5 OR COALESCE(ct.comment, '') ILIKE $5) \
+           AND ($5::text IS NULL OR unaccent(ct.description) ILIKE unaccent($5) OR unaccent(COALESCE(ct.comment, '')) ILIKE unaccent($5)) \
            AND ($6::bigint[] IS NULL OR EXISTS ( \
              SELECT 1 FROM category_transactions ctx \
              LEFT JOIN categories cat ON cat.id = ctx.category_id \

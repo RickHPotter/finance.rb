@@ -13,7 +13,10 @@ pub fn clamp_zoom_scale(scale: f64) -> f64 {
 #[tauri::command]
 fn set_zoom_level(webview: tauri::Webview, scale: f64) -> Result<f64, String> {
     let clamped = clamp_zoom_scale(scale);
+    #[cfg(desktop)]
     webview.set_zoom(clamped).map_err(|err| err.to_string())?;
+    #[cfg(not(desktop))]
+    let _ = &webview;
     Ok(clamped)
 }
 

@@ -694,25 +694,41 @@ export function SubscriptionsPage({
       const nextMonth = addMonthsToMonthStr(baseMonth, addTxIntervalMonths);
       const nextDate = latestDate ? clampDateToMonthStr(latestDate.split("T")[0], nextMonth) : todayIsoDate();
 
+      const preferredBankId = me?.preference?.default_cash_transaction_user_bank_account_id;
+      const defaultBankValue =
+        (preferredBankId && bankOptions.some((b) => b.value === String(preferredBankId))
+          ? String(preferredBankId)
+          : undefined) ||
+        bankOptions[0]?.value ||
+        "";
+
       setAddTxKind(kind === "income" ? "cash" : latestKind);
       setAddTxStartMonthYear(nextMonth);
       setAddTxEndMonthYear(nextMonth);
       setAddTxDate(nextDate);
       setAddTxPriceCents(latestPrice ?? (kind === "income" ? 10000 : -10000));
-      setAddTxBankId((prev) => prev || bankOptions[0]?.value || "");
+      setAddTxBankId((prev) => prev || defaultBankValue);
       setAddTxCardId((prev) => prev || cardOptions[0]?.value || "");
       setAddTxModalOpen(true);
     };
 
     const openNewAttachedModal = () => {
       const nowYm = currentMonthYearIso();
+      const preferredBankId = me?.preference?.default_cash_transaction_user_bank_account_id;
+      const defaultBankValue =
+        (preferredBankId && bankOptions.some((b) => b.value === String(preferredBankId))
+          ? String(preferredBankId)
+          : undefined) ||
+        bankOptions[0]?.value ||
+        "";
+
       setAddTxKind("cash");
       setAddTxIntervalMonths(1);
       setAddTxStartMonthYear(nowYm);
       setAddTxEndMonthYear(nowYm);
       setAddTxDate(todayIsoDate());
       setAddTxPriceCents(kind === "income" ? 10000 : -10000);
-      setAddTxBankId((prev) => prev || bankOptions[0]?.value || "");
+      setAddTxBankId((prev) => prev || defaultBankValue);
       setAddTxCardId((prev) => prev || cardOptions[0]?.value || "");
       setAddTxModalOpen(true);
     };

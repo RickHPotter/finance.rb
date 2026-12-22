@@ -306,6 +306,7 @@ export function CashTransactionsPage({
   const [deleteBudgetTarget, setDeleteBudgetTarget] = useState<BudgetDto | null>(null);
   const [allocationsOpen, setAllocationsOpen] = useState(false);
   const [payModalOpen, setPayModalOpen] = useState(false);
+  const [payFromSingleRow, setPayFromSingleRow] = useState(false);
   const [payDate, setPayDate] = useState(() => todayIsoDate());
   const [payAmountCents, setPayAmountCents] = useState(0);
   const [splitInstallmentId, setSplitInstallmentId] = useState("");
@@ -335,6 +336,7 @@ export function CashTransactionsPage({
   const [draftLineItems, setDraftLineItems] = useState<DraftLineItem[]>([]);
   const [draftExchanges, setDraftExchanges] = useState<Record<number, DraftEntityExchange>>({});
   const [installmentPriceOverrides, setInstallmentPriceOverrides] = useState<Record<string, number>>({});
+  const [installmentDateOverrides, setInstallmentDateOverrides] = useState<Record<string, string>>({});
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [continueChain, setContinueChain] = useState(false);
   const [editDeleteOpen, setEditDeleteOpen] = useState(false);
@@ -989,6 +991,7 @@ export function CashTransactionsPage({
     onSuccess: async () => {
       setErrorText(null);
       setPayModalOpen(false);
+      setPayFromSingleRow(false);
       setCheckedInstallmentIds([]);
       notifySuccess(isPt ? "Pagamento registrado." : "Payment recorded.");
       await invalidateCashQueries();
@@ -1157,6 +1160,7 @@ export function CashTransactionsPage({
     }).map((inst) => ({
       ...inst,
       priceCents: installmentPriceOverrides[inst.key] ?? inst.priceCents,
+      date: installmentDateOverrides[inst.key] ?? inst.date,
     }));
 
     const quickJumpFields: QuickJumpField[] = [
@@ -1455,6 +1459,7 @@ export function CashTransactionsPage({
                   max={72}
                   disabled={priceAndInstDisabled}
                   value={installmentsCount}
+                  onFocus={(e) => e.currentTarget.select()}
                   onChange={(e) => {
                     setInstallmentsCount(e.target.value);
                     setInstallmentPriceOverrides({});
@@ -1515,6 +1520,15 @@ export function CashTransactionsPage({
             {/* Row 5: Installments Section */}
             <TransactionInstallmentsSection
               items={installmentDrafts}
+              onChangeItemDate={
+                priceAndInstDisabled
+                  ? undefined
+                  : (key, nextDate) =>
+                      setInstallmentDateOverrides((prev) => ({
+                        ...prev,
+                        [key]: nextDate,
+                      }))
+              }
               onChangeItemPrice={
                 priceAndInstDisabled
                   ? undefined
@@ -2783,6 +2797,7 @@ export function CashTransactionsPage({
         onClearSelection={() => setCheckedInstallmentIds([])}
         onBulkPay={() => bulkTogglePaidMutation.mutate()}
         onOpenPayModal={() => {
+          setPayFromSingleRow(false);
           setPayDate(currentDateTimeLocal());
           setPayAmountCents(selectedSumCents);
           setSplitInstallmentId(
@@ -2944,12 +2959,21 @@ export function CashTransactionsPage({
                                 canUnpay={row.investment_type_id === null}
                                 canBeDestroyed={row.can_be_destroyed}
                                 isPt={isPt}
-                                onTogglePaid={() =>
-                                  togglePaidMutation.mutate({
-                                    txId: row.cash_transaction_id,
-                                    instId: row.installment_id,
-                                  })
-                                }
+                                onTogglePaid={() => {
+                                  if (row.paid) {
+                                    togglePaidMutation.mutate({
+                                      txId: row.cash_transaction_id,
+                                      instId: row.installment_id,
+                                    });
+                                  } else {
+                                    setCheckedInstallmentIds([row.installment_id]);
+                                    setPayFromSingleRow(true);
+                                    setPayDate(currentDateTimeLocal());
+                                    setPayAmountCents(row.price);
+                                    setSplitInstallmentId(String(row.installment_id));
+                                    setPayModalOpen(true);
+                                  }
+                                }}
                                 onDelete={() => setDeleteTarget(row)}
                               />
                             </div>
@@ -3157,12 +3181,21 @@ export function CashTransactionsPage({
                                 canUnpay={row.investment_type_id === null}
                                 canBeDestroyed={row.can_be_destroyed}
                                 isPt={isPt}
-                                onTogglePaid={() =>
-                                  togglePaidMutation.mutate({
-                                    txId: row.cash_transaction_id,
-                                    instId: row.installment_id,
-                                  })
-                                }
+                                onTogglePaid={() => {
+                                  if (row.paid) {
+                                    togglePaidMutation.mutate({
+                                      txId: row.cash_transaction_id,
+                                      instId: row.installment_id,
+                                    });
+                                  } else {
+                                    setCheckedInstallmentIds([row.installment_id]);
+                                    setPayFromSingleRow(true);
+                                    setPayDate(currentDateTimeLocal());
+                                    setPayAmountCents(row.price);
+                                    setSplitInstallmentId(String(row.installment_id));
+                                    setPayModalOpen(true);
+                                  }
+                                }}
                                 onDelete={() => setDeleteTarget(row)}
                               />
                             </td>
@@ -3234,7 +3267,13 @@ export function CashTransactionsPage({
       <ModalDialog
         open={payModalOpen}
         title={isPt ? "Pagar selecionadas" : "Pay selected"}
-        onClose={() => setPayModalOpen(false)}
+        onClose={() => {
+          setPayModalOpen(false);
+          if (payFromSingleRow) {
+            setPayFromSingleRow(false);
+            setCheckedInstallmentIds([]);
+          }
+        }}
       >
         <form
           className="space-y-4 text-sm"

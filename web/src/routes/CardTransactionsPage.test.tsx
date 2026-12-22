@@ -309,7 +309,7 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
       // 0: No top "Card Transactions" title heading
       expect(screen.queryByRole("heading", { name: "Card Transactions" })).not.toBeInTheDocument();
       // 1: Floating filtered total bookmark
-      expect(screen.getByLabelText("Filtered total")).toHaveTextContent("-R$120.00");
+      expect(screen.getByLabelText("Filtered total")).toHaveTextContent("R$ -120.00");
       // 2 & 3: Period grid open by default hosting Fiscal Import & New Transaction buttons
       expect(screen.getByRole("button", { name: /Fiscal Import/i })).toBeInTheDocument();
       expect(screen.getByRole("link", { name: /New transaction/i })).toBeInTheDocument();
@@ -350,14 +350,14 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
       "href",
       "/card-transactions/new?entity_id=7",
     );
-    expect(screen.getByLabelText("Card-bound")).toHaveTextContent("[R$50.00] (2)");
-    expect(screen.getByLabelText("Standalone")).toHaveTextContent("[R$50.00] (2)");
+    expect(screen.getByLabelText("Card-bound")).toHaveTextContent("[R$ 50.00] (2)");
+    expect(screen.getByLabelText("Standalone")).toHaveTextContent("[R$ 50.00] (2)");
     expect(document.querySelector('a[href*="/exchanges"]')).toBeNull();
     // Order icon button is disabled instead of an "ORDER" text label
     expect(screen.getByRole("button", { name: "Order by" })).toBeDisabled();
-    expect(screen.getAllByRole("cell", { name: "-R$60.00" })[0]).toHaveAttribute(
+    expect(screen.getAllByRole("cell", { name: "R$ -60.00" })[0]).toHaveAttribute(
       "title",
-      "-R$120.00",
+      "R$ -120.00",
     );
     expect(screen.getAllByRole("link", { name: "Show Bookstore" }).length).toBe(2);
     expect(screen.getAllByRole("link", { name: "Duplicate Bookstore" }).length).toBe(2);

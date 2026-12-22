@@ -130,18 +130,18 @@ describe("BudgetsPage", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("BUDGET: -R$500.00")).toBeInTheDocument();
+      expect(screen.getByText("BUDGET: R$ -500.00")).toBeInTheDocument();
     });
 
     // Period grid open without Fiscal Import; New budget link present; Filtered Total bookmark present
     expect(screen.queryByRole("button", { name: /Fiscal Import/i })).toBeNull();
     expect(screen.getByRole("link", { name: "New budget" })).toHaveAttribute("href", "/budgets/new");
-    expect(screen.getByLabelText("Filtered total")).toHaveTextContent("-R$500.00");
+    expect(screen.getByLabelText("Filtered total")).toHaveTextContent("R$ -500.00");
 
     // Cash-dress-code DataTable + full-width progress bar row below + INC/N/N rule chips + vertical action menu
     const budgetRow = document.querySelector('tr[data-row-kind="budget"]');
     expect(budgetRow).toBeInTheDocument();
-    expect(budgetRow).toHaveTextContent("-R$300.00");
+    expect(budgetRow).toHaveTextContent("R$ -300.00");
     expect(screen.getByText("40%")).toBeInTheDocument();
     expect(screen.getByText("INC")).toBeInTheDocument();
     expect(screen.getByText("N/N")).toBeInTheDocument();

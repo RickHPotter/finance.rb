@@ -249,7 +249,7 @@ function buildInitialGroupState(
       const locked = ex.locked ?? Boolean(ex.paid);
       return {
         ...ex,
-        date: ex.date.split("T")[0] || ex.date,
+        date: ex.date.includes("T") ? ex.date.slice(0, 16) : ex.date,
         month: ex.month || parts.month,
         year: ex.year || parts.year,
         locked,
@@ -1043,31 +1043,63 @@ export function EntityExchangeModal({
                             </button>
                           </div>
 
-                          <Input
-                            type="date"
-                            aria-label={isPt ? `Data do retorno ${idx + 1}` : `Exchange ${idx + 1} date`}
-                            disabled={dateDisabled}
-                            value={ex.date}
-                            onChange={(e) => {
-                              const nextDate = e.target.value;
-                              if (!nextDate) return;
-                              const parts = parseIsoDateParts(nextDate);
-                              updateGroup(group.key, (g) => ({
-                                ...g,
-                                exchanges: g.exchanges.map((item, i) =>
-                                  i === idx
-                                    ? {
-                                        ...item,
-                                        date: nextDate,
-                                        month: parts.month,
-                                        year: parts.year,
-                                      }
-                                    : item,
-                                ),
-                              }));
-                            }}
-                            className="h-9 rounded-sm font-mono text-xs"
-                          />
+                          <div className="flex items-center gap-1">
+                            {(() => {
+                              const [datePart, rawTimePart] = ex.date.split("T");
+                              const timePart = (rawTimePart ?? "09:00").slice(0, 5);
+                              return (
+                                <>
+                                  <Input
+                                    type="date"
+                                    aria-label={isPt ? `Data do retorno ${idx + 1}` : `Exchange ${idx + 1} date`}
+                                    disabled={dateDisabled}
+                                    value={datePart || ""}
+                                    onChange={(e) => {
+                                      const nextDate = e.target.value;
+                                      if (!nextDate) return;
+                                      const parts = parseIsoDateParts(nextDate);
+                                      updateGroup(group.key, (g) => ({
+                                        ...g,
+                                        exchanges: g.exchanges.map((item, i) =>
+                                          i === idx
+                                            ? {
+                                                ...item,
+                                                date: rawTimePart ? `${nextDate}T${timePart}` : nextDate,
+                                                month: parts.month,
+                                                year: parts.year,
+                                              }
+                                            : item,
+                                        ),
+                                      }));
+                                    }}
+                                    className="h-9 min-w-0 flex-1 rounded-sm font-mono text-xs"
+                                  />
+                                  <Input
+                                    type="time"
+                                    aria-label={isPt ? `Hora do retorno ${idx + 1}` : `Exchange ${idx + 1} time`}
+                                    disabled={dateDisabled}
+                                    value={timePart}
+                                    onChange={(e) => {
+                                      const nextTime = e.target.value;
+                                      if (!nextTime) return;
+                                      updateGroup(group.key, (g) => ({
+                                        ...g,
+                                        exchanges: g.exchanges.map((item, i) =>
+                                          i === idx
+                                            ? {
+                                                ...item,
+                                                date: `${datePart}T${nextTime}`,
+                                              }
+                                            : item,
+                                        ),
+                                      }));
+                                    }}
+                                    className="h-9 w-[5.5rem] shrink-0 rounded-sm px-1.5 font-mono text-xs"
+                                  />
+                                </>
+                              );
+                            })()}
+                          </div>
 
                           <div className="flex items-center gap-1">
                             <div className="min-w-0 flex-1">

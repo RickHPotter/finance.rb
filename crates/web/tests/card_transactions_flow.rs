@@ -836,3 +836,69 @@ async fn parity_time_unpaid_default_custom_installments_and_chain_filter() {
 
     cleanup(&pool, seeded.user_id).await;
 }
+
+#[tokio::test]
+async fn slice1_card_time_propagation_unaccent_search_and_reference_create_audit() {
+    let config = test_config();
+    let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
+    let seeded = seed_user_with_cards(&pool, &config.jwt_secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+
+    let today_br = finance_domain::now_brasilia().date_naive();
+    let (status, created) = post_json(
+        &app,
+        "/api/v1/card_transactions",
+        &seeded.token,
+        serde_json::json!({
+            "user_card_id": seeded.credit_card_id,
+            "description": "CAFÉ & PÃO CENTRAL",
+            "date": format!("{today_br}T10:15"),
+            "price": -3000,
+            "installments_count": 2
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let tx_id = created["transaction"]["id"].as_i64().unwrap();
+
+    // 1. Reference create audit was recorded for the billing reference
+    let ref_create_audits: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_versions \
+         WHERE owner_id = $1 AND item_type = 'Reference' AND event = 'create'",
+    )
+    .bind(seeded.user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(ref_create_audits >= 1, "expected Reference create audit");
+
+    // 2. Unaccent search finds accented description
+    let (_, search_body) = get_json(
+        &app,
+        "/api/v1/card_installments?all_month_years=true&search=cafe%20%26%20pao",
+        &seeded.token,
+    )
+    .await;
+    assert_eq!(search_body["rows"].as_array().unwrap().len(), 2);
+
+    // 3. Updating header time without custom installments propagates HH:MM to installments
+    let (upd_status, updated) = patch_json(
+        &app,
+        &format!("/api/v1/card_transactions/{tx_id}"),
+        &seeded.token,
+        Some(serde_json::json!({
+            "date": format!("{today_br}T18:45")
+        })),
+    )
+    .await;
+    assert_eq!(upd_status, StatusCode::OK);
+    for inst in updated["installments"].as_array().unwrap() {
+        let dt = inst["date"].as_str().unwrap();
+        assert!(
+            dt.ends_with("T18:45"),
+            "expected propagated time T18:45 on installment, got {dt}"
+        );
+    }
+
+    cleanup(&pool, seeded.user_id).await;
+}

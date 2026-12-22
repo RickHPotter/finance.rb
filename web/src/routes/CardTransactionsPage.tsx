@@ -1260,6 +1260,7 @@ export function CardTransactionsPage({
                   max={120}
                   disabled={isFormNonCredit}
                   value={isFormNonCredit ? "1" : installmentsCount}
+                  onFocus={(e) => e.currentTarget.select()}
                   onChange={(e) => {
                     setInstallmentsCount(e.target.value);
                     setInstallmentPriceOverrides({});

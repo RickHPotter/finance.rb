@@ -6,8 +6,11 @@ use sqlx::{FromRow, PgPool};
 use thiserror::Error;
 
 use crate::pool::DbError;
-use crate::repos::audits::{record_graph_diff_audit_tx, snapshot_row_tx};
+use crate::repos::audits::{
+    GraphSnapshotItem, record_graph_diff_audit_tx, snapshot_cash_tx_graph_tx, snapshot_row_tx,
+};
 use crate::repos::card_transactions::MonthYearCount;
+use crate::repos::cash_transactions::recalculate_context_balances_tx;
 use crate::types::cents_to_pg;
 
 #[derive(Debug, Clone, FromRow)]
@@ -308,6 +311,248 @@ async fn validate_investment_refs(
     Ok(None)
 }
 
+fn rollup_description(type_name: &str, bank_name: &str, year: i32, month: i32) -> String {
+    const MONTHS: [&str; 12] = [
+        "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+    ];
+    let m_idx = usize::try_from(month.clamp(1, 12) - 1).unwrap_or(0);
+    let yy = year.rem_euclid(100);
+    format!(
+        "{} {} {} <{yy:02}>",
+        type_name.trim().to_uppercase(),
+        bank_name.trim(),
+        MONTHS[m_idx]
+    )
+}
+
+#[allow(clippy::too_many_lines)]
+async fn find_or_create_investment_rollup_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: i64,
+    context_id: i64,
+    user_bank_account_id: i64,
+    investment_type_id: i64,
+    year: i32,
+    month: i32,
+) -> Result<i64, DbError> {
+    if let Some(existing_id) = sqlx::query_scalar::<_, i64>(
+        "SELECT id FROM cash_transactions \
+         WHERE user_id = $1 AND context_id = $2 AND cash_transaction_type = 'Investment' \
+           AND user_bank_account_id = $3 AND investment_type_id = $4 \
+           AND year = $5 AND month = $6 \
+         ORDER BY id ASC LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(context_id)
+    .bind(user_bank_account_id)
+    .bind(investment_type_id)
+    .bind(year)
+    .bind(month)
+    .fetch_optional(&mut **tx)
+    .await?
+    {
+        return Ok(existing_id);
+    }
+
+    let (type_name,): (String,) = sqlx::query_as(
+        "SELECT investment_type_name_fallback FROM investment_types WHERE id = $1",
+    )
+    .bind(investment_type_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let (bank_name,): (String,) = sqlx::query_as(
+        "SELECT user_bank_account_name FROM user_bank_accounts WHERE id = $1",
+    )
+    .bind(user_bank_account_id)
+    .fetch_one(&mut **tx)
+    .await?;
+
+    let desc = rollup_description(&type_name, &bank_name, year, month);
+    let month_u32 = u32::try_from(month.clamp(1, 12)).unwrap_or(1);
+    let first_of_month =
+        NaiveDate::from_ymd_opt(year, month_u32, 1).expect("valid investment rollup month");
+    let dt = first_of_month.and_hms_opt(12, 0, 0).expect("valid noon");
+
+    let cash_tx_id: i64 = sqlx::query_scalar(
+        "INSERT INTO cash_transactions \
+            (user_id, context_id, description, date, month, year, starting_price, price, \
+             paid, imported, cash_transaction_type, cash_installments_count, \
+             user_bank_account_id, investment_type_id, created_at, updated_at) \
+         VALUES \
+            ($1, $2, $3, $4, $5, $6, 0, 0, true, false, 'Investment', 1, $7, $8, NOW(), NOW()) \
+         RETURNING id",
+    )
+    .bind(user_id)
+    .bind(context_id)
+    .bind(desc)
+    .bind(dt)
+    .bind(month)
+    .bind(year)
+    .bind(user_bank_account_id)
+    .bind(investment_type_id)
+    .fetch_one(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO installments \
+            (installment_type, cash_transaction_id, number, date, month, year, \
+             starting_price, price, paid, cash_installments_count, created_at, updated_at) \
+         VALUES \
+            ('CashInstallment', $1, 1, $2, $3, $4, 0, 0, true, 1, NOW(), NOW())",
+    )
+    .bind(cash_tx_id)
+    .bind(dt)
+    .bind(month)
+    .bind(year)
+    .execute(&mut **tx)
+    .await?;
+
+    if let Some(inv_cat_id) = sqlx::query_scalar::<_, i64>(
+        "SELECT id FROM categories \
+         WHERE user_id = $1 AND category_name = 'INVESTMENT' AND built_in = true \
+         ORDER BY id ASC LIMIT 1",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    {
+        sqlx::query(
+            "INSERT INTO category_transactions \
+                (transactable_type, transactable_id, category_id, created_at, updated_at) \
+             VALUES ('CashTransaction', $1, $2, NOW(), NOW())",
+        )
+        .bind(cash_tx_id)
+        .bind(inv_cat_id)
+        .execute(&mut **tx)
+        .await?;
+    }
+
+    let entity_id = if let Some(eid) = sqlx::query_scalar::<_, i64>(
+        "SELECT id FROM entities \
+         WHERE user_id = $1 AND entity_name = $2 \
+         ORDER BY id ASC LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(&bank_name)
+    .fetch_optional(&mut **tx)
+    .await?
+    {
+        eid
+    } else {
+        sqlx::query_scalar(
+            "INSERT INTO entities (user_id, entity_name, built_in, created_at, updated_at) \
+             VALUES ($1, $2, false, NOW(), NOW()) RETURNING id",
+        )
+        .bind(user_id)
+        .bind(&bank_name)
+        .fetch_one(&mut **tx)
+        .await?
+    };
+
+    sqlx::query(
+        "INSERT INTO entity_transactions \
+            (transactable_type, transactable_id, entity_id, is_payer, price, price_to_be_returned, created_at, updated_at) \
+         VALUES ('CashTransaction', $1, $2, false, 0, 0, NOW(), NOW())",
+    )
+    .bind(cash_tx_id)
+    .bind(entity_id)
+    .execute(&mut **tx)
+    .await?;
+
+    Ok(cash_tx_id)
+}
+
+async fn refresh_or_destroy_investment_rollup_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    cash_tx_id: i64,
+) -> Result<(), DbError> {
+    let (count, sum_price, days): (i64, Option<i64>, Option<Vec<i32>>) = sqlx::query_as(
+        "SELECT COUNT(*), SUM(price)::bigint, \
+                ARRAY_AGG(EXTRACT(DAY FROM date)::int ORDER BY date ASC, id ASC) \
+         FROM investments \
+         WHERE cash_transaction_id = $1 AND piggy_bank_return_cash_transaction_id IS NULL",
+    )
+    .bind(cash_tx_id)
+    .fetch_one(&mut **tx)
+    .await?;
+
+    if count == 0 {
+        sqlx::query(
+            "DELETE FROM category_transactions \
+             WHERE transactable_type = 'CashTransaction' AND transactable_id = $1",
+        )
+        .bind(cash_tx_id)
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM entity_transactions \
+             WHERE transactable_type = 'CashTransaction' AND transactable_id = $1",
+        )
+        .bind(cash_tx_id)
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM installments \
+             WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $1",
+        )
+        .bind(cash_tx_id)
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query("DELETE FROM cash_transactions WHERE id = $1")
+            .bind(cash_tx_id)
+            .execute(&mut **tx)
+            .await?;
+        return Ok(());
+    }
+
+    let total_i32 = i32::try_from(sum_price.unwrap_or(0)).unwrap_or(i32::MAX);
+    let day_list = days
+        .unwrap_or_default()
+        .into_iter()
+        .map(|d| d.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let comment = format!("Days: [{day_list}]");
+
+    sqlx::query(
+        "UPDATE cash_transactions \
+         SET price = $1, starting_price = $1, comment = $2, updated_at = NOW() \
+         WHERE id = $3",
+    )
+    .bind(total_i32)
+    .bind(comment)
+    .bind(cash_tx_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "UPDATE installments \
+         SET price = $1, starting_price = $1, updated_at = NOW() \
+         WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $2",
+    )
+    .bind(total_i32)
+    .bind(cash_tx_id)
+    .execute(&mut **tx)
+    .await?;
+
+    Ok(())
+}
+
+async fn snapshot_investment_with_rollup_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    investment_id: i64,
+    rollup_cash_tx_id: Option<i64>,
+) -> Result<Vec<GraphSnapshotItem>, DbError> {
+    let mut items = Vec::new();
+    if let Some(inv) = snapshot_row_tx(tx, "Investment", investment_id).await? {
+        items.push(inv);
+    }
+    if let Some(cid) = rollup_cash_tx_id {
+        items.extend(snapshot_cash_tx_graph_tx(tx, cid).await?);
+    }
+    Ok(items)
+}
+
 pub async fn create_investment(
     pool: &PgPool,
     user_id: i64,
@@ -317,6 +562,9 @@ pub async fn create_investment(
     let Ok(price_i32) = cents_to_pg(input.price) else {
         return Ok(Err(InvestmentError::InvalidPrice));
     };
+    if price_i32 <= 0 {
+        return Ok(Err(InvestmentError::InvalidPrice));
+    }
     if let Some(err) = validate_investment_refs(
         pool,
         user_id,
@@ -333,11 +581,41 @@ pub async fn create_investment(
     let year = input.date.year();
 
     let mut tx = pool.begin().await?;
+    let existing_rollup_id: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM cash_transactions \
+         WHERE user_id = $1 AND context_id = $2 AND cash_transaction_type = 'Investment' \
+           AND user_bank_account_id = $3 AND investment_type_id = $4 \
+           AND year = $5 AND month = $6 \
+         ORDER BY id ASC LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(context_id)
+    .bind(input.user_bank_account_id)
+    .bind(input.investment_type_id)
+    .bind(year)
+    .bind(month)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let before_snap = match existing_rollup_id {
+        Some(cid) => snapshot_cash_tx_graph_tx(&mut tx, cid).await?,
+        None => Vec::new(),
+    };
+    let rollup_cash_tx_id = find_or_create_investment_rollup_tx(
+        &mut tx,
+        user_id,
+        context_id,
+        input.user_bank_account_id,
+        input.investment_type_id,
+        year,
+        month,
+    )
+    .await?;
+
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO investments \
          (description, date, month, year, price, user_id, user_bank_account_id, \
-          investment_type_id, context_id, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), NOW()) \
+          investment_type_id, context_id, cash_transaction_id, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW()) \
          RETURNING id",
     )
     .bind(input.description.trim())
@@ -349,19 +627,20 @@ pub async fn create_investment(
     .bind(input.user_bank_account_id)
     .bind(input.investment_type_id)
     .bind(context_id)
+    .bind(rollup_cash_tx_id)
     .fetch_one(&mut *tx)
     .await?;
 
-    let after_snap = snapshot_row_tx(&mut tx, "Investment", id)
-        .await?
-        .into_iter()
-        .collect::<Vec<_>>();
+    refresh_or_destroy_investment_rollup_tx(&mut tx, rollup_cash_tx_id).await?;
+    recalculate_context_balances_tx(&mut tx, context_id).await?;
+
+    let after_snap = snapshot_investment_with_rollup_tx(&mut tx, id, Some(rollup_cash_tx_id)).await?;
     record_graph_diff_audit_tx(
         &mut tx,
         user_id,
         Some(context_id),
         "create_investment",
-        &[],
+        &before_snap,
         &after_snap,
     )
     .await?;
@@ -373,6 +652,7 @@ pub async fn create_investment(
     Ok(Ok(row))
 }
 
+#[allow(clippy::too_many_lines)]
 pub async fn update_investment(
     pool: &PgPool,
     user_id: i64,
@@ -394,10 +674,12 @@ pub async fn update_investment(
         return Ok(Some(Err(err)));
     }
 
+    let is_pb_valuation = existing.piggy_bank_return_cash_transaction_id.is_some();
     let next_price = match input.price {
         Some(p) => match cents_to_pg(p) {
-            Ok(v) => v,
-            Err(_) => return Ok(Some(Err(InvestmentError::InvalidPrice))),
+            Ok(v) if is_pb_valuation && v != 0 => v,
+            Ok(v) if !is_pb_valuation && v > 0 => v,
+            _ => return Ok(Some(Err(InvestmentError::InvalidPrice))),
         },
         None => existing.price,
     };
@@ -412,15 +694,59 @@ pub async fn update_investment(
         .or_else(|| existing.description.clone());
 
     let mut tx = pool.begin().await?;
-    let before_snap = snapshot_row_tx(&mut tx, "Investment", id)
-        .await?
-        .into_iter()
-        .collect::<Vec<_>>();
+    let mut before_snap = snapshot_investment_with_rollup_tx(
+        &mut tx,
+        id,
+        if is_pb_valuation {
+            None
+        } else {
+            existing.cash_transaction_id
+        },
+    )
+    .await?;
+
+    let next_cash_tx_id = if is_pb_valuation {
+        existing.cash_transaction_id
+    } else {
+        let existing_target_id: Option<i64> = sqlx::query_scalar(
+            "SELECT id FROM cash_transactions \
+             WHERE user_id = $1 AND context_id = $2 AND cash_transaction_type = 'Investment' \
+               AND user_bank_account_id = $3 AND investment_type_id = $4 \
+               AND year = $5 AND month = $6 \
+             ORDER BY id ASC LIMIT 1",
+        )
+        .bind(user_id)
+        .bind(context_id)
+        .bind(next_bank)
+        .bind(next_type)
+        .bind(next_year)
+        .bind(next_month)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(tid) = existing_target_id
+            && Some(tid) != existing.cash_transaction_id
+        {
+            before_snap.extend(snapshot_cash_tx_graph_tx(&mut tx, tid).await?);
+        }
+        Some(
+            find_or_create_investment_rollup_tx(
+                &mut tx,
+                user_id,
+                context_id,
+                next_bank,
+                next_type,
+                next_year,
+                next_month,
+            )
+            .await?,
+        )
+    };
+
     sqlx::query(
         "UPDATE investments \
          SET description = $1, date = $2, month = $3, year = $4, price = $5, \
-             user_bank_account_id = $6, investment_type_id = $7, updated_at = NOW() \
-         WHERE id = $8 AND user_id = $9 AND context_id = $10",
+             user_bank_account_id = $6, investment_type_id = $7, cash_transaction_id = $8, updated_at = NOW() \
+         WHERE id = $9 AND user_id = $10 AND context_id = $11",
     )
     .bind(next_desc.clone())
     .bind(next_date)
@@ -429,16 +755,41 @@ pub async fn update_investment(
     .bind(next_price)
     .bind(next_bank)
     .bind(next_type)
+    .bind(next_cash_tx_id)
     .bind(id)
     .bind(user_id)
     .bind(context_id)
     .execute(&mut *tx)
     .await?;
 
-    let after_snap = snapshot_row_tx(&mut tx, "Investment", id)
-        .await?
-        .into_iter()
-        .collect::<Vec<_>>();
+    if !is_pb_valuation {
+        if let Some(old_id) = existing.cash_transaction_id
+            && Some(old_id) != next_cash_tx_id
+        {
+            refresh_or_destroy_investment_rollup_tx(&mut tx, old_id).await?;
+        }
+        if let Some(new_id) = next_cash_tx_id {
+            refresh_or_destroy_investment_rollup_tx(&mut tx, new_id).await?;
+        }
+        recalculate_context_balances_tx(&mut tx, context_id).await?;
+    }
+
+    let mut after_snap = snapshot_investment_with_rollup_tx(
+        &mut tx,
+        id,
+        if is_pb_valuation {
+            None
+        } else {
+            next_cash_tx_id
+        },
+    )
+    .await?;
+    if !is_pb_valuation
+        && let Some(old_id) = existing.cash_transaction_id
+        && Some(old_id) != next_cash_tx_id
+    {
+        after_snap.extend(snapshot_cash_tx_graph_tx(&mut tx, old_id).await?);
+    }
     record_graph_diff_audit_tx(
         &mut tx,
         user_id,
@@ -463,10 +814,20 @@ pub async fn delete_investment(
     id: i64,
 ) -> Result<bool, DbError> {
     let mut tx = pool.begin().await?;
-    let before_snap = snapshot_row_tx(&mut tx, "Investment", id)
-        .await?
-        .into_iter()
-        .collect::<Vec<_>>();
+    let existing_meta: Option<(Option<i64>, Option<i64>)> = sqlx::query_as(
+        "SELECT cash_transaction_id, piggy_bank_return_cash_transaction_id \
+         FROM investments WHERE id = $1 AND user_id = $2 AND context_id = $3",
+    )
+    .bind(id)
+    .bind(user_id)
+    .bind(context_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let rollup_opt = match existing_meta {
+        Some((cid, None)) => cid,
+        _ => None,
+    };
+    let before_snap = snapshot_investment_with_rollup_tx(&mut tx, id, rollup_opt).await?;
     let result =
         sqlx::query("DELETE FROM investments WHERE id = $1 AND user_id = $2 AND context_id = $3")
             .bind(id)
@@ -475,13 +836,20 @@ pub async fn delete_investment(
             .execute(&mut *tx)
             .await?;
     if result.rows_affected() > 0 {
+        let after_snap = if let Some(rollup_id) = rollup_opt {
+            refresh_or_destroy_investment_rollup_tx(&mut tx, rollup_id).await?;
+            recalculate_context_balances_tx(&mut tx, context_id).await?;
+            snapshot_cash_tx_graph_tx(&mut tx, rollup_id).await?
+        } else {
+            Vec::new()
+        };
         record_graph_diff_audit_tx(
             &mut tx,
             user_id,
             Some(context_id),
             "delete_investment",
             &before_snap,
-            &[],
+            &after_snap,
         )
         .await?;
     }

@@ -1,7 +1,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use finance_db::{
     CashInstallmentIndexFilter, CashInstallmentRecord, CashTransactionFilter,
     CashTransactionLinksRecord, CashTransactionRecord, CashTxError, CreateCashTransactionInput,
@@ -12,7 +12,7 @@ use finance_db::{
     pay_multiple_cash_installments, toggle_cash_installment_paid,
     transfer_multiple_cash_installments, update_cash_transaction,
 };
-use finance_domain::{Cents, ErrorCode};
+use finance_domain::{Cents, ErrorCode, brasilia_naive_to_utc_naive};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -595,7 +595,7 @@ pub async fn create(
     Json(payload): Json<CreateCashTransactionRequest>,
 ) -> Result<(StatusCode, Json<CashTransactionDetailResponse>), ApiError> {
     active.ensure_writable()?;
-    let date = parse_date(&payload.date)?;
+    let (date, time) = parse_date_and_time(&payload.date)?;
     let reference_month_year = payload.reference_month_year.as_deref().and_then(|raw| {
         let (y_s, m_s) = raw.trim().split_once('-')?;
         let y = y_s.parse::<i32>().ok()?;
@@ -615,6 +615,7 @@ pub async fn create(
             description: payload.description,
             comment: payload.comment,
             date,
+            time,
             price: payload.price,
             installments_count: payload.installments_count.unwrap_or(1),
             paid: payload.paid,
@@ -641,9 +642,12 @@ pub async fn update(
 ) -> Result<Json<CashTransactionDetailResponse>, ApiError> {
     active.ensure_writable()?;
 
-    let date = match payload.date {
-        Some(raw) => Some(parse_date(&raw)?),
-        None => None,
+    let (date, time) = match payload.date {
+        Some(raw) => {
+            let (d, t) = parse_date_and_time(&raw)?;
+            (Some(d), t)
+        }
+        None => (None, None),
     };
 
     let (parent, installments) = update_cash_transaction(
@@ -655,6 +659,7 @@ pub async fn update(
             description: payload.description,
             comment: payload.comment,
             date,
+            time,
             price: payload.price,
             user_bank_account_id: payload.user_bank_account_id,
             category_ids: payload.category_ids,
@@ -706,16 +711,30 @@ pub struct BulkCashInstallmentUpdateResponse {
     pub updated_count: usize,
 }
 
+fn parse_date_and_time(raw: &str) -> Result<(NaiveDate, Option<NaiveTime>), ApiError> {
+    let trimmed = raw.trim();
+    if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M") {
+        return Ok((dt.date(), Some(dt.time())));
+    }
+    if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M:%S") {
+        return Ok((dt.date(), Some(dt.time())));
+    }
+    if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%d %H:%M:%S") {
+        return Ok((dt.date(), Some(dt.time())));
+    }
+    parse_date(trimmed).map(|d| (d, None))
+}
+
 fn parse_datetime(raw: &str) -> Result<NaiveDateTime, ApiError> {
     let trimmed = raw.trim();
     if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M") {
-        return Ok(dt);
+        return Ok(brasilia_naive_to_utc_naive(dt));
     }
     if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M:%S") {
-        return Ok(dt);
+        return Ok(brasilia_naive_to_utc_naive(dt));
     }
     parse_date(trimmed).and_then(|d| {
-        d.and_hms_opt(0, 0, 0).ok_or_else(|| {
+        d.and_hms_opt(9, 0, 0).map(brasilia_naive_to_utc_naive).ok_or_else(|| {
             ApiError::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 ErrorCode::Validation,

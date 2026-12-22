@@ -891,6 +891,7 @@ pub async fn find_or_create_reference_for_date(
         return Ok(Some(Ok(found)));
     }
 
+    let mut tx = pool.begin().await?;
     let created = sqlx::query_as::<_, ReferenceRecord>(
         r#"INSERT INTO "references"
                (user_card_id, context_id, month, year, reference_closing_date, reference_date, created_at, updated_at)
@@ -903,8 +904,23 @@ pub async fn find_or_create_reference_for_date(
     .bind(dates.year)
     .bind(dates.closing_date)
     .bind(dates.due_date)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await?;
+
+    let after_snap: Vec<_> = snapshot_row_tx(&mut tx, "Reference", created.id)
+        .await?
+        .into_iter()
+        .collect();
+    record_graph_diff_audit_tx(
+        &mut tx,
+        user_id,
+        Some(context_id),
+        "create_reference",
+        &[],
+        &after_snap,
+    )
+    .await?;
+    tx.commit().await?;
 
     Ok(Some(Ok(created)))
 }

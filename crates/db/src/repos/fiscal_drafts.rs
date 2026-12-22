@@ -601,6 +601,7 @@ pub async fn convert_draft_to_cash_transaction(
             description,
             comment: None,
             date: input.date,
+            time: None,
             price: Cents::new(-total_cents),
             installments_count: input.installments_count.max(1),
             paid: input.paid,

@@ -14,7 +14,7 @@ use crate::pool::DbError;
 use crate::repos::actionable_messages::{FriendNotificationParams, emit_friend_exchange_notification_tx};
 use crate::repos::audits::{
     BeginAuditOperationInput, begin_audit_operation_tx, record_graph_diff_audit_tx,
-    snapshot_card_tx_graph_tx,
+    snapshot_card_tx_graph_tx, snapshot_row_tx,
 };
 use crate::repos::cards_and_banks::{ReferenceRecord, UserCardRecord};
 use crate::repos::cash_transactions::{
@@ -299,7 +299,7 @@ pub async fn list_card_transactions(
            AND ($4::integer IS NULL OR year = $4) \
            AND ($5::integer IS NULL OR month = $5) \
            AND ($6::boolean IS NULL OR paid = $6) \
-           AND ($7::text IS NULL OR description ILIKE $7 OR COALESCE(comment, '') ILIKE $7) \
+           AND ($7::text IS NULL OR unaccent(description) ILIKE unaccent($7) OR unaccent(COALESCE(comment, '')) ILIKE unaccent($7)) \
            AND ($8::bigint IS NULL OR EXISTS ( \
              SELECT 1 FROM category_transactions ct \
              LEFT JOIN categories c ON c.id = ct.category_id \
@@ -795,6 +795,7 @@ pub async fn update_card_transaction(
     let existing_brt = to_brasilia(utc_from_naive(existing.date));
     let next_date = input.date.unwrap_or_else(|| existing_brt.date_naive());
     let next_time = input.time.unwrap_or_else(|| existing_brt.time());
+    let time_changed = input.time.is_some() && next_time != existing_brt.time();
     let next_date_ts = brasilia_naive_to_utc_naive(next_date.and_time(next_time));
 
     let today = chrono::Utc::now().with_timezone(&APP_TIMEZONE).date_naive();
@@ -853,6 +854,8 @@ pub async fn update_card_transaction(
             &target_card,
             target_kind,
             context_id,
+            next_time,
+            time_changed,
             input.user_card_id.is_some() && target_card.id != existing.user_card_id,
             input.historical_correction_confirmation,
             today,
@@ -1176,6 +1179,8 @@ async fn apply_card_date_and_projection_updates_tx(
     target_card: &UserCardRecord,
     target_kind: CardKind,
     context_id: i64,
+    next_time: NaiveTime,
+    time_changed: bool,
     card_changed: bool,
     historical_correction_confirmation: bool,
     today: NaiveDate,
@@ -1187,17 +1192,25 @@ async fn apply_card_date_and_projection_updates_tx(
         let maybe_new_date = date_map.get(&inst.id).copied();
         let is_paid = inst.paid.unwrap_or(false);
 
-        if (is_paid || !card_changed) && maybe_new_date.is_none() {
+        if maybe_new_date.is_none() && !card_changed && !time_changed {
             continue;
         }
         if is_paid && !historical_correction_confirmation {
             continue;
         }
 
-        let eff_date = maybe_new_date.unwrap_or_else(|| inst.date.date());
-        let inst_ts = eff_date
-            .and_hms_opt(12, 0, 0)
-            .unwrap_or_else(|| eff_date.and_hms_opt(0, 0, 0).unwrap_or_default());
+        let eff_date =
+            maybe_new_date.unwrap_or_else(|| to_brasilia(utc_from_naive(inst.date)).date_naive());
+        let inst_ts = brasilia_naive_to_utc_naive(eff_date.and_time(next_time));
+
+        if maybe_new_date.is_none() && !card_changed && time_changed {
+            sqlx::query("UPDATE installments SET date = $1, updated_at = NOW() WHERE id = $2")
+                .bind(inst_ts)
+                .bind(inst.id)
+                .execute(&mut **tx)
+                .await?;
+            continue;
+        }
 
         if target_kind == CardKind::Credit {
             let reference = match find_or_create_reference_tx(tx, target_card, context_id, eff_date).await? {
@@ -1826,6 +1839,20 @@ pub(crate) async fn find_or_create_reference_tx(
     .fetch_one(&mut **tx)
     .await?;
 
+    let after_snap: Vec<_> = snapshot_row_tx(tx, "Reference", created.id)
+        .await?
+        .into_iter()
+        .collect();
+    record_graph_diff_audit_tx(
+        tx,
+        card.user_id,
+        Some(context_id),
+        "create_reference",
+        &[],
+        &after_snap,
+    )
+    .await?;
+
     Ok(Ok(created))
 }
 
@@ -1887,6 +1914,20 @@ async fn find_or_create_reference_for_month_year_tx(
     .bind(closing_date)
     .bind(due_date)
     .fetch_one(&mut **tx)
+    .await?;
+
+    let after_snap: Vec<_> = snapshot_row_tx(tx, "Reference", created.id)
+        .await?
+        .into_iter()
+        .collect();
+    record_graph_diff_audit_tx(
+        tx,
+        card.user_id,
+        Some(context_id),
+        "create_reference",
+        &[],
+        &after_snap,
+    )
     .await?;
 
     Ok(Ok(created))
@@ -2706,7 +2747,7 @@ pub async fn list_card_installment_index(
            AND ct.user_id = $1 AND ct.context_id = $2 \
            AND ($3::bigint IS NULL OR ct.user_card_id = $3) \
            AND ($4::boolean IS NULL OR COALESCE(i.paid, false) = $4) \
-           AND ($5::text IS NULL OR ct.description ILIKE $5 OR COALESCE(ct.comment, '') ILIKE $5) \
+           AND ($5::text IS NULL OR unaccent(ct.description) ILIKE unaccent($5) OR unaccent(COALESCE(ct.comment, '')) ILIKE unaccent($5)) \
            AND ($6::bigint[] IS NULL OR EXISTS ( \
              SELECT 1 FROM category_transactions ctx \
              LEFT JOIN categories cat ON cat.id = ctx.category_id \

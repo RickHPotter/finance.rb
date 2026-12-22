@@ -1,11 +1,13 @@
 import type { Cents } from "@/types/generated/Cents";
 
 export function formatCents(cents: Cents, locale: "en-US" | "pt-BR" = "pt-BR"): string {
-  const value = cents / 100;
-  return new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency: "BRL",
-  }).format(value);
+  const absValue = Math.abs(cents) / 100;
+  const formatted = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(absValue);
+  const sign = cents < 0 ? "-" : "";
+  return `R$ ${sign}${formatted}`;
 }
 
 /**
