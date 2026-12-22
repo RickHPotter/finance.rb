@@ -874,7 +874,7 @@ export function UserCardsPage({
         extraFilters={
           <Select
             ariaLabel={t.cardKindLabel}
-            className="w-40"
+            className="w-full sm:w-40"
             searchable={false}
             value={kindFilter}
             onValueChange={(val) =>
@@ -899,6 +899,58 @@ export function UserCardsPage({
           { key: "due", label: isPt ? "Vencimento" : "Due", align: "center" },
           { key: "actions", label: "", align: "right" },
         ]}
+        mobileCards={filteredCards.map((card) => {
+          const brand = card.card_brand_name;
+          const displayLabel =
+            brand && brand !== card.name ? `${brand} - ${card.name}` : card.name;
+          return (
+            <div key={card.id} className="rounded-xl border border-border bg-card p-3 shadow-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 space-y-1">
+                  <SafeLink to={`/cards/${card.id}`} className="block truncate font-semibold hover:underline">
+                    {displayLabel}
+                  </SafeLink>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="outline">{card.card_kind}</Badge>
+                    <StatusBadge active={card.active} />
+                  </div>
+                </div>
+                <span className="shrink-0 font-mono text-sm font-bold">
+                  {formatCents(card.card_transactions_total, intlLocale)}
+                </span>
+              </div>
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                  {card.card_transactions_count > 0 ? (
+                    <SafeLink
+                      to={`/card-transactions?user_card_id=${card.id}&all_months=1`}
+                      className="font-mono font-semibold text-indigo-600 dark:text-sky-400"
+                    >
+                      {card.card_transactions_count} tx
+                    </SafeLink>
+                  ) : (
+                    <span className="font-mono">0 tx</span>
+                  )}
+                  <span className="font-mono">
+                    {isPt ? "Fecha" : "Close"} {formatShorterDate(card.current_closing_date, locale)}
+                  </span>
+                  <span className="font-mono">
+                    {isPt ? "Vence" : "Due"} {formatShorterDate(card.current_due_date, locale)}
+                  </span>
+                </div>
+                <TableRowActions
+                  showTo={`/cards/${card.id}`}
+                  editTo={`/cards/${card.id}/edit`}
+                  referencesTo={
+                    card.card_kind === "credit" ? `/cards/${card.id}/references` : undefined
+                  }
+                  onDelete={() => setDeleteTarget(card)}
+                  itemLabel={displayLabel}
+                />
+              </div>
+            </div>
+          );
+        })}
       >
         {filteredCards.map((card) => {
           const brand = card.card_brand_name;

@@ -65,8 +65,19 @@
   --radius-lg: 0.75rem;
 }
 
+html,
+body {
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   background-color: #111827;
   color: var(--color-foreground);
   font-family: "Iosevka", ui-monospace, ui-sans-serif, system-ui, sans-serif;
+}
+
+button,
+a {
+  touch-action: manipulation;
 }

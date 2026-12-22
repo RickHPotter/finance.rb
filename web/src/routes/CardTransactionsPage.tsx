@@ -109,6 +109,7 @@ import {
   todayIsoDate,
 } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
+import { useIsMobile } from "@/lib/use-is-mobile";
 import type { CardInstallmentIndexItemDto } from "@/types/generated/CardInstallmentIndexItemDto";
 import type { PayInAdvanceWindowDto } from "@/types/generated/PayInAdvanceWindowDto";
 
@@ -174,6 +175,7 @@ export function CardTransactionsPage({
   const queryClient = useQueryClient();
   const navigate = useSafeNavigate();
   const { locale, me } = useAuth();
+  const isMobile = useIsMobile();
   const { notifyError, notifySuccess } = useNotifications();
   const t = getTranslations(locale);
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
@@ -2437,6 +2439,122 @@ export function CardTransactionsPage({
                   )}
                 </div>
 
+                {isMobile ? (
+                  <div className="space-y-2.5">
+                    {group.rows.map((row) => {
+                      const checked = checkedTxIds.includes(row.card_transaction_id);
+                      const inlineRowStyle = rowColourStyle(row.categories, rowColorMode);
+                      const isColoured = Boolean(inlineRowStyle);
+                      const prettyInstallments = `${String(row.number).padStart(2, "0")}/${String(row.card_installments_count).padStart(2, "0")}`;
+                      return (
+                        <div
+                          key={row.installment_id}
+                          data-tx-row
+                          data-paid={String(row.paid)}
+                          style={inlineRowStyle}
+                          className={`rounded-xl border border-border p-3 shadow-xs ${
+                            isColoured ? "" : "bg-card"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex min-w-0 items-start gap-2">
+                              <input
+                                type="checkbox"
+                                aria-label={`Select ${row.description} ${row.number}/${row.card_installments_count}`}
+                                checked={checked}
+                                onChange={(e) =>
+                                  toggleCheckedRow(
+                                    row,
+                                    e.target.checked,
+                                    (e.nativeEvent as MouseEvent).shiftKey ?? false,
+                                  )
+                                }
+                                className="mt-0.5 h-4 w-4 shrink-0 rounded border-border"
+                              />
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {!isBx && (
+                                    <SafeLink
+                                      to={`/card-transactions?user_card_id=${row.user_card_id}`}
+                                      className="shrink-0 rounded border border-sky-700/40 bg-sky-700 px-1.5 py-0.5 text-[10px] font-semibold text-white"
+                                    >
+                                      {row.user_card_name}
+                                    </SafeLink>
+                                  )}
+                                  {row.line_items.length > 0 && (
+                                    <CompositeBadgeCell
+                                      lineItems={row.line_items}
+                                      installmentsCount={row.card_installments_count}
+                                    />
+                                  )}
+                                  <SafeLink
+                                    to={
+                                      isBx
+                                        ? `/card-transactions/${row.card_transaction_id}/edit?user_card_id=${filterCardId}`
+                                        : `/card-transactions/${row.card_transaction_id}/edit`
+                                    }
+                                    title={row.comment ?? undefined}
+                                    className="truncate font-semibold underline underline-offset-2"
+                                  >
+                                    {row.description}
+                                  </SafeLink>
+                                  {row.attachments_count > 0 && (
+                                    <SafeLink
+                                      to={
+                                        isBx
+                                          ? `/card-transactions/${row.card_transaction_id}?user_card_id=${filterCardId}#attachments`
+                                          : `/card-transactions/${row.card_transaction_id}#attachments`
+                                      }
+                                      aria-label={
+                                        isPt
+                                          ? `Anexos (${row.attachments_count})`
+                                          : `Attachments (${row.attachments_count})`
+                                      }
+                                      className="inline-flex shrink-0 items-center opacity-75"
+                                    >
+                                      <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </SafeLink>
+                                  )}
+                                </div>
+                                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] opacity-85">
+                                  <span>{formatShorterDate(row.installment_date, locale)}</span>
+                                  <span>{row.installment_time}</span>
+                                  <span
+                                    className={`inline-flex items-center rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none ${
+                                      isColoured
+                                        ? "border-black/30 bg-white text-black"
+                                        : "border-border bg-background text-foreground"
+                                    } ${row.card_installments_count === 1 ? "opacity-50" : ""}`}
+                                  >
+                                    {prettyInstallments}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                            <span className="shrink-0 font-mono text-sm font-bold whitespace-nowrap">
+                              {formatCents(row.price, intlLocale)}
+                            </span>
+                          </div>
+                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-current/10 pt-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <CategoryPopoverCell categories={row.categories} />
+                              <EntityPopoverCell
+                                entities={row.entities}
+                                userCardId={isBx ? Number(filterCardId) : undefined}
+                              />
+                            </div>
+                            <CardInstallmentRowActions
+                              txId={row.card_transaction_id}
+                              description={row.description}
+                              userCardId={isBx ? filterCardId : undefined}
+                              onDelete={() => setDeleteTarget(row)}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
                 <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-xs">
                   <table className="w-full border-collapse text-sm">
                     <thead>
@@ -2606,6 +2724,7 @@ export function CardTransactionsPage({
                     </tbody>
                   </table>
                 </div>
+                )}
               </fieldset>
             );
           })}

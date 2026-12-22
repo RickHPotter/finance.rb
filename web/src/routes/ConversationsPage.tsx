@@ -220,7 +220,7 @@ export function ConversationsPage() {
   }, [selectedPublicId, visibleMessages.length, messageFilter, messageSides]);
 
   return (
-    <div className="grid w-full gap-6 md:grid-cols-[17.5rem_minmax(0,1fr)]">
+    <div className="grid w-full gap-3 md:grid-cols-[17.5rem_minmax(0,1fr)] md:gap-6">
       <Card>
         <CardHeader className="space-y-3">
           <div className="flex items-center justify-between">
@@ -392,7 +392,7 @@ export function ConversationsPage() {
         </CardContent>
       </Card>
 
-      <Card className="flex h-[calc(100svh-14rem)] min-h-[36rem] flex-col">
+      <Card className="flex h-[70dvh] min-h-[24rem] flex-col md:h-[calc(100svh-14rem)] md:min-h-[36rem]">
         <CardHeader className="flex shrink-0 flex-col gap-3 space-y-0 sm:flex-row sm:items-start sm:justify-between">
           <div className="space-y-1">
             <CardTitle className="flex items-center gap-2">

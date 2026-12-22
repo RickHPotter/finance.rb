@@ -383,33 +383,37 @@ export function AppTabs() {
 
   return (
     <div className="w-full max-w-[1420px]" id="tabs">
-      {/* Row 1: 5 Main Tabs */}
+      {/* Row 1: 5 Main Tabs (compact stacked on mobile so all 5 fit without horizontal scroll) */}
       <ul
         role="tablist"
         aria-label="Main navigation"
-        className="relative flex list-none gap-1 overflow-x-auto rounded-xl border border-slate-700/70 bg-slate-900/60 p-1 shadow-sm [scrollbar-width:none]"
+        className="relative grid list-none grid-cols-5 gap-1 rounded-xl border border-slate-700/70 bg-slate-900/60 p-1 shadow-sm md:flex md:overflow-x-auto md:[scrollbar-width:none]"
       >
         {mainTabs.map((item) => {
           const Icon = item.icon;
           return (
             <li
               key={item.key}
-              className="relative z-30 flex-1 shrink-0 text-center"
+              className="relative z-30 min-w-0 text-center md:flex-1 md:shrink-0"
             >
               <Link
                 to={item.to}
                 search={item.search}
                 role="tab"
                 aria-selected={item.active}
-                className={`flex min-h-8 items-center justify-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold text-nowrap transition-all duration-200 md:text-[13px] ${
+                className={`relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[10px] leading-tight font-semibold transition-all duration-200 md:min-h-8 md:flex-row md:gap-1.5 md:px-3 md:py-1 md:text-[13px] md:text-nowrap ${
                   item.active
                     ? "bg-sky-500 text-white shadow-sm shadow-sky-950/50"
                     : "text-slate-200 ring-1 ring-gray-800/80 hover:bg-slate-800/80"
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                <span>{item.label}</span>
-                {item.notify && <NotificationDot />}
+                <span className="max-w-full truncate">{item.label}</span>
+                {item.notify && (
+                  <span className="absolute top-1 right-1 md:static md:ml-1">
+                    <NotificationDot />
+                  </span>
+                )}
               </Link>
             </li>
           );
@@ -420,12 +424,12 @@ export function AppTabs() {
       <ul
         role="tablist"
         aria-label="Sub navigation"
-        className="mt-1 flex list-none gap-1 overflow-x-auto rounded-xl border border-slate-700/60 bg-slate-900/45 p-1 [scrollbar-width:none]"
+        className="mt-1 flex snap-x snap-mandatory list-none gap-1 overflow-x-auto rounded-xl border border-slate-700/60 bg-slate-900/45 p-1 [scrollbar-width:none]"
       >
         {currentMain.subTabs.map((sub) => {
           const Icon = sub.icon;
           return (
-            <li key={sub.key} className="flex-1 shrink-0 text-center">
+            <li key={sub.key} className="shrink-0 snap-start text-center md:flex-1">
               <Link
                 to={sub.to}
                 search={sub.search}

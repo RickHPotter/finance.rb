@@ -73,7 +73,7 @@ export function ModalDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-xs sm:p-4"
       role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -84,21 +84,23 @@ export function ModalDialog({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`my-auto w-full ${maxWidthClass} overflow-visible rounded-xl border border-border bg-card p-5 text-card-foreground shadow-2xl`}
+        className={`my-auto flex max-h-[calc(100dvh-1rem)] w-full ${maxWidthClass} flex-col overflow-hidden rounded-xl border border-border bg-card p-4 text-card-foreground shadow-2xl sm:max-h-[calc(100dvh-2rem)] sm:overflow-visible sm:p-5`}
       >
-        <div className="mb-4 flex items-center justify-between border-b border-border pb-3">
-          <h3 className="text-lg font-semibold">{title}</h3>
+        <div className="mb-3 flex shrink-0 items-center justify-between border-b border-border pb-2.5 sm:mb-4 sm:pb-3">
+          <h3 className="truncate pr-2 text-base font-semibold sm:text-lg">{title}</h3>
           <button
             type="button"
             data-modal-close="true"
             aria-label={t.closeLabel}
             onClick={onClose}
-            className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        {children}
+        <div className="min-h-0 flex-1 overflow-y-auto sm:overflow-visible">
+          {children}
+        </div>
       </div>
     </div>
   );

@@ -132,7 +132,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         <div
           data-testid="notification-stack"
           aria-live="polite"
-          className="fixed right-4 top-4 z-50 flex w-full max-w-sm flex-col gap-2"
+          className="fixed top-[calc(env(safe-area-inset-top)+0.75rem)] right-3 left-3 z-50 flex flex-col gap-2 sm:top-4 sm:right-4 sm:left-auto sm:w-full sm:max-w-sm"
         >
           {toasts.map((toast) => (
             <div

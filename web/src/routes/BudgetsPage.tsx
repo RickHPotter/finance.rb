@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AllocationMutationModal } from "@/components/AllocationMutationModal";
-import { BudgetTableRowPair, computeBudgetMetrics } from "@/components/BudgetPerformanceCard";
+import { BudgetPerformanceCard, BudgetTableRowPair, computeBudgetMetrics } from "@/components/BudgetPerformanceCard";
 import { BulkSelectionControls } from "@/components/BulkActionBar";
 import {
   buildAvailableYears,
@@ -53,6 +53,7 @@ import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateCategoryName, translateErrorKey } from "@/lib/i18n";
 import { formatCents, formatShorterDate } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
+import { useIsMobile } from "@/lib/use-is-mobile";
 import type { BudgetDto } from "@/types/generated/BudgetDto";
 
 function readBudgetDuplicateId(): number | undefined {
@@ -71,6 +72,7 @@ export function BudgetsPage({
   const queryClient = useQueryClient();
   const navigate = useSafeNavigate();
   const { locale, me } = useAuth();
+  const isMobile = useIsMobile();
   const { notifyError, notifySuccess } = useNotifications();
   const t = getTranslations(locale);
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
@@ -1706,38 +1708,56 @@ export function BudgetsPage({
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <MonthYearHeader periodLabel={periodLabel} totalCents={group.totalCents} />
                 </div>
-                <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-xs">
-                  <table className="w-full border-collapse text-sm">
-                    <thead>
-                      <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        <th className="w-28 px-3 py-2 text-left">{t.dateLabel}</th>
-                        <th className="px-3 py-2 text-center">{t.descriptionLabel}</th>
-                        <th className="px-3 py-2 text-center">{t.subCategories}</th>
-                        <th className="px-3 py-2 text-center">{t.subEntities}</th>
-                        <th className="px-3 py-2 text-right">{t.amountLabel}</th>
-                        <th className="px-3 py-2 text-right">
-                          {isPt ? "Saldo" : "Balance"}
-                        </th>
-                        <th className="w-12 px-3 py-2 text-right" aria-label="Actions" />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {group.rows.map((b) => (
-                        <BudgetTableRowPair
-                          key={b.id}
-                          budget={b}
-                          intlLocale={intlLocale}
-                          rowColorMode={rowColorMode}
-                          checked={checkedIds.includes(b.id)}
-                          onToggleCheck={(nextChecked, shiftHeld) =>
-                            toggleCheckedRow(b.id, nextChecked, shiftHeld)
-                          }
-                          onDelete={() => setDeleteTarget(b)}
-                        />
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                {isMobile ? (
+                  <div className="space-y-2.5">
+                    {group.rows.map((b) => (
+                      <BudgetPerformanceCard
+                        key={b.id}
+                        budget={b}
+                        intlLocale={intlLocale}
+                        rowColorMode={rowColorMode}
+                        checked={checkedIds.includes(b.id)}
+                        onToggleCheck={(nextChecked, shiftHeld) =>
+                          toggleCheckedRow(b.id, nextChecked, shiftHeld)
+                        }
+                        onDelete={() => setDeleteTarget(b)}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-xs">
+                    <table className="w-full border-collapse text-sm">
+                      <thead>
+                        <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          <th className="w-28 px-3 py-2 text-left">{t.dateLabel}</th>
+                          <th className="px-3 py-2 text-center">{t.descriptionLabel}</th>
+                          <th className="px-3 py-2 text-center">{t.subCategories}</th>
+                          <th className="px-3 py-2 text-center">{t.subEntities}</th>
+                          <th className="px-3 py-2 text-right">{t.amountLabel}</th>
+                          <th className="px-3 py-2 text-right">
+                            {isPt ? "Saldo" : "Balance"}
+                          </th>
+                          <th className="w-12 px-3 py-2 text-right" aria-label="Actions" />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {group.rows.map((b) => (
+                          <BudgetTableRowPair
+                            key={b.id}
+                            budget={b}
+                            intlLocale={intlLocale}
+                            rowColorMode={rowColorMode}
+                            checked={checkedIds.includes(b.id)}
+                            onToggleCheck={(nextChecked, shiftHeld) =>
+                              toggleCheckedRow(b.id, nextChecked, shiftHeld)
+                            }
+                            onDelete={() => setDeleteTarget(b)}
+                          />
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </fieldset>
             );
           })}

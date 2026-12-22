@@ -864,6 +864,76 @@ export function EntitiesPage({
           { key: "cash_spent", label: isPt ? "Gasto Pix" : "Cash Spent", align: "right" },
           { key: "actions", label: "", align: "right" },
         ]}
+        mobileCards={filteredEntities.map((ent) => {
+          const canMutate = !ent.built_in;
+          const canDestroyOrMerge = !ent.built_in && !ent.friendship_id;
+          return (
+            <div key={ent.id} className="rounded-xl border border-border bg-card p-3 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <EntityIconBadge entity={ent} />
+                  <div className="min-w-0">
+                    <SafeLink to={`/entities/${ent.id}`} className="block truncate font-semibold hover:underline">
+                      {ent.entity_name}
+                    </SafeLink>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                      {ent.built_in && <Badge variant="secondary">Built-in</Badge>}
+                      {ent.friendship_id && <Badge variant="outline">Shared friend</Badge>}
+                    </div>
+                  </div>
+                </div>
+                <StatusBadge active={ent.active} />
+              </div>
+              <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-border/60 pt-2 text-xs">
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">
+                    {isPt ? "Cartão" : "Card"}
+                  </div>
+                  <div className="font-mono font-semibold">
+                    {ent.card_transactions_count > 0 ? (
+                      <SafeLink
+                        to={`/card-transactions?entity_id=${ent.id}`}
+                        className="text-indigo-600 dark:text-sky-400"
+                      >
+                        {ent.card_transactions_count}
+                      </SafeLink>
+                    ) : (
+                      "0"
+                    )}{" "}
+                    · {formatCents(ent.card_transactions_total, intlLocale)}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[10px] uppercase text-muted-foreground">
+                    {isPt ? "Pix" : "Cash"}
+                  </div>
+                  <div className="font-mono font-semibold">
+                    {ent.cash_transactions_count > 0 ? (
+                      <SafeLink
+                        to={`/cash?entity_id=${ent.id}`}
+                        className="text-indigo-600 dark:text-sky-400"
+                      >
+                        {ent.cash_transactions_count}
+                      </SafeLink>
+                    ) : (
+                      "0"
+                    )}{" "}
+                    · {formatCents(ent.cash_transactions_total, intlLocale)}
+                  </div>
+                </div>
+              </div>
+              <div className="mt-2 flex justify-end border-t border-border/60 pt-2">
+                <TableRowActions
+                  showTo={`/entities/${ent.id}`}
+                  editTo={canMutate ? `/entities/${ent.id}/edit` : undefined}
+                  onMerge={canDestroyOrMerge ? () => openMergeModal(ent.id) : undefined}
+                  onDelete={canDestroyOrMerge ? () => setDeleteTarget(ent) : undefined}
+                  itemLabel={ent.entity_name}
+                />
+              </div>
+            </div>
+          );
+        })}
       >
         {filteredEntities.map((ent) => {
           const canMutate = !ent.built_in;

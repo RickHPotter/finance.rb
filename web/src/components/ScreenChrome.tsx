@@ -105,7 +105,7 @@ export function FormScreenShell({
   return (
     <div className="w-full space-y-4">
       <Card className="relative w-full">
-        <div className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/60 px-6 py-2">
+        <div className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3 py-2 sm:px-6">
           <div className="flex items-center gap-2.5">
             {mode ? (
               <FormModeBadge mode={mode} />
@@ -133,7 +133,7 @@ export function FormScreenShell({
             <div className="pointer-events-auto">{floatingTopAction}</div>
           </div>
         )}
-        <CardContent className="pt-4">{children}</CardContent>
+        <CardContent className="px-3 pt-4 sm:px-6">{children}</CardContent>
       </Card>
     </div>
   );

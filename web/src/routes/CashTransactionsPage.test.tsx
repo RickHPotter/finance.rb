@@ -818,4 +818,96 @@ describe("CashTransactionsPage", () => {
       );
     });
   });
+
+  it("renders stacked mobile cards instead of table on phone viewport", async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === "(max-width: 767px)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    try {
+      setAccessToken("test-token");
+      vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.endsWith("/api/v1/auth/me")) {
+          return jsonResp({
+            user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
+            profile: {
+              display_name: "Alice",
+              first_name: "Alice",
+              last_name: null,
+              locale: "en",
+              timezone: "UTC",
+              sex: "not_specified",
+            },
+            preference: { default_order_cash_index: "desc", row_color_mode: "none" },
+            active_context: null,
+          });
+        }
+        if (url.includes("/api/v1/cash_installments")) {
+          return jsonResp({
+            rows: [
+              {
+                installment_id: 901,
+                cash_transaction_id: 701,
+                number: 1,
+                cash_installments_count: 2,
+                installment_date: "2026-12-20",
+                installment_time: "14:30",
+                month: 12,
+                year: 2026,
+                description: "Mobile Market",
+                comment: null,
+                price: -5000,
+                transaction_price: -10000,
+                balance: 20000,
+                paid: true,
+                can_be_destroyed: true,
+                user_bank_account_id: 1,
+                user_bank_account_name: "Nubank",
+                investment_type_id: null,
+                attachments_count: 0,
+                categories: [],
+                entities: [],
+                line_items: [],
+              },
+            ],
+            active_month_years: [202612],
+            period_counts: [{ year: 2026, month: 12, count: 1 }],
+            total_cents: -5000,
+          });
+        }
+        if (url.includes("/api/v1/user_bank_accounts")) return jsonResp([]);
+        if (url.includes("/api/v1/categories")) return jsonResp({ categories: [] });
+        if (url.includes("/api/v1/entities")) return jsonResp({ entities: [] });
+        if (url.includes("/api/v1/subscriptions")) return jsonResp({ subscriptions: [] });
+        if (url.includes("/api/v1/budgets")) return jsonResp({ budgets: [] });
+        return jsonResp({});
+      });
+
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <CashTransactionsPage />
+          </AuthProvider>
+        </QueryClientProvider>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText("Mobile Market")).toBeInTheDocument();
+        expect(screen.getByText("01/02")).toBeInTheDocument();
+      });
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
 });

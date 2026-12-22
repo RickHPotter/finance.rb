@@ -3,12 +3,12 @@ import { AppFooter } from "@/components/AppFooter";
 
 export function PageCard({ children }: { children: ReactNode }) {
   return (
-    <div className="relative mx-1 flex min-h-0 flex-col break-words rounded-lg border border-transparent bg-white text-slate-950 shadow-md shadow-red-50/10 dark:border-slate-800 dark:bg-black dark:text-slate-100 dark:shadow-slate-950">
+    <div className="relative mx-1 flex min-h-0 flex-col break-words rounded-lg border border-transparent bg-white text-slate-950 shadow-md shadow-red-50/10 sm:mx-2 md:mx-1 dark:border-slate-800 dark:bg-black dark:text-slate-100 dark:shadow-slate-950">
       <div
         id="page_bookmark_slot"
-        className="pointer-events-none absolute -top-8 right-2 z-30 flex justify-end"
+        className="pointer-events-none absolute -top-7 right-1.5 z-30 flex justify-end sm:-top-8 sm:right-2"
       />
-      <div className="flex min-h-0 flex-col p-2 md:p-3 lg:p-4">
+      <div className="flex min-h-0 flex-col p-2.5 sm:p-3 lg:p-4">
         {children}
       </div>
     </div>
@@ -93,17 +93,17 @@ export function AppShell({
 
   if (isAuthScreen) {
     return (
-      <div className="min-h-screen bg-black text-white antialiased">
+      <div className="min-h-dvh bg-black pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] text-white antialiased">
         {children}
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-linear-to-r from-gray-600 via-gray-900 to-gray-900 text-white antialiased">
-      <main className="mx-auto flex w-full max-w-[1420px] flex-1 flex-col pt-4 pb-4 antialiased md:pt-5">
+    <div className="flex min-h-dvh flex-col bg-linear-to-r from-gray-600 via-gray-900 to-gray-900 text-white antialiased">
+      <main className="mx-auto flex w-full max-w-[1420px] flex-1 flex-col pt-[max(0.75rem,env(safe-area-inset-top))] pr-[env(safe-area-inset-right)] pb-20 pl-[env(safe-area-inset-left)] antialiased md:pt-5 md:pb-4">
         {navSlot && (
-          <div id="tabs" className="mb-4 flex shrink-0 justify-center px-2">
+          <div id="tabs" className="mb-2.5 flex shrink-0 justify-center px-1.5 sm:px-2 md:mb-4">
             {navSlot}
           </div>
         )}

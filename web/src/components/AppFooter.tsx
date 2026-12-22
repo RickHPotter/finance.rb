@@ -95,7 +95,7 @@ export function AppFooter() {
   return (
     <>
       {/* Mobile footer */}
-      <footer className="mx-auto block w-full max-w-[1420px] px-2 pt-2 pb-6 antialiased md:hidden">
+      <footer className="mx-auto block w-full max-w-[1420px] px-2 pt-2 pb-[calc(env(safe-area-inset-bottom)+5rem)] antialiased md:hidden">
         <div className="flex w-full items-center justify-between px-4 py-2 text-sm text-white">
           <Link to="/donate" className="flex items-center gap-2 p-2 hover:text-slate-200">
             <span>{t.donateLabel}</span>

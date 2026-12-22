@@ -99,18 +99,18 @@ export function MonthYearSelector({
 
   return (
     <div className="w-full space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
           <button
             type="button"
             aria-label="Previous year"
             disabled={year <= minYear}
             onClick={() => onChangeYear(year - 1)}
-            className="rounded-sm p-1 text-lg font-bold leading-none text-slate-900 shadow-sm ring-1 ring-purple-600 transition-colors hover:bg-gray-100 disabled:pointer-events-none disabled:opacity-15 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
+            className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-sm p-1 text-base font-bold leading-none text-slate-900 shadow-sm ring-1 ring-purple-600 transition-colors hover:bg-gray-100 disabled:pointer-events-none disabled:opacity-15 sm:text-lg dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
           >
             ←
           </button>
-          <span className="rounded-sm p-1 text-lg font-bold leading-none text-slate-900 shadow-sm ring-1 ring-zinc-200 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700">
+          <span className="inline-flex min-h-9 items-center rounded-sm px-2 text-base font-bold leading-none text-slate-900 shadow-sm ring-1 ring-zinc-200 sm:text-lg dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700">
             {year}
           </span>
           <button
@@ -118,7 +118,7 @@ export function MonthYearSelector({
             aria-label="Next year"
             disabled={year >= maxYear}
             onClick={() => onChangeYear(year + 1)}
-            className="rounded-sm p-1 text-lg font-bold leading-none text-slate-900 shadow-sm ring-1 ring-purple-600 transition-colors hover:bg-gray-100 disabled:pointer-events-none disabled:opacity-15 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
+            className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-sm p-1 text-base font-bold leading-none text-slate-900 shadow-sm ring-1 ring-purple-600 transition-colors hover:bg-gray-100 disabled:pointer-events-none disabled:opacity-15 sm:text-lg dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
           >
             →
           </button>
@@ -126,7 +126,7 @@ export function MonthYearSelector({
             type="button"
             onClick={onSelectAll}
             title={isPt ? "Selecionar todos (s)" : "Select All (s)"}
-            className={`rounded-sm px-2 py-1 text-lg leading-none shadow-sm ring-1 transition-colors ${
+            className={`inline-flex min-h-9 items-center rounded-sm px-2.5 text-sm leading-none shadow-sm ring-1 transition-colors sm:text-lg ${
               isAllActive
                 ? "bg-blue-200 font-semibold text-blue-900 ring-purple-600 dark:bg-sky-900 dark:text-sky-100 dark:ring-slate-500"
                 : "text-slate-900 ring-purple-600 hover:bg-gray-100 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"

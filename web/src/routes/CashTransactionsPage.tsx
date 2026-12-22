@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AllocationMutationModal } from "@/components/AllocationMutationModal";
-import { BudgetTableRowPair } from "@/components/BudgetPerformanceCard";
+import { BudgetPerformanceCard, BudgetTableRowPair } from "@/components/BudgetPerformanceCard";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import {
   buildAvailableYears,
@@ -117,6 +117,7 @@ import {
   todayIsoDate,
 } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
+import { useIsMobile } from "@/lib/use-is-mobile";
 import type { BudgetDto } from "@/types/generated/BudgetDto";
 import type { CashInstallmentIndexItemDto } from "@/types/generated/CashInstallmentIndexItemDto";
 
@@ -260,6 +261,7 @@ export function CashTransactionsPage({
   const queryClient = useQueryClient();
   const navigate = useSafeNavigate();
   const { locale, me } = useAuth();
+  const isMobile = useIsMobile();
   const { notifyError, notifySuccess } = useNotifications();
   const t = getTranslations(locale);
   const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
@@ -2815,7 +2817,152 @@ export function CashTransactionsPage({
                   <MonthYearHeader periodLabel={periodLabel} totalCents={group.totalCents} />
                 </div>
 
-                <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-xs">
+                {isMobile ? (
+                  <div className="space-y-2.5">
+                    {group.rows.map((row) => {
+                      const checked = checkedInstallmentIds.includes(row.installment_id);
+                      const inlineRowStyle = rowColourStyle(row.categories, rowColorMode);
+                      const isColoured = Boolean(inlineRowStyle);
+                      const failedZeroed = isFailedZeroedReturn(row);
+                      const pulsing = !row.paid && !failedZeroed;
+                      const prettyInstallments = `${String(row.number).padStart(2, "0")}/${String(row.cash_installments_count).padStart(2, "0")}`;
+                      return (
+                        <div
+                          key={row.installment_id}
+                          data-tx-row
+                          data-paid={String(row.paid)}
+                          style={inlineRowStyle}
+                          className={`rounded-xl border border-border p-3 shadow-xs ${
+                            isColoured ? "" : "bg-card"
+                          } ${pulsing ? "animate-pulse" : ""}`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex min-w-0 items-start gap-2">
+                              <input
+                                type="checkbox"
+                                aria-label={`Select ${row.description} ${row.number}/${row.cash_installments_count}`}
+                                checked={checked}
+                                onChange={(e) =>
+                                  toggleCheckedRow(
+                                    row,
+                                    e.target.checked,
+                                    (e.nativeEvent as MouseEvent).shiftKey ?? false,
+                                  )
+                                }
+                                className="mt-0.5 h-4 w-4 shrink-0 rounded border-border"
+                              />
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {row.line_items.length > 0 && (
+                                    <CompositeBadgeCell
+                                      lineItems={row.line_items}
+                                      installmentsCount={row.cash_installments_count}
+                                    />
+                                  )}
+                                  <SafeLink
+                                    to={cashRowDescriptionHref(row)}
+                                    title={row.comment ?? undefined}
+                                    className="truncate font-semibold underline underline-offset-2"
+                                  >
+                                    {row.description}
+                                  </SafeLink>
+                                  {row.attachments_count > 0 && (
+                                    <SafeLink
+                                      to={`/cash/${row.cash_transaction_id}#attachments`}
+                                      aria-label={
+                                        isPt
+                                          ? `Anexos (${row.attachments_count})`
+                                          : `Attachments (${row.attachments_count})`
+                                      }
+                                      className="inline-flex shrink-0 items-center opacity-75"
+                                    >
+                                      <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </SafeLink>
+                                  )}
+                                </div>
+                                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] opacity-85">
+                                  <span>{formatShorterDate(row.installment_date, locale)}</span>
+                                  <span>{row.installment_time}</span>
+                                  <span
+                                    className={`inline-flex items-center rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none ${
+                                      isColoured
+                                        ? "border-black/30 bg-white text-black"
+                                        : "border-border bg-background text-foreground"
+                                    } ${row.cash_installments_count === 1 ? "opacity-50" : ""}`}
+                                  >
+                                    {prettyInstallments}
+                                  </span>
+                                  <CashBankAccountBadge
+                                    accountId={row.user_bank_account_id}
+                                    accountName={row.user_bank_account_name}
+                                    isColoured={isColoured}
+                                    isPt={isPt}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                            <CashInstallmentRowActionsMenu
+                              txId={row.cash_transaction_id}
+                              description={row.description}
+                              paid={row.paid}
+                              canUnpay={row.investment_type_id === null}
+                              canBeDestroyed={row.can_be_destroyed}
+                              isPt={isPt}
+                              onTogglePaid={() =>
+                                togglePaidMutation.mutate({
+                                  txId: row.cash_transaction_id,
+                                  instId: row.installment_id,
+                                })
+                              }
+                              onDelete={() => setDeleteTarget(row)}
+                            />
+                          </div>
+                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-current/10 pt-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <CategoryPopoverCell categories={row.categories} />
+                              <EntityPopoverCell
+                                entities={row.entities}
+                                newTxBasePath="/cash/new"
+                              />
+                            </div>
+                            <div className="flex items-center gap-2 font-mono">
+                              <span
+                                className={`text-sm font-bold ${
+                                  failedZeroed ? "line-through decoration-2 opacity-70" : ""
+                                }`}
+                              >
+                                {formatCents(row.price, intlLocale)}
+                              </span>
+                              <span
+                                className={`inline-flex items-center rounded-sm border px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
+                                  row.balance < 0
+                                    ? isColoured
+                                      ? "border-red-900/50 bg-red-100 text-red-900"
+                                      : "border-red-400/60 bg-red-500/10 text-red-700 dark:text-red-300"
+                                    : isColoured
+                                      ? "border-black/30 bg-white/90 text-black"
+                                      : "border-border bg-background text-foreground"
+                                }`}
+                              >
+                                {formatCents(row.balance, intlLocale)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {group.budgets.map((b) => (
+                      <BudgetPerformanceCard
+                        key={`budget-${b.id}`}
+                        budget={b}
+                        intlLocale={intlLocale}
+                        rowColorMode={rowColorMode}
+                        onDelete={() => setDeleteBudgetTarget(b)}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-xs">
                   <table className="w-full border-collapse text-sm">
                     <thead>
                       <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -3028,6 +3175,7 @@ export function CashTransactionsPage({
                     </tbody>
                   </table>
                 </div>
+                )}
               </fieldset>
             );
           })}

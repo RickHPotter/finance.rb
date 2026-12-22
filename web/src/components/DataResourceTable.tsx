@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
+import { useIsMobile } from "@/lib/use-is-mobile";
 
 export type ResourceStatusFilter = "all" | "active" | "inactive";
 
@@ -63,6 +64,7 @@ export function DataIndexShell({
   empty,
   emptyLabel,
   headers,
+  mobileCards,
   children,
 }: {
   title: string;
@@ -79,10 +81,12 @@ export function DataIndexShell({
   empty: boolean;
   emptyLabel?: string;
   headers: Array<{ key: string; label: string; align?: "left" | "center" | "right" }>;
+  mobileCards?: ReactNode;
   children: ReactNode;
 }) {
   const { locale } = useAuth();
   const isPt = locale === "pt-BR";
+  const isMobile = useIsMobile();
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -108,8 +112,8 @@ export function DataIndexShell({
   return (
     <div className="w-full space-y-4">
       {/* Row 1: Prominent page header + far-right New button */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">{title}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border pb-3 sm:gap-3">
+        <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">{title}</h1>
         <div className="flex flex-wrap items-center gap-2">
           {extraHeaderActions}
           <IndexActionLink to={newTo} label={newLabel} />
@@ -117,18 +121,18 @@ export function DataIndexShell({
       </div>
 
       {/* Row 2: Domain filter toolbar */}
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/30 p-3">
+      <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-muted/30 p-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3 sm:p-3">
         <Input
           id="data-index-search"
           aria-label={searchPlaceholder}
-          className="max-w-xs bg-background"
+          className="w-full bg-background sm:max-w-xs"
           placeholder={searchPlaceholder}
           value={searchTerm}
           onChange={(e) => onSearchChange(e.target.value)}
         />
         <Select
           ariaLabel="Status"
-          className="w-36"
+          className="w-full sm:w-36"
           searchable={false}
           value={statusFilter}
           onValueChange={(val) => onStatusFilterChange(val as ResourceStatusFilter)}
@@ -141,49 +145,59 @@ export function DataIndexShell({
         {extraFilters}
       </div>
 
-      {/* Row 3: Clean DataTable */}
-      <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-xs">
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              {headers.map((h) => (
-                <th
-                  key={h.key}
-                  className={`px-3 py-2.5 ${
-                    h.align === "right"
-                      ? "text-right"
-                      : h.align === "center"
-                        ? "text-center"
-                        : "text-left"
-                  }`}
-                >
-                  {h.label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border/70">
-            {empty ? (
-              <tr>
-                <td
-                  colSpan={headers.length}
-                  className="px-4 py-8 text-center text-sm text-muted-foreground"
-                >
-                  {emptyLabel ?? (isPt ? "Nenhum registro encontrado." : "No records found.")}
-                </td>
+      {/* Row 3: Mobile stacked cards or Desktop DataTable */}
+      {isMobile && mobileCards ? (
+        empty ? (
+          <div className="rounded-lg border border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground shadow-xs">
+            {emptyLabel ?? (isPt ? "Nenhum registro encontrado." : "No records found.")}
+          </div>
+        ) : (
+          <div className="space-y-2.5">{mobileCards}</div>
+        )
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-xs">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {headers.map((h) => (
+                  <th
+                    key={h.key}
+                    className={`px-3 py-2.5 ${
+                      h.align === "right"
+                        ? "text-right"
+                        : h.align === "center"
+                          ? "text-center"
+                          : "text-left"
+                    }`}
+                  >
+                    {h.label}
+                  </th>
+                ))}
               </tr>
-            ) : (
-              children
-            )}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody className="divide-y divide-border/70">
+              {empty ? (
+                <tr>
+                  <td
+                    colSpan={headers.length}
+                    className="px-4 py-8 text-center text-sm text-muted-foreground"
+                  >
+                    {emptyLabel ?? (isPt ? "Nenhum registro encontrado." : "No records found.")}
+                  </td>
+                </tr>
+              ) : (
+                children
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
 
 const ICON_BTN_BASE =
-  "inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background text-foreground shadow-2xs transition-colors hover:bg-accent hover:text-accent-foreground";
+  "inline-flex h-9 w-9 items-center justify-center rounded-md border border-border bg-background text-foreground shadow-2xs transition-colors hover:bg-accent hover:text-accent-foreground sm:h-7 sm:w-7";
 
 export function TableRowActions({
   showTo,

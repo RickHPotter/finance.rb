@@ -83,7 +83,7 @@ export function OutdoorInput({
       value={value}
       placeholder={effectivePlaceholder}
       className={cn(
-        "w-full rounded-sm border border-transparent bg-transparent px-4 py-3 text-center text-ellipsis text-2xl font-extrabold text-foreground sm:tracking-tight lg:text-3xl xl:text-4xl 2xl:text-5xl placeholder:text-slate-600 focus:border-transparent focus:outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-60 dark:border-transparent dark:bg-transparent dark:font-semibold dark:text-slate-100 dark:placeholder:text-slate-700",
+        "w-full rounded-sm border border-transparent bg-transparent px-2 py-2 text-center text-ellipsis text-xl font-extrabold text-foreground sm:px-4 sm:py-3 sm:text-2xl sm:tracking-tight lg:text-3xl xl:text-4xl 2xl:text-5xl placeholder:text-slate-600 focus:border-transparent focus:outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-60 dark:border-transparent dark:bg-transparent dark:font-semibold dark:text-slate-100 dark:placeholder:text-slate-700",
         className,
       )}
       {...props}
@@ -192,10 +192,10 @@ export function FormActionRow({
   const isPt = locale === "pt-BR";
 
   return (
-    <div className={cn("flex flex-wrap items-center justify-center gap-3 pt-2", className)}>
+    <div className={cn("flex flex-col-reverse items-stretch justify-center gap-2.5 pt-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3", className)}>
       <Button
         type="submit"
-        className="min-w-44 sm:min-w-56"
+        className="w-full sm:w-auto sm:min-w-44 md:min-w-56"
         disabled={submitting || deleting}
       >
         {submitLabel ?? (isPt ? "Salvar" : "Save")}
@@ -205,7 +205,7 @@ export function FormActionRow({
         <Button
           type="button"
           variant="destructive"
-          className="min-w-44 sm:min-w-56"
+          className="w-full sm:w-auto sm:min-w-44 md:min-w-56"
           onClick={onDelete}
           disabled={submitting || deleting}
         >

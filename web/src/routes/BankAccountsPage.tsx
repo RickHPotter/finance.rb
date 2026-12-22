@@ -467,6 +467,46 @@ export function BankAccountsPage({
           { key: "spent", label: isPt ? "Movimentado" : "Spent", align: "right" },
           { key: "actions", label: "", align: "right" },
         ]}
+        mobileCards={filteredAccounts.map((acc) => {
+          const bankPrefix = acc.bank_name ?? "Bank";
+          const displayLabel =
+            acc.name && acc.name !== bankPrefix ? `${bankPrefix} - ${acc.name}` : acc.name ?? bankPrefix;
+          return (
+            <div key={acc.id} className="rounded-xl border border-border bg-card p-3 shadow-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 space-y-1">
+                  <SafeLink to={`/accounts/${acc.id}`} className="block truncate font-semibold hover:underline">
+                    {displayLabel}
+                  </SafeLink>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <StatusBadge active={acc.active} />
+                    <span className="font-mono text-xs font-semibold">
+                      {formatCents(acc.cash_transactions_total, intlLocale)}
+                    </span>
+                  </div>
+                </div>
+                {acc.cash_transactions_count > 0 ? (
+                  <SafeLink
+                    to={`/cash?user_bank_account_id=${acc.id}`}
+                    className="shrink-0 rounded-full bg-indigo-500/10 px-2.5 py-0.5 font-mono text-xs font-semibold text-indigo-600 dark:text-sky-400"
+                  >
+                    {acc.cash_transactions_count} tx
+                  </SafeLink>
+                ) : (
+                  <span className="shrink-0 font-mono text-xs text-muted-foreground">0 tx</span>
+                )}
+              </div>
+              <div className="mt-2.5 flex justify-end border-t border-border/60 pt-2">
+                <TableRowActions
+                  showTo={`/accounts/${acc.id}`}
+                  editTo={`/accounts/${acc.id}/edit`}
+                  onDelete={() => setDeleteTarget(acc)}
+                  itemLabel={displayLabel}
+                />
+              </div>
+            </div>
+          );
+        })}
       >
         {filteredAccounts.map((acc) => {
           const bankPrefix = acc.bank_name ?? "Bank";

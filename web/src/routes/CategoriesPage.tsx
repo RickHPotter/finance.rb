@@ -618,6 +618,81 @@ export function CategoriesPage({
           { key: "cash_spent", label: isPt ? "Gasto Pix" : "Cash Spent", align: "right" },
           { key: "actions", label: "", align: "right" },
         ]}
+        mobileCards={filteredCategories.map((cat) => {
+          const displayName = translateCategoryName(cat.category_name, cat.built_in, locale);
+          return (
+            <div key={cat.id} className="rounded-xl border border-border bg-card p-3 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <SafeLink to={`/categories/${cat.id}`}>
+                    <span
+                      className="rounded px-2 py-0.5 text-xs font-medium"
+                      style={{ backgroundColor: cat.colour, color: cat.resolved_text_colour }}
+                    >
+                      {displayName}
+                    </span>
+                  </SafeLink>
+                  {cat.parent_category_id !== null && (
+                    <Badge variant="outline">#{cat.parent_category_id}</Badge>
+                  )}
+                </div>
+                <StatusBadge active={cat.active} />
+              </div>
+              <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-border/60 pt-2 text-xs">
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">
+                    {isPt ? "Cartão" : "Card"}
+                  </div>
+                  <div className="font-mono font-semibold">
+                    {cat.rollup_card_transactions_count > 0 ? (
+                      <SafeLink
+                        to={`/card-transactions?category_id=${cat.id}`}
+                        className="text-indigo-600 dark:text-sky-400"
+                      >
+                        {cat.rollup_card_transactions_count}
+                      </SafeLink>
+                    ) : (
+                      "0"
+                    )}{" "}
+                    · {formatCents(Number(cat.rollup_card_transactions_total), intlLocale)}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[10px] uppercase text-muted-foreground">
+                    {isPt ? "Pix" : "Cash"}
+                  </div>
+                  <div className="font-mono font-semibold">
+                    {cat.rollup_cash_transactions_count > 0 ? (
+                      <SafeLink
+                        to={`/cash?category_id=${cat.id}`}
+                        className="text-indigo-600 dark:text-sky-400"
+                      >
+                        {cat.rollup_cash_transactions_count}
+                      </SafeLink>
+                    ) : (
+                      "0"
+                    )}{" "}
+                    · {formatCents(Number(cat.rollup_cash_transactions_total), intlLocale)}
+                  </div>
+                </div>
+              </div>
+              <div className="mt-2 flex justify-end border-t border-border/60 pt-2">
+                <TableRowActions
+                  showTo={`/categories/${cat.id}`}
+                  editTo={!cat.built_in ? `/categories/${cat.id}/edit` : undefined}
+                  addSubcategoryTo={
+                    cat.parent_category_id === null
+                      ? `/categories/new?parent_category_id=${cat.id}`
+                      : undefined
+                  }
+                  onMerge={!cat.built_in ? () => openMergeModal(cat.id) : undefined}
+                  onDelete={!cat.built_in ? () => setDeleteTarget(cat) : undefined}
+                  itemLabel={displayName}
+                />
+              </div>
+            </div>
+          );
+        })}
       >
         {filteredCategories.map((cat) => {
           const displayName = translateCategoryName(cat.category_name, cat.built_in, locale);
