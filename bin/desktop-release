@@ -142,7 +142,48 @@ build_windows_local() {
   mkdir -p "${out_dir}"
   rm -f "${out_dir}"/*.exe "${out_dir}"/*.msi
   echo "Cross-compiling Windows Tauri NSIS bundle (.exe) for API=${API_BASE_URL}..."
-  VITE_API_BASE_URL="${API_BASE_URL}" cargo tauri build --target x86_64-pc-windows-gnu --bundles nsis
+
+  # Arch/Omarchy's `nsis` package builds only `amd64-unicode` stubs/plugins, while
+  # Tauri's generated installer.nsi targets `x86-unicode`. When `x86-unicode` stubs
+  # are missing and `amd64-unicode` stubs exist, wrap `makensis` for this build so
+  # Tauri produces the full x64 installer with matching amd64-unicode plugins.
+  local real_makensis
+  real_makensis="$(command -v makensis)"
+  local wrapper_dir=""
+  if [[ ! -f "/usr/share/nsis/Stubs/zlib-x86-unicode" && -f "/usr/share/nsis/Stubs/zlib-amd64-unicode" ]]; then
+    wrapper_dir="$(mktemp -d)"
+    cat > "${wrapper_dir}/makensis" <<WRAPPER
+#!/usr/bin/env bash
+set -euo pipefail
+args=()
+patched=""
+cleanup() { [[ -n "\${patched}" && -f "\${patched}" ]] && rm -f "\${patched}" || true; }
+trap cleanup EXIT
+for arg in "\$@"; do
+  if [[ "\${arg}" == *.nsi && -f "\${arg}" ]]; then
+    patched="\$(dirname "\${arg}")/.tauri-amd64-\$\$.nsi"
+    sed 's/x86-unicode/amd64-unicode/g' "\${arg}" > "\${patched}"
+    args+=("\${patched}")
+  else
+    args+=("\${arg}")
+  fi
+done
+"${real_makensis}" "\${args[@]}"
+WRAPPER
+    chmod +x "${wrapper_dir}/makensis"
+  fi
+
+  if [[ -n "${wrapper_dir}" ]]; then
+    echo "INFO: Using amd64-unicode NSIS stub shim (x86-unicode stubs not present in /usr/share/nsis/Stubs)."
+    local build_rc=0
+    PATH="${wrapper_dir}:${PATH}" VITE_API_BASE_URL="${API_BASE_URL}" cargo tauri build --target x86_64-pc-windows-gnu --bundles nsis || build_rc=$?
+    rm -rf "${wrapper_dir}"
+    if [[ "${build_rc}" -ne 0 ]]; then
+      exit "${build_rc}"
+    fi
+  else
+    VITE_API_BASE_URL="${API_BASE_URL}" cargo tauri build --target x86_64-pc-windows-gnu --bundles nsis
+  fi
 
   find src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis -maxdepth 1 -name '*.exe' -exec cp -f {} "${out_dir}/" \; 2>/dev/null || true
 

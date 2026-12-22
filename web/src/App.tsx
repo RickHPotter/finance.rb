@@ -12,6 +12,7 @@ import {
 } from "@tanstack/react-router";
 import { AppShell } from "@/components/AppShell";
 import { AppTabs } from "@/components/AppTabs";
+import { DesktopZoomController } from "@/components/DesktopZoomController";
 import { RouteNavProvider } from "@/components/ScreenChrome";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { NotificationProvider } from "@/lib/notifications";
@@ -72,6 +73,7 @@ function ShellLayout() {
         isAuthScreen={isAuthScreen}
         navSlot={isAuthenticated ? <AppTabs /> : undefined}
       >
+        <DesktopZoomController />
         <Outlet />
       </AppShell>
     </RouteNavProvider>
