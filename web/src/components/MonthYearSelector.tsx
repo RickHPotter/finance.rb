@@ -136,7 +136,7 @@ export function MonthYearSelector({
           </button>
         </div>
 
-        {rightSlot && <div className="flex flex-wrap items-center gap-2">{rightSlot}</div>}
+        {rightSlot && <div className="hidden flex-wrap items-center gap-2 md:flex">{rightSlot}</div>}
       </div>
 
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 2xl:grid-cols-12">

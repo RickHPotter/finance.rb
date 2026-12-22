@@ -636,7 +636,7 @@ export function BudgetsPage({
                     selectedCategories.map((cat) => (
                       <span
                         key={cat.id}
-                        className="inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-xs font-semibold"
+                        className="inline-flex h-7 items-center gap-1 rounded-sm px-2 text-xs font-semibold leading-none"
                         style={{
                           backgroundColor: cat.colour || "#e2e8f0",
                           color: cat.resolved_text_colour || "#0f172a",
@@ -685,7 +685,7 @@ export function BudgetsPage({
                     selectedEntities.map((ent) => (
                       <span
                         key={ent.id}
-                        className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-muted/60 px-2 py-0.5 text-xs font-semibold text-foreground"
+                        className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-border bg-muted/60 px-2 text-xs font-semibold leading-none text-foreground"
                       >
                         <EntityAvatar
                           name={ent.entity_name}
@@ -1341,7 +1341,7 @@ export function BudgetsPage({
                                   title={allCatTitles}
                                 >
                                   <span
-                                    className="inline-flex max-w-[6.5rem] items-center rounded-full border border-current/20 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide"
+                                    className="inline-flex h-6 max-w-[6.5rem] items-center rounded-full border border-current/20 px-2.5 text-[11px] font-semibold leading-none tracking-wide"
                                     style={{
                                       backgroundColor: firstCat.colour,
                                       color: firstCat.resolved_text_colour,
@@ -1356,7 +1356,7 @@ export function BudgetsPage({
                                     </span>
                                   </span>
                                   {extraCatsCount > 0 && (
-                                    <span className="inline-flex shrink-0 items-center rounded-full border border-border/70 bg-muted/60 px-2 py-0.5 text-[11px] font-semibold text-foreground">
+                                    <span className="inline-flex h-6 shrink-0 items-center rounded-full border border-border/70 bg-muted/60 px-2 text-[11px] font-semibold leading-none text-foreground">
                                       +{extraCatsCount}
                                     </span>
                                   )}
@@ -1371,7 +1371,7 @@ export function BudgetsPage({
                                   className="inline-flex max-w-full items-center justify-center gap-1"
                                   title={allEntTitles}
                                 >
-                                  <span className="inline-flex max-w-[6.5rem] items-center gap-1.5 rounded-full border border-border/60 bg-muted/50 px-2.5 py-0.5 text-[11px] font-medium text-foreground">
+                                  <span className="inline-flex h-6 max-w-[6.5rem] items-center gap-1.5 rounded-full border border-border/60 bg-muted/50 px-2.5 text-[11px] font-medium leading-none text-foreground">
                                     <EntityAvatar
                                       name={firstEnt.entity_name}
                                       avatarName={firstEnt.avatar_name}
@@ -1383,7 +1383,7 @@ export function BudgetsPage({
                                     <span className="truncate">{firstEnt.entity_name}</span>
                                   </span>
                                   {extraEntsCount > 0 && (
-                                    <span className="inline-flex shrink-0 items-center rounded-full border border-border/70 bg-muted/60 px-2 py-0.5 text-[11px] font-semibold text-foreground">
+                                    <span className="inline-flex h-6 shrink-0 items-center rounded-full border border-border/70 bg-muted/60 px-2 text-[11px] font-semibold leading-none text-foreground">
                                       +{extraEntsCount}
                                     </span>
                                   )}
@@ -1550,7 +1550,7 @@ export function BudgetsPage({
             }}
           />
         ) : (
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="hidden flex-wrap items-center justify-end gap-2 md:flex">
             {periodGridRightButtons}
           </div>
         )}
@@ -1703,13 +1703,13 @@ export function BudgetsPage({
             return (
               <fieldset
                 key={group.monthYear}
-                className="rounded-lg border border-border bg-card/40 p-3"
+                className="min-w-0 rounded-lg border border-border bg-card/40 p-2 sm:p-3"
               >
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <MonthYearHeader periodLabel={periodLabel} totalCents={group.totalCents} />
                 </div>
                 {isMobile ? (
-                  <div className="space-y-2.5">
+                  <div className="space-y-5 pt-2.5">
                     {group.rows.map((b) => (
                       <BudgetPerformanceCard
                         key={b.id}

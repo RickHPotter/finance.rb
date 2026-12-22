@@ -911,7 +911,7 @@ export function TransactionLineItemsSection({
                   <td className="px-3 py-2 text-center text-xs">
                     {item.category_name ? (
                       <span
-                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wide whitespace-nowrap ${
+                        className={`inline-flex h-6 items-center rounded-full border px-2.5 text-[11px] font-semibold leading-none tracking-wide whitespace-nowrap ${
                           item.category_colour
                             ? "border-current/20"
                             : "border-border/70 bg-muted/60 text-foreground"
@@ -937,7 +937,7 @@ export function TransactionLineItemsSection({
                   </td>
                   <td className="px-3 py-2 text-center text-xs">
                     {item.entity_name ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/50 px-2.5 py-0.5 text-[11px] font-medium text-foreground whitespace-nowrap">
+                      <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-border/60 bg-muted/50 px-2.5 text-[11px] font-medium leading-none text-foreground whitespace-nowrap">
                         {item.entity_avatar_attachment_id || item.entity_avatar_name ? (
                           <EntityAvatar
                             name={item.entity_name}

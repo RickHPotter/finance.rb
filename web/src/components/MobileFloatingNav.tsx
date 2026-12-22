@@ -77,7 +77,7 @@ export function MobileFloatingNav({ onCreate }: { onCreate: () => void }) {
             aria-expanded={menuOpen}
             aria-haspopup="menu"
             onClick={() => setMenuOpen((prev) => !prev)}
-            className="relative flex h-13 w-13 items-center justify-center rounded-full bg-sky-700 text-white shadow-lg transition-transform active:scale-95"
+            className="relative flex h-13 w-13 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-900 shadow-lg transition-transform hover:bg-slate-50 active:scale-95 dark:border-slate-600 dark:bg-slate-100 dark:text-slate-900"
           >
             <Paperclip className="h-5 w-5" />
           </button>
@@ -87,7 +87,7 @@ export function MobileFloatingNav({ onCreate }: { onCreate: () => void }) {
           type="button"
           aria-label={t.newTransaction}
           onClick={onCreate}
-          className="flex h-13 w-13 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg transition-transform active:scale-95"
+          className="flex h-13 w-13 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:bg-primary/90 active:scale-95"
         >
           <Plus className="h-6 w-6" />
         </button>

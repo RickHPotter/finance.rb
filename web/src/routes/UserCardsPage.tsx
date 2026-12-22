@@ -938,15 +938,17 @@ export function UserCardsPage({
                     {isPt ? "Vence" : "Due"} {formatShorterDate(card.current_due_date, locale)}
                   </span>
                 </div>
-                <TableRowActions
-                  showTo={`/cards/${card.id}`}
-                  editTo={`/cards/${card.id}/edit`}
-                  referencesTo={
-                    card.card_kind === "credit" ? `/cards/${card.id}/references` : undefined
-                  }
-                  onDelete={() => setDeleteTarget(card)}
-                  itemLabel={displayLabel}
-                />
+                <div className="ml-auto shrink-0">
+                  <TableRowActions
+                    showTo={`/cards/${card.id}`}
+                    editTo={`/cards/${card.id}/edit`}
+                    referencesTo={
+                      card.card_kind === "credit" ? `/cards/${card.id}/references` : undefined
+                    }
+                    onDelete={() => setDeleteTarget(card)}
+                    itemLabel={displayLabel}
+                  />
+                </div>
               </div>
             </div>
           );

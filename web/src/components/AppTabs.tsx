@@ -424,12 +424,19 @@ export function AppTabs() {
       <ul
         role="tablist"
         aria-label="Sub navigation"
-        className="mt-1 flex snap-x snap-mandatory list-none gap-1 overflow-x-auto rounded-xl border border-slate-700/60 bg-slate-900/45 p-1 [scrollbar-width:none]"
+        className={`mt-1 flex snap-x snap-mandatory list-none gap-1 overflow-x-auto rounded-xl border border-slate-700/60 bg-slate-900/45 p-1 [scrollbar-width:none] ${
+          currentMain.subTabs.length <= 3 ? "[justify-content:safe_center]" : ""
+        }`}
       >
         {currentMain.subTabs.map((sub) => {
           const Icon = sub.icon;
           return (
-            <li key={sub.key} className="shrink-0 snap-start text-center md:flex-1">
+            <li
+              key={sub.key}
+              className={`snap-start text-center md:flex-1 ${
+                currentMain.subTabs.length <= 3 ? "flex-1 shrink-0" : "shrink-0"
+              }`}
+            >
               <Link
                 to={sub.to}
                 search={sub.search}

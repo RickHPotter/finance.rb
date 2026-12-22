@@ -3,12 +3,12 @@ import { AppFooter } from "@/components/AppFooter";
 
 export function PageCard({ children }: { children: ReactNode }) {
   return (
-    <div className="relative mx-1 flex min-h-0 flex-col break-words rounded-lg border border-transparent bg-white text-slate-950 shadow-md shadow-red-50/10 sm:mx-2 md:mx-1 dark:border-slate-800 dark:bg-black dark:text-slate-100 dark:shadow-slate-950">
+    <div className="relative mx-1 flex min-h-0 min-w-0 flex-col break-words rounded-lg border border-transparent bg-white text-slate-950 shadow-md shadow-red-50/10 sm:mx-2 md:mx-1 dark:border-slate-800 dark:bg-black dark:text-slate-100 dark:shadow-slate-950">
       <div
         id="page_bookmark_slot"
-        className="pointer-events-none absolute -top-7 right-1.5 z-30 flex justify-end sm:-top-8 sm:right-2"
+        className="pointer-events-none absolute -top-4 right-1.5 z-30 flex justify-end sm:-top-4 sm:right-2"
       />
-      <div className="flex min-h-0 flex-col p-2.5 sm:p-3 lg:p-4">
+      <div className="flex min-h-0 min-w-0 flex-col p-2.5 sm:p-3 lg:p-4">
         {children}
       </div>
     </div>
@@ -108,7 +108,7 @@ export function AppShell({
           </div>
         )}
         <PageCard>
-          <div className="flex min-h-0 flex-col text-black dark:text-slate-100">
+          <div className="flex min-h-0 min-w-0 flex-col text-black dark:text-slate-100">
             {children}
           </div>
         </PageCard>

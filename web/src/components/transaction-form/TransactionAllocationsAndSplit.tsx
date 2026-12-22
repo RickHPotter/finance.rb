@@ -257,7 +257,7 @@ export function TransactionAllocationsAndSplit({
                   return (
                     <span
                       key={id}
-                      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold shadow-xs"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold leading-none shadow-xs"
                       style={{
                         backgroundColor: cat.colour,
                         color: cat.resolved_text_colour,
@@ -294,7 +294,7 @@ export function TransactionAllocationsAndSplit({
                   return readOnlyAllocations ? (
                     <div
                       key={id}
-                      className="inline-flex items-center gap-2 rounded-sm border border-border bg-muted/30 px-2 py-1.5 text-xs font-medium text-foreground"
+                      className="inline-flex h-8 items-center gap-2 rounded-sm border border-border bg-muted/30 px-2 text-xs font-medium leading-none text-foreground"
                     >
                       <EntityAvatar
                         name={ent.entity_name}
@@ -309,12 +309,12 @@ export function TransactionAllocationsAndSplit({
                   ) : (
                     <div
                       key={id}
-                      className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/30 pr-1 text-xs font-medium text-foreground"
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-muted/30 pr-1 text-xs font-medium leading-none text-foreground"
                     >
                       <button
                         type="button"
                         onClick={() => openSingleEntityModal(ent.id)}
-                        className="inline-flex cursor-pointer items-center gap-2 px-2 py-1.5 hover:text-sky-600 dark:hover:text-sky-300"
+                        className="inline-flex h-full cursor-pointer items-center gap-2 px-2 hover:text-sky-600 dark:hover:text-sky-300"
                       >
                         <EntityAvatar
                           name={ent.entity_name}

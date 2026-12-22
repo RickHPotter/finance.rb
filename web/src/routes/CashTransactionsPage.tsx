@@ -24,12 +24,15 @@ import {
   buildCategoryOptions,
   buildCountsByMonthForYear,
   CashAdvancedFilterModal,
+  CashInstallmentRowActions,
   CashInstallmentRowActionsMenu,
   CategoryPopoverCell,
   CompositeBadgeCell,
   EntityPopoverCell,
   FiscalImportPeriodMenu,
   FloatingTotalBookmark,
+  MobileCardBalanceRow,
+  MobileCardPriceBookmark,
   resolveRowColorMode,
   rowColourStyle,
   useShiftKeyHeld,
@@ -217,7 +220,7 @@ function CashBankAccountBadge({
   isPt: boolean;
 }) {
   const sharedWidth =
-    "inline-block w-12 sm:w-16 shrink-0 truncate rounded border px-1.5 py-0.5 text-center text-xs font-semibold leading-tight";
+    "inline-block h-5 w-12 sm:w-16 shrink-0 truncate rounded border px-1.5 text-center text-[11px] font-semibold leading-[18px]";
 
   if (accountId !== null && accountName) {
     const trimmed = accountName.trim();
@@ -2586,7 +2589,7 @@ export function CashTransactionsPage({
   }, [monthFmtShort]);
 
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full min-w-0 space-y-6">
       <FloatingTotalBookmark
         totalCents={totalFilteredCents}
         intlLocale={intlLocale}
@@ -2647,7 +2650,7 @@ export function CashTransactionsPage({
             }}
           />
         ) : (
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="hidden flex-wrap items-center justify-end gap-2 md:flex">
             {periodGridRightButtons}
           </div>
         )}
@@ -2803,7 +2806,7 @@ export function CashTransactionsPage({
           {t.noTransactions}
         </div>
       ) : (
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           {groupedByPeriod.map((group) => {
             const rawLabel = monthFmtHeader.format(new Date(group.year, group.month - 1, 1));
             const periodLabel = rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
@@ -2811,14 +2814,14 @@ export function CashTransactionsPage({
             return (
               <fieldset
                 key={group.monthYear}
-                className="rounded-lg border border-border bg-card/40 p-3"
+                className="min-w-0 rounded-lg border border-border bg-card/40 p-2 sm:p-3"
               >
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <MonthYearHeader periodLabel={periodLabel} totalCents={group.totalCents} />
                 </div>
 
                 {isMobile ? (
-                  <div className="space-y-2.5">
+                  <div className="space-y-5 pt-2.5">
                     {group.rows.map((row) => {
                       const checked = checkedInstallmentIds.includes(row.installment_id);
                       const inlineRowStyle = rowColourStyle(row.categories, rowColorMode);
@@ -2832,120 +2835,123 @@ export function CashTransactionsPage({
                           data-tx-row
                           data-paid={String(row.paid)}
                           style={inlineRowStyle}
-                          className={`rounded-xl border border-border p-3 shadow-xs ${
+                          className={`relative w-full min-w-0 space-y-2.5 rounded-xl border border-border px-4 pt-5 pb-4 shadow-sm ${
                             isColoured ? "" : "bg-card"
                           } ${pulsing ? "animate-pulse" : ""}`}
                         >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex min-w-0 items-start gap-2">
-                              <input
-                                type="checkbox"
-                                aria-label={`Select ${row.description} ${row.number}/${row.cash_installments_count}`}
-                                checked={checked}
-                                onChange={(e) =>
-                                  toggleCheckedRow(
-                                    row,
-                                    e.target.checked,
-                                    (e.nativeEvent as MouseEvent).shiftKey ?? false,
-                                  )
+                          <MobileCardPriceBookmark
+                            cents={row.price}
+                            intlLocale={intlLocale}
+                            strikeThrough={failedZeroed}
+                          />
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            {row.line_items.length > 0 && (
+                              <span className="shrink-0">
+                                <CompositeBadgeCell
+                                  lineItems={row.line_items}
+                                  installmentsCount={row.cash_installments_count}
+                                />
+                              </span>
+                            )}
+                            <SafeLink
+                              to={cashRowDescriptionHref(row)}
+                              title={row.comment ?? row.description}
+                              className="block min-w-0 flex-1 truncate text-[15px] leading-snug font-semibold underline underline-offset-2"
+                            >
+                              {row.description}
+                            </SafeLink>
+                            {row.attachments_count > 0 && (
+                              <SafeLink
+                                to={`/cash/${row.cash_transaction_id}#attachments`}
+                                aria-label={
+                                  isPt
+                                    ? `Anexos (${row.attachments_count})`
+                                    : `Attachments (${row.attachments_count})`
                                 }
-                                className="mt-0.5 h-4 w-4 shrink-0 rounded border-border"
-                              />
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  {row.line_items.length > 0 && (
-                                    <CompositeBadgeCell
-                                      lineItems={row.line_items}
-                                      installmentsCount={row.cash_installments_count}
-                                    />
-                                  )}
-                                  <SafeLink
-                                    to={cashRowDescriptionHref(row)}
-                                    title={row.comment ?? undefined}
-                                    className="truncate font-semibold underline underline-offset-2"
-                                  >
-                                    {row.description}
-                                  </SafeLink>
-                                  {row.attachments_count > 0 && (
-                                    <SafeLink
-                                      to={`/cash/${row.cash_transaction_id}#attachments`}
-                                      aria-label={
-                                        isPt
-                                          ? `Anexos (${row.attachments_count})`
-                                          : `Attachments (${row.attachments_count})`
-                                      }
-                                      className="inline-flex shrink-0 items-center opacity-75"
-                                    >
-                                      <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
-                                    </SafeLink>
-                                  )}
-                                </div>
-                                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] opacity-85">
-                                  <span>{formatShorterDate(row.installment_date, locale)}</span>
-                                  <span>{row.installment_time}</span>
-                                  <span
-                                    className={`inline-flex items-center rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none ${
-                                      isColoured
-                                        ? "border-black/30 bg-white text-black"
-                                        : "border-border bg-background text-foreground"
-                                    } ${row.cash_installments_count === 1 ? "opacity-50" : ""}`}
-                                  >
-                                    {prettyInstallments}
-                                  </span>
-                                  <CashBankAccountBadge
-                                    accountId={row.user_bank_account_id}
-                                    accountName={row.user_bank_account_name}
-                                    isColoured={isColoured}
-                                    isPt={isPt}
-                                  />
-                                </div>
-                              </div>
-                            </div>
-                            <CashInstallmentRowActionsMenu
-                              txId={row.cash_transaction_id}
-                              description={row.description}
-                              paid={row.paid}
-                              canUnpay={row.investment_type_id === null}
-                              canBeDestroyed={row.can_be_destroyed}
-                              isPt={isPt}
-                              onTogglePaid={() =>
-                                togglePaidMutation.mutate({
-                                  txId: row.cash_transaction_id,
-                                  instId: row.installment_id,
-                                })
-                              }
-                              onDelete={() => setDeleteTarget(row)}
-                            />
+                                className="inline-flex shrink-0 items-center opacity-75"
+                              >
+                                <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                              </SafeLink>
+                            )}
                           </div>
-                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-current/10 pt-2">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <CategoryPopoverCell categories={row.categories} />
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs opacity-85">
+                            <div className="flex items-center gap-1.5">
+                              <span>{formatShorterDate(row.installment_date, locale)}</span>
+                              <span>{row.installment_time}</span>
+                            </div>
+                            <div className="ml-auto flex items-center gap-1.5">
+                              <span
+                                className={`inline-flex h-5 items-center rounded-sm border px-1.5 font-mono text-[11px] font-semibold leading-none ${
+                                  isColoured
+                                    ? "border-black/30 bg-white text-black"
+                                    : "border-border bg-background text-foreground"
+                                } ${row.cash_installments_count === 1 ? "opacity-50" : ""}`}
+                              >
+                                {prettyInstallments}
+                              </span>
+                              <CashBankAccountBadge
+                                accountId={row.user_bank_account_id}
+                                accountName={row.user_bank_account_name}
+                                isColoured={isColoured}
+                                isPt={isPt}
+                              />
+                            </div>
+                          </div>
+
+                          {row.categories.length > 0 && (
+                            <div className="flex max-w-full min-w-0 items-center justify-start">
+                              <CategoryPopoverCell categories={row.categories} align="start" />
+                            </div>
+                          )}
+
+                          {row.entities.length > 0 && (
+                            <div className="flex max-w-full min-w-0 items-center justify-start">
                               <EntityPopoverCell
                                 entities={row.entities}
                                 newTxBasePath="/cash/new"
+                                align="start"
                               />
                             </div>
-                            <div className="flex items-center gap-2 font-mono">
-                              <span
-                                className={`text-sm font-bold ${
-                                  failedZeroed ? "line-through decoration-2 opacity-70" : ""
-                                }`}
-                              >
-                                {formatCents(row.price, intlLocale)}
-                              </span>
-                              <span
-                                className={`inline-flex items-center rounded-sm border px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
-                                  row.balance < 0
-                                    ? isColoured
-                                      ? "border-red-900/50 bg-red-100 text-red-900"
-                                      : "border-red-400/60 bg-red-500/10 text-red-700 dark:text-red-300"
-                                    : isColoured
-                                      ? "border-black/30 bg-white/90 text-black"
-                                      : "border-border bg-background text-foreground"
-                                }`}
-                              >
-                                {formatCents(row.balance, intlLocale)}
-                              </span>
+                          )}
+
+                          <MobileCardBalanceRow
+                            balanceCents={row.balance}
+                            intlLocale={intlLocale}
+                            isColoured={isColoured}
+                            isPt={isPt}
+                          />
+
+                          <div className="flex items-center justify-between gap-2 border-t border-current/10 pt-2.5">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${row.description} ${row.number}/${row.cash_installments_count}`}
+                              checked={checked}
+                              onChange={(e) =>
+                                toggleCheckedRow(
+                                  row,
+                                  e.target.checked,
+                                  (e.nativeEvent as MouseEvent).shiftKey ?? false,
+                                )
+                              }
+                              className="h-7 w-7 shrink-0 cursor-pointer rounded-md border border-border bg-background/90 accent-primary"
+                            />
+                            <div className="ml-auto shrink-0">
+                              <CashInstallmentRowActions
+                                txId={row.cash_transaction_id}
+                                description={row.description}
+                                paid={row.paid}
+                                canUnpay={row.investment_type_id === null}
+                                canBeDestroyed={row.can_be_destroyed}
+                                isPt={isPt}
+                                onTogglePaid={() =>
+                                  togglePaidMutation.mutate({
+                                    txId: row.cash_transaction_id,
+                                    instId: row.installment_id,
+                                  })
+                                }
+                                onDelete={() => setDeleteTarget(row)}
+                              />
                             </div>
                           </div>
                         </div>

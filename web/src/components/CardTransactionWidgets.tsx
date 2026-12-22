@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Shapes,
   Trash2,
+  Wallet,
 } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
@@ -262,21 +263,23 @@ function CategoryChip({
   const displayParentName = cat.parent_category_name
     ? translateCategoryName(cat.parent_category_name, cat.parent_built_in, locale)
     : null;
+  const fullLabel = displayParentName ? `${displayParentName} → ${displayName}` : displayName;
   return (
     <span
-      className={`inline-flex items-center justify-center rounded-sm border border-current/25 px-2.5 py-1 text-xs font-medium leading-none whitespace-nowrap ${
+      title={fullLabel}
+      className={`inline-flex h-[26px] max-w-full min-w-0 items-center justify-center overflow-hidden rounded-md border border-current/25 px-2.5 text-xs font-medium leading-none whitespace-nowrap ${
         fullWidth ? "w-full" : ""
       }`}
       style={{ backgroundColor: cat.colour, color: cat.resolved_text_colour }}
     >
       {displayParentName ? (
-        <>
+        <span className="truncate">
           <span className="font-semibold opacity-80">{displayParentName}</span>
           <span className="mx-1 opacity-75">→</span>
           <span className="font-bold">{displayName}</span>
-        </>
+        </span>
       ) : (
-        displayName
+        <span className="truncate">{displayName}</span>
       )}
     </span>
   );
@@ -390,18 +393,26 @@ function useHoverPortalPopover(align: "start" | "center" | "end") {
   };
 }
 
-export function CategoryPopoverCell({ categories }: { categories: TxCategoryChipDto[] }) {
+export function CategoryPopoverCell({
+  categories,
+  align = "center",
+}: {
+  categories: TxCategoryChipDto[];
+  align?: "center" | "start";
+}) {
   const { locale } = useAuth();
   const { open, triggerRef, menuRef, portalStyle, openMenu, scheduleClose, toggleMenu } =
-    useHoverPortalPopover("center");
+    useHoverPortalPopover(align);
 
   if (categories.length === 0) {
     return <span className="text-xs text-muted-foreground">-</span>;
   }
 
+  const justifyClass = align === "start" ? "justify-start" : "justify-center";
+
   if (categories.length <= 2) {
     return (
-      <div className="flex flex-wrap items-center justify-center gap-1">
+      <div className={`flex max-w-full min-w-0 flex-wrap items-center gap-1 ${justifyClass}`}>
         {categories.map((cat) => (
           <CategoryChip key={cat.id} cat={cat} locale={locale} />
         ))}
@@ -412,17 +423,17 @@ export function CategoryPopoverCell({ categories }: { categories: TxCategoryChip
   return (
     <div
       ref={triggerRef}
-      className="relative flex items-center justify-center"
+      className={`relative flex max-w-full min-w-0 items-center ${justifyClass}`}
       onMouseEnter={openMenu}
       onMouseLeave={scheduleClose}
     >
       <button
         type="button"
         onClick={toggleMenu}
-        className="inline-flex items-center gap-1 rounded-sm transition-opacity hover:opacity-90"
+        className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md transition-opacity hover:opacity-90"
       >
         <CategoryChip cat={categories[0]} locale={locale} />
-        <span className="inline-flex items-center justify-center rounded-sm border border-current/40 bg-transparent px-2 py-1 text-xs font-semibold leading-none text-inherit">
+        <span className="inline-flex h-[26px] shrink-0 items-center justify-center rounded-md border border-current/40 bg-transparent px-2 text-xs font-semibold leading-none text-inherit">
           +{categories.length - 1}
         </span>
       </button>
@@ -612,7 +623,7 @@ function EntityItemRow({
     <div
       className={
         compact
-          ? "inline-flex items-center gap-1.5 rounded-md border border-current/40 bg-transparent px-2 py-0.5 text-xs font-normal text-inherit"
+          ? "inline-flex h-[26px] max-w-full min-w-0 items-center gap-1.5 rounded-md border border-current/40 bg-transparent px-2 text-xs font-normal text-inherit"
           : "flex items-center justify-between gap-2 rounded-sm px-1.5 py-1 text-xs font-normal text-foreground hover:bg-accent"
       }
     >
@@ -654,24 +665,28 @@ export function EntityPopoverCell({
   entities,
   userCardId,
   newTxBasePath = "/card-transactions/new",
+  align = "center",
 }: {
   entities: TxEntityChipDto[];
   userCardId?: number;
   newTxBasePath?: string;
+  align?: "center" | "start";
 }) {
   const { locale } = useAuth();
   const isPt = locale === "pt-BR";
   const intlLocale = isPt ? "pt-BR" : "en-US";
   const { open, triggerRef, menuRef, portalStyle, openMenu, scheduleClose, toggleMenu, closeNow } =
-    useHoverPortalPopover("end");
+    useHoverPortalPopover(align === "start" ? "start" : "end");
 
   if (entities.length === 0) {
     return <span className="text-xs text-muted-foreground">-</span>;
   }
 
+  const justifyClass = align === "start" ? "justify-start" : "justify-center";
+
   if (entities.length === 1) {
     return (
-      <div className="flex items-center justify-center">
+      <div className={`flex max-w-full min-w-0 items-center ${justifyClass}`}>
         <EntityItemRow
           ent={entities[0]}
           userCardId={userCardId}
@@ -687,14 +702,14 @@ export function EntityPopoverCell({
   return (
     <div
       ref={triggerRef}
-      className="relative flex items-center justify-center"
+      className={`relative flex max-w-full min-w-0 items-center ${justifyClass}`}
       onMouseEnter={openMenu}
       onMouseLeave={scheduleClose}
     >
       <button
         type="button"
         onClick={toggleMenu}
-        className="inline-flex items-center gap-1 rounded-md border border-current/40 bg-transparent px-2 py-0.5 text-xs font-medium text-inherit transition-colors hover:bg-current/10"
+        className="inline-flex h-[26px] max-w-full min-w-0 items-center gap-1 rounded-md border border-current/40 bg-transparent px-2 text-xs font-medium text-inherit transition-colors hover:bg-current/10"
       >
         <div className="flex -space-x-1.5">
           {entities.slice(0, 2).map((ent) => (
@@ -732,6 +747,65 @@ export function EntityPopoverCell({
 
 const ACTION_ICON_BTN =
   "inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background text-foreground shadow-2xs transition-colors hover:bg-accent hover:text-accent-foreground";
+
+export function MobileCardPriceBookmark({
+  cents,
+  intlLocale,
+  strikeThrough = false,
+}: {
+  cents: number;
+  intlLocale: "en-US" | "pt-BR";
+  strikeThrough?: boolean;
+}) {
+  const isPositive = cents > 0;
+  return (
+    <span
+      className={`pointer-events-none absolute -top-3 right-3 z-10 inline-flex items-center gap-1 rounded-t-md rounded-b-sm border px-2 py-0.5 font-mono text-xs font-bold leading-tight shadow-sm whitespace-nowrap ${
+        isPositive
+          ? "border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-700"
+          : "border-yellow-600 bg-yellow-400 text-black"
+      } ${strikeThrough ? "line-through decoration-2 opacity-80" : ""}`}
+    >
+      <Bookmark className="h-3 w-3 shrink-0 fill-current opacity-85" aria-hidden="true" />
+      <span>{formatCents(cents, intlLocale)}</span>
+    </span>
+  );
+}
+
+export function MobileCardBalanceRow({
+  balanceCents,
+  intlLocale,
+  isColoured,
+  isPt,
+}: {
+  balanceCents: number;
+  intlLocale: "en-US" | "pt-BR";
+  isColoured: boolean;
+  isPt: boolean;
+}) {
+  const isNegative = balanceCents < 0;
+  return (
+    <div
+      className={`flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-xs ${
+        isNegative
+          ? isColoured
+            ? "border-red-900/40 bg-red-100/90 text-red-950"
+            : "border-red-500/35 bg-red-500/10 text-red-700 dark:text-red-300"
+          : isColoured
+            ? "border-black/20 bg-white/70 text-black"
+            : "border-border/80 bg-muted/45 text-foreground"
+      }`}
+    >
+      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wider uppercase opacity-80">
+        <Wallet className="h-3.5 w-3.5 shrink-0 opacity-85" aria-hidden="true" />
+        <span>{isPt ? "Saldo" : "Balance"}</span>
+      </span>
+      <span className="font-mono text-sm font-bold leading-none tabular-nums">
+        {formatCents(balanceCents, intlLocale)}
+      </span>
+    </div>
+  );
+}
 
 export function CardInstallmentRowActions({
   txId,
@@ -774,6 +848,84 @@ export function CardInstallmentRowActions({
       >
         <Trash2 className="h-3.5 w-3.5" />
       </button>
+    </div>
+  );
+}
+
+export function CashInstallmentRowActions({
+  txId,
+  description,
+  paid,
+  canUnpay = true,
+  canBeDestroyed,
+  isPt,
+  onTogglePaid,
+  onDelete,
+}: {
+  txId: number;
+  description: string;
+  paid: boolean;
+  canUnpay?: boolean;
+  canBeDestroyed: boolean;
+  isPt: boolean;
+  onTogglePaid: () => void;
+  onDelete: () => void;
+}) {
+  const paidLabel = paid
+    ? isPt
+      ? `Marcar ${description} como não pago`
+      : `Mark ${description} unpaid`
+    : isPt
+      ? `Pagar ${description}`
+      : `Pay ${description}`;
+  return (
+    <div className="flex items-center justify-end gap-1">
+      <SafeLink
+        to={`/cash/${txId}`}
+        className={ACTION_ICON_BTN}
+        aria-label={`Show ${description}`}
+        title={isPt ? "Visualizar" : "Show"}
+      >
+        <Eye className="h-3.5 w-3.5" />
+      </SafeLink>
+      {(!paid || canUnpay) && (
+        <button
+          type="button"
+          onClick={onTogglePaid}
+          className={ACTION_ICON_BTN}
+          aria-label={paidLabel}
+          title={
+            paid
+              ? isPt
+                ? "Marcar como não pago"
+                : "Mark unpaid"
+              : isPt
+                ? "Pagar"
+                : "Pay"
+          }
+        >
+          <CheckSquare className="h-3.5 w-3.5" />
+        </button>
+      )}
+      <SafeLink
+        to={`/cash/new?duplicate_from=${txId}`}
+        className={ACTION_ICON_BTN}
+        aria-label={`Duplicate ${description}`}
+        title={isPt ? "Duplicar" : "Duplicate"}
+      >
+        <Copy className="h-3.5 w-3.5" />
+      </SafeLink>
+      {canBeDestroyed && (
+        <button
+          type="button"
+          onClick={onDelete}
+          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-red-200 bg-background text-red-700 shadow-2xs transition-colors hover:border-red-600 hover:bg-red-600 hover:text-white dark:border-red-900/60 dark:text-red-400"
+          aria-label={`Delete ${description}`}
+          title={isPt ? "Excluir" : "Delete"}
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      )}
     </div>
   );
 }

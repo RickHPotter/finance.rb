@@ -4,6 +4,8 @@ import {
   BudgetRowActionsMenu,
   CategoryPopoverCell,
   EntityPopoverCell,
+  MobileCardBalanceRow,
+  MobileCardPriceBookmark,
   rowColourStyle,
   type RowColorMode,
 } from "@/components/CardTransactionWidgets";
@@ -116,40 +118,24 @@ export function BudgetPerformanceCard({
         ? "bg-amber-500"
         : "bg-sky-600";
 
-  const statusLabel =
-    metrics.status === "exceeded"
-      ? t.budgetStatusExceeded
-      : metrics.status === "exact"
-        ? t.budgetStatusExact
-        : t.budgetStatusAvailable;
-
   return (
-    <li
+    <div
       data-tx-row
       style={inlineStyle}
-      className={`space-y-2.5 rounded-xl border border-border p-3.5 text-sm transition-all ${
+      className={`relative w-full min-w-0 space-y-2.5 rounded-xl border border-border px-4 pt-5 pb-4 text-sm shadow-sm transition-all ${
         isColoured ? "hover:brightness-95" : "bg-card hover:bg-muted/20"
       }`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {onToggleCheck && (
-            <input
-              type="checkbox"
-              aria-label={`Select ${budget.description}`}
-              checked={checked}
-              onChange={(e) =>
-                onToggleCheck(e.target.checked, (e.nativeEvent as MouseEvent).shiftKey ?? false)
-              }
-              className="h-4 w-4 shrink-0 rounded border-border"
-            />
-          )}
-          <SafeLink
-            to={`/budgets/${budget.id}/edit`}
-            className="font-semibold underline underline-offset-3 hover:opacity-80"
-          >
-            {budget.description}
-          </SafeLink>
+      <MobileCardPriceBookmark cents={metrics.remainingCents} intlLocale={intlLocale} />
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <SafeLink
+          to={`/budgets/${budget.id}/edit`}
+          title={budget.description}
+          className="block min-w-0 flex-1 truncate text-[15px] leading-snug font-semibold underline underline-offset-2 hover:opacity-80"
+        >
+          {budget.description}
+        </SafeLink>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
           {showPeriodBadge && (
             <Badge
               variant="outline"
@@ -158,17 +144,6 @@ export function BudgetPerformanceCard({
               {String(budget.month).padStart(2, "0")}/{budget.year}
             </Badge>
           )}
-          <Badge
-            variant={
-              metrics.status === "exceeded"
-                ? "destructive"
-                : metrics.status === "exact"
-                  ? "default"
-                  : "secondary"
-            }
-          >
-            {statusLabel}
-          </Badge>
           <BudgetRuleChips
             inclusive={budget.inclusive}
             firstInstallmentOnly={budget.first_installment_only}
@@ -176,8 +151,66 @@ export function BudgetPerformanceCard({
             isColoured={isColoured}
           />
         </div>
+      </div>
 
-        <div className="flex items-center gap-1">
+      {(budget.categories?.length ?? 0) > 0 && (
+        <div className="flex max-w-full min-w-0 items-center justify-start">
+          <CategoryPopoverCell categories={budget.categories} align="start" />
+        </div>
+      )}
+
+      {(budget.entities?.length ?? 0) > 0 && (
+        <div className="flex max-w-full min-w-0 items-center justify-start">
+          <EntityPopoverCell
+            entities={budget.entities}
+            newTxBasePath="/budgets/new"
+            align="start"
+          />
+        </div>
+      )}
+
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2 font-mono text-xs font-semibold">
+          <span>{metrics.utilizationPct}%</span>
+          <span>{formatCents(budget.value, intlLocale)}</span>
+        </div>
+        <div
+          role="progressbar"
+          aria-label={`${budget.description} ${t.budgetUtilizationLabel}`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.min(metrics.utilizationPct, 100)}
+          className={`h-2 w-full overflow-hidden rounded-full ${
+            isColoured ? "bg-black/20" : "bg-muted"
+          }`}
+        >
+          <div
+            className={`h-full rounded-full transition-all ${barClass}`}
+            style={{ width: `${Math.min(Math.max(metrics.utilizationPct, 0), 100)}%` }}
+          />
+        </div>
+      </div>
+
+      <MobileCardBalanceRow
+        balanceCents={budget.balance ?? 0}
+        intlLocale={intlLocale}
+        isColoured={isColoured}
+        isPt={isPt}
+      />
+
+      <div className="flex items-center justify-between gap-2 border-t border-current/10 pt-2.5">
+        {onToggleCheck && (
+          <input
+            type="checkbox"
+            aria-label={`Select ${budget.description}`}
+            checked={checked}
+            onChange={(e) =>
+              onToggleCheck(e.target.checked, (e.nativeEvent as MouseEvent).shiftKey ?? false)
+            }
+            className="h-7 w-7 shrink-0 cursor-pointer rounded-md border border-border bg-background/90 accent-primary"
+          />
+        )}
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           <SafeLink
             to={`/budgets/${budget.id}`}
             className={ACTION_ICON_BTN}
@@ -205,62 +238,7 @@ export function BudgetPerformanceCard({
           </button>
         </div>
       </div>
-
-      {((budget.categories?.length ?? 0) > 0 || (budget.entities?.length ?? 0) > 0) && (
-        <div className="flex flex-wrap items-center gap-3">
-          {(budget.categories?.length ?? 0) > 0 && (
-            <CategoryPopoverCell categories={budget.categories} />
-          )}
-          {(budget.entities?.length ?? 0) > 0 && (
-            <EntityPopoverCell entities={budget.entities} newTxBasePath="/budgets/new" />
-          )}
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <span className="inline-flex items-baseline gap-1">
-            <span className="text-[11px] font-medium uppercase opacity-75">
-              {t.budgetDefinitionLabel}:
-            </span>
-            <span className="font-mono font-semibold">{formatCents(budget.value, intlLocale)}</span>
-          </span>
-          <span className="inline-flex items-baseline gap-1">
-            <span className="text-[11px] font-medium uppercase opacity-75">
-              {t.budgetActualLabel}:
-            </span>
-            <span className="font-mono font-semibold">
-              {formatCents(-metrics.actualCents, intlLocale)}
-            </span>
-          </span>
-          <span className="inline-flex items-baseline gap-1">
-            <span className="text-[11px] font-medium uppercase opacity-75">
-              {t.remainingLabel}:
-            </span>
-            <span className="font-mono font-semibold">
-              {formatCents(metrics.remainingCents, intlLocale)}
-            </span>
-          </span>
-        </div>
-        <span className="font-mono text-xs font-bold">{metrics.utilizationPct}%</span>
-      </div>
-
-      <div
-        role="progressbar"
-        aria-label={`${budget.description} ${t.budgetUtilizationLabel}`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.min(metrics.utilizationPct, 100)}
-        className={`h-2 w-full overflow-hidden rounded-full ${
-          isColoured ? "bg-black/20" : "bg-muted"
-        }`}
-      >
-        <div
-          className={`h-full rounded-full transition-all ${barClass}`}
-          style={{ width: `${Math.min(Math.max(metrics.utilizationPct, 0), 100)}%` }}
-        />
-      </div>
-    </li>
+    </div>
   );
 }
 

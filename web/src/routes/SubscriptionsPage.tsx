@@ -1910,7 +1910,7 @@ export function SubscriptionsPage({
       )}
 
       {isMobile ? (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           {subscriptions.length === 0 ? (
             <div className="rounded-xl border border-border bg-card px-3 py-8 text-center text-sm text-muted-foreground">
               {t.noTransactions}
@@ -1929,12 +1929,12 @@ export function SubscriptionsPage({
                   key={sub.id}
                   data-tx-row
                   style={inlineRowStyle}
-                  className={`rounded-xl border border-border p-3 shadow-xs ${
+                  className={`overflow-hidden rounded-xl border border-border p-4 shadow-sm ${
                     isColoured ? "" : "bg-card"
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-start gap-2">
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
                       <input
                         type="checkbox"
                         aria-label={`Select ${sub.description}`}
@@ -1946,97 +1946,98 @@ export function SubscriptionsPage({
                             (e.nativeEvent as MouseEvent).shiftKey ?? false,
                           )
                         }
-                        className="mt-0.5 h-4 w-4 shrink-0 rounded border-border"
+                        className="mt-1 h-4 w-4 shrink-0 rounded border-border"
                       />
-                      <div className="min-w-0 space-y-1">
+                      <div className="min-w-0 flex-1 space-y-1.5">
                         <SafeLink
                           to={`/subscriptions/${sub.id}/edit`}
-                          className="block truncate font-semibold underline underline-offset-2"
+                          title={sub.description}
+                          className="block min-w-0 truncate text-[15px] leading-snug font-semibold underline underline-offset-2"
                         >
                           {sub.description}
                         </SafeLink>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <SubscriptionStatusBadge status={sub.status} isPt={isPt} />
                           <SubscriptionKindBadge kind={sub.subscription_kind} isPt={isPt} />
-                          <span className="font-mono text-[11px] opacity-80">
+                          <span className="font-mono text-xs opacity-80">
                             {totalTxCount} tx
                           </span>
                         </div>
                       </div>
                     </div>
-                    <span className="shrink-0 font-mono text-sm font-bold whitespace-nowrap">
+                    <span className="shrink-0 font-mono text-[15px] font-bold whitespace-nowrap">
                       {formatCents(sub.price, intlLocale)}
                     </span>
                   </div>
-                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-current/10 pt-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className="inline-flex shrink-0 items-center rounded-sm border border-current/25 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap"
-                        style={
-                          sub.main_category_colour
-                            ? {
-                                backgroundColor: sub.main_category_colour,
-                                color: sub.main_category_text_colour || "#ffffff",
-                              }
-                            : undefined
-                        }
-                      >
-                        {sub.main_category_name}
-                      </span>
-                      {extraCategories.length > 0 && (
-                        <CategoryPopoverCell categories={extraCategories} />
-                      )}
+                  <div className="mt-3 flex max-w-full min-w-0 flex-wrap items-center gap-1.5">
+                    <span
+                      className="inline-flex h-[26px] max-w-full shrink-0 items-center overflow-hidden rounded-md border border-current/25 px-2.5 text-xs font-semibold leading-none whitespace-nowrap"
+                      style={
+                        sub.main_category_colour
+                          ? {
+                              backgroundColor: sub.main_category_colour,
+                              color: sub.main_category_text_colour || "#ffffff",
+                            }
+                          : undefined
+                      }
+                    >
+                      <span className="truncate">{sub.main_category_name}</span>
+                    </span>
+                    {extraCategories.length > 0 && (
+                      <CategoryPopoverCell categories={extraCategories} />
+                    )}
+                    {(sub.entities?.length ?? 0) > 0 && (
                       <EntityPopoverCell entities={sub.entities ?? []} />
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <SafeLink
-                        to={`/subscriptions/${sub.id}`}
+                    )}
+                  </div>
+                  <div className="mt-3 flex items-center justify-end gap-1 border-t border-current/10 pt-2.5">
+                    <SafeLink
+                      to={`/subscriptions/${sub.id}`}
+                      className={ACTION_ICON_BTN}
+                      aria-label={`Show ${sub.description}`}
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                    </SafeLink>
+                    {sub.status === "active" && (
+                      <button
+                        type="button"
                         className={ACTION_ICON_BTN}
-                        aria-label={`Show ${sub.description}`}
+                        aria-label={`Pause ${sub.description}`}
+                        onClick={() => transitionMutation.mutate({ id: sub.id, event: "pause" })}
                       >
-                        <Eye className="h-3.5 w-3.5" />
-                      </SafeLink>
-                      {sub.status === "active" && (
-                        <button
-                          type="button"
-                          className={ACTION_ICON_BTN}
-                          aria-label={`Pause ${sub.description}`}
-                          onClick={() => transitionMutation.mutate({ id: sub.id, event: "pause" })}
-                        >
-                          <Pause className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                      {sub.status === "paused" && (
-                        <button
-                          type="button"
-                          className={ACTION_ICON_BTN}
-                          aria-label={`Resume ${sub.description}`}
-                          onClick={() => transitionMutation.mutate({ id: sub.id, event: "resume" })}
-                        >
-                          <Play className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                      {sub.status !== "finished" && (
-                        <button
-                          type="button"
-                          className={ACTION_ICON_BTN}
-                          aria-label={`Finish ${sub.description}`}
-                          onClick={() => transitionMutation.mutate({ id: sub.id, event: "finish" })}
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                      {sub.can_be_destroyed && (
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(sub)}
-                          aria-label={`Delete ${sub.description}`}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-red-200 bg-background/90 text-red-700 shadow-2xs transition-colors hover:border-red-600 hover:bg-red-600 hover:text-white dark:border-red-900/60 dark:text-red-400"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
+                        <Pause className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    {sub.status === "paused" && (
+                      <button
+                        type="button"
+                        className={ACTION_ICON_BTN}
+                        aria-label={`Resume ${sub.description}`}
+                        onClick={() => transitionMutation.mutate({ id: sub.id, event: "resume" })}
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    {sub.status !== "finished" && (
+                      <button
+                        type="button"
+                        className={ACTION_ICON_BTN}
+                        aria-label={`Finish ${sub.description}`}
+                        onClick={() => transitionMutation.mutate({ id: sub.id, event: "finish" })}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    {sub.can_be_destroyed && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(sub)}
+                        aria-label={`Delete ${sub.description}`}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-red-200 bg-background/90 text-red-700 shadow-2xs transition-colors hover:border-red-600 hover:bg-red-600 hover:text-white dark:border-red-900/60 dark:text-red-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -2123,7 +2124,7 @@ export function SubscriptionsPage({
                     <td className="px-3 py-2.5 text-center">
                       <div className="flex flex-nowrap items-center justify-center gap-1.5">
                         <span
-                          className="inline-flex shrink-0 items-center rounded-sm border border-current/25 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap"
+                          className="inline-flex h-[26px] shrink-0 items-center rounded-md border border-current/25 px-2.5 text-xs font-semibold leading-none whitespace-nowrap"
                           style={
                             sub.main_category_colour
                               ? {

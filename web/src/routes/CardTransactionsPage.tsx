@@ -28,6 +28,7 @@ import {
   EntityPopoverCell,
   FiscalImportPeriodMenu,
   FloatingTotalBookmark,
+  MobileCardPriceBookmark,
   PayInAdvanceModal,
   resolveRowColorMode,
   rowColourStyle,
@@ -2170,7 +2171,7 @@ export function CardTransactionsPage({
   });
 
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full min-w-0 space-y-6">
       {/* 1. Floating bookmark rendered into outer PageCard slot */}
       <FloatingTotalBookmark
         totalCents={totalFilteredCents}
@@ -2236,7 +2237,7 @@ export function CardTransactionsPage({
             }}
           />
         ) : (
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="hidden flex-wrap items-center justify-end gap-2 md:flex">
             {periodGridRightButtons}
           </div>
         )}
@@ -2409,7 +2410,7 @@ export function CardTransactionsPage({
           {t.noTransactions}
         </div>
       ) : (
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           {groupedByPeriod.map((group) => {
             const rawLabel = monthFmtHeader.format(new Date(group.year, group.month - 1, 1));
             const periodLabel = rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
@@ -2422,7 +2423,7 @@ export function CardTransactionsPage({
             return (
               <fieldset
                 key={group.monthYear}
-                className="rounded-lg border border-border bg-card/40 p-3"
+                className="min-w-0 rounded-lg border border-border bg-card/40 p-2 sm:p-3"
               >
                 {/* 6i. Far-left period & total badges; far-right Pay Card In Advance (BX only) */}
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -2440,7 +2441,7 @@ export function CardTransactionsPage({
                 </div>
 
                 {isMobile ? (
-                  <div className="space-y-2.5">
+                  <div className="space-y-5 pt-2.5">
                     {group.rows.map((row) => {
                       const checked = checkedTxIds.includes(row.card_transaction_id);
                       const inlineRowStyle = rowColourStyle(row.categories, rowColorMode);
@@ -2452,103 +2453,114 @@ export function CardTransactionsPage({
                           data-tx-row
                           data-paid={String(row.paid)}
                           style={inlineRowStyle}
-                          className={`rounded-xl border border-border p-3 shadow-xs ${
+                          className={`relative w-full min-w-0 space-y-2.5 rounded-xl border border-border px-4 pt-5 pb-4 shadow-sm ${
                             isColoured ? "" : "bg-card"
                           }`}
                         >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex min-w-0 items-start gap-2">
-                              <input
-                                type="checkbox"
-                                aria-label={`Select ${row.description} ${row.number}/${row.card_installments_count}`}
-                                checked={checked}
-                                onChange={(e) =>
-                                  toggleCheckedRow(
-                                    row,
-                                    e.target.checked,
-                                    (e.nativeEvent as MouseEvent).shiftKey ?? false,
-                                  )
+                          <MobileCardPriceBookmark cents={row.price} intlLocale={intlLocale} />
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            {row.line_items.length > 0 && (
+                              <span className="shrink-0">
+                                <CompositeBadgeCell
+                                  lineItems={row.line_items}
+                                  installmentsCount={row.card_installments_count}
+                                />
+                              </span>
+                            )}
+                            <SafeLink
+                              to={
+                                isBx
+                                  ? `/card-transactions/${row.card_transaction_id}/edit?user_card_id=${filterCardId}`
+                                  : `/card-transactions/${row.card_transaction_id}/edit`
+                              }
+                              title={row.comment ?? row.description}
+                              className="block min-w-0 flex-1 truncate text-[15px] leading-snug font-semibold underline underline-offset-2"
+                            >
+                              {row.description}
+                            </SafeLink>
+                            {row.attachments_count > 0 && (
+                              <SafeLink
+                                to={
+                                  isBx
+                                    ? `/card-transactions/${row.card_transaction_id}?user_card_id=${filterCardId}#attachments`
+                                    : `/card-transactions/${row.card_transaction_id}#attachments`
                                 }
-                                className="mt-0.5 h-4 w-4 shrink-0 rounded border-border"
-                              />
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  {!isBx && (
-                                    <SafeLink
-                                      to={`/card-transactions?user_card_id=${row.user_card_id}`}
-                                      className="shrink-0 rounded border border-sky-700/40 bg-sky-700 px-1.5 py-0.5 text-[10px] font-semibold text-white"
-                                    >
-                                      {row.user_card_name}
-                                    </SafeLink>
-                                  )}
-                                  {row.line_items.length > 0 && (
-                                    <CompositeBadgeCell
-                                      lineItems={row.line_items}
-                                      installmentsCount={row.card_installments_count}
-                                    />
-                                  )}
-                                  <SafeLink
-                                    to={
-                                      isBx
-                                        ? `/card-transactions/${row.card_transaction_id}/edit?user_card_id=${filterCardId}`
-                                        : `/card-transactions/${row.card_transaction_id}/edit`
-                                    }
-                                    title={row.comment ?? undefined}
-                                    className="truncate font-semibold underline underline-offset-2"
-                                  >
-                                    {row.description}
-                                  </SafeLink>
-                                  {row.attachments_count > 0 && (
-                                    <SafeLink
-                                      to={
-                                        isBx
-                                          ? `/card-transactions/${row.card_transaction_id}?user_card_id=${filterCardId}#attachments`
-                                          : `/card-transactions/${row.card_transaction_id}#attachments`
-                                      }
-                                      aria-label={
-                                        isPt
-                                          ? `Anexos (${row.attachments_count})`
-                                          : `Attachments (${row.attachments_count})`
-                                      }
-                                      className="inline-flex shrink-0 items-center opacity-75"
-                                    >
-                                      <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
-                                    </SafeLink>
-                                  )}
-                                </div>
-                                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] opacity-85">
-                                  <span>{formatShorterDate(row.installment_date, locale)}</span>
-                                  <span>{row.installment_time}</span>
-                                  <span
-                                    className={`inline-flex items-center rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none ${
-                                      isColoured
-                                        ? "border-black/30 bg-white text-black"
-                                        : "border-border bg-background text-foreground"
-                                    } ${row.card_installments_count === 1 ? "opacity-50" : ""}`}
-                                  >
-                                    {prettyInstallments}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                            <span className="shrink-0 font-mono text-sm font-bold whitespace-nowrap">
-                              {formatCents(row.price, intlLocale)}
-                            </span>
+                                aria-label={
+                                  isPt
+                                    ? `Anexos (${row.attachments_count})`
+                                    : `Attachments (${row.attachments_count})`
+                                }
+                                className="inline-flex shrink-0 items-center opacity-75"
+                              >
+                                <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                              </SafeLink>
+                            )}
                           </div>
-                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-current/10 pt-2">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <CategoryPopoverCell categories={row.categories} />
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs opacity-85">
+                            <div className="flex items-center gap-1.5">
+                              <span>{formatShorterDate(row.installment_date, locale)}</span>
+                              <span>{row.installment_time}</span>
+                            </div>
+                            <div className="ml-auto flex items-center gap-1.5">
+                              <span
+                                className={`inline-flex h-5 items-center rounded-sm border px-1.5 font-mono text-[11px] font-semibold leading-none ${
+                                  isColoured
+                                    ? "border-black/30 bg-white text-black"
+                                    : "border-border bg-background text-foreground"
+                                } ${row.card_installments_count === 1 ? "opacity-50" : ""}`}
+                              >
+                                {prettyInstallments}
+                              </span>
+                              {!isBx && (
+                                <SafeLink
+                                  to={`/card-transactions?user_card_id=${row.user_card_id}`}
+                                  className="inline-flex h-5 shrink-0 items-center rounded border border-sky-700/40 bg-sky-700 px-1.5 text-[11px] font-semibold leading-none text-white"
+                                >
+                                  {row.user_card_name}
+                                </SafeLink>
+                              )}
+                            </div>
+                          </div>
+
+                          {row.categories.length > 0 && (
+                            <div className="flex max-w-full min-w-0 items-center justify-start">
+                              <CategoryPopoverCell categories={row.categories} align="start" />
+                            </div>
+                          )}
+
+                          {row.entities.length > 0 && (
+                            <div className="flex max-w-full min-w-0 items-center justify-start">
                               <EntityPopoverCell
                                 entities={row.entities}
                                 userCardId={isBx ? Number(filterCardId) : undefined}
+                                align="start"
                               />
                             </div>
-                            <CardInstallmentRowActions
-                              txId={row.card_transaction_id}
-                              description={row.description}
-                              userCardId={isBx ? filterCardId : undefined}
-                              onDelete={() => setDeleteTarget(row)}
+                          )}
+
+                          <div className="flex items-center justify-between gap-2 border-t border-current/10 pt-2.5">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${row.description} ${row.number}/${row.card_installments_count}`}
+                              checked={checked}
+                              onChange={(e) =>
+                                toggleCheckedRow(
+                                  row,
+                                  e.target.checked,
+                                  (e.nativeEvent as MouseEvent).shiftKey ?? false,
+                                )
+                              }
+                              className="h-7 w-7 shrink-0 cursor-pointer rounded-md border border-border bg-background/90 accent-primary"
                             />
+                            <div className="ml-auto shrink-0">
+                              <CardInstallmentRowActions
+                                txId={row.card_transaction_id}
+                                description={row.description}
+                                userCardId={isBx ? filterCardId : undefined}
+                                onDelete={() => setDeleteTarget(row)}
+                              />
+                            </div>
                           </div>
                         </div>
                       );

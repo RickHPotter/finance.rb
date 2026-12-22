@@ -44,6 +44,7 @@ import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateCategoryName, translateErrorKey } from "@/lib/i18n";
 import { formatCents, formatShorterDate, todayIsoDate } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
+import { useIsMobile } from "@/lib/use-is-mobile";
 import type { InvestmentDto } from "@/types/generated/InvestmentDto";
 import type { ReconciliationPlanDto } from "@/types/generated/ReconciliationPlanDto";
 
@@ -102,6 +103,7 @@ export function PiggyBanksPage({
   investmentId?: number;
 } = {}) {
   const { locale, me } = useAuth();
+  const isMobile = useIsMobile();
   const isPt = locale === "pt-BR";
   const t = getTranslations(locale);
   const intlLocale = isPt ? "pt-BR" : "en-US";
@@ -1225,7 +1227,7 @@ export function PiggyBanksPage({
             }}
           />
         ) : (
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="hidden flex-wrap items-center justify-end gap-2 md:flex">
             {periodGridRightButtons}
           </div>
         )}
@@ -1266,6 +1268,18 @@ export function PiggyBanksPage({
             selectedCountLabel={(n) => (isPt ? `${n} selecionados` : `${n} selected`)}
           />
 
+          {isMobile && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-9"
+              onClick={() => setPbModalOpen(true)}
+            >
+              <Scale className="h-3.5 w-3.5" />
+              <span>{isPt ? "Cofrinhos & Conciliar" : "Piggy Banks & Reconcile"}</span>
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -1292,12 +1306,107 @@ export function PiggyBanksPage({
             return (
               <fieldset
                 key={group.monthYear}
-                className="rounded-lg border border-border bg-card/40 p-3"
+                className="min-w-0 rounded-lg border border-border bg-card/40 p-2 sm:p-3"
               >
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <MonthYearHeader periodLabel={periodLabel} totalCents={group.totalCents} />
                 </div>
 
+                {isMobile ? (
+                  <div className="space-y-3">
+                    {group.rows.map((inv) => {
+                      const desc = inv.description || inv.investment_type_name;
+                      return (
+                        <div
+                          key={inv.id}
+                          data-tx-row
+                          style={invRowStyle}
+                          className={`overflow-hidden rounded-xl border border-border p-4 shadow-sm ${
+                            isInvColoured ? "" : "bg-card"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2.5">
+                            <div className="min-w-0 flex-1 space-y-1.5">
+                              <SafeLink
+                                to={`/piggy-banks/${inv.id}/edit`}
+                                title={desc}
+                                className="block min-w-0 truncate text-[15px] leading-snug font-semibold underline underline-offset-2"
+                              >
+                                {desc}
+                              </SafeLink>
+                              <div className="flex flex-wrap items-center gap-1.5 text-xs opacity-85">
+                                <span className="font-mono">{formatShorterDate(inv.date, locale)}</span>
+                              </div>
+                            </div>
+                            <span className="shrink-0 font-mono text-[15px] font-bold whitespace-nowrap">
+                              {formatCents(inv.price, intlLocale)}
+                            </span>
+                          </div>
+                          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                            <SafeLink
+                              to={`/piggy-banks/new?next_day=1&chain_mode=duplicate&user_bank_account_id=${inv.user_bank_account_id}&investment_type_id=${inv.investment_type_id}`}
+                              title={
+                                isPt ? "Duplicar para o próximo dia" : "Next-day duplicate"
+                              }
+                              className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-semibold ${
+                                isInvColoured
+                                  ? "border-black/25 bg-white/85 text-black"
+                                  : "border-emerald-700/40 bg-emerald-700 text-white"
+                              }`}
+                            >
+                              {inv.user_bank_account_name}
+                            </SafeLink>
+                            <span className="inline-flex items-center rounded-sm bg-zinc-800 px-2 py-0.5 text-[11px] font-semibold uppercase text-white">
+                              {inv.investment_type_name}
+                            </span>
+                          </div>
+                          <div className="mt-3 flex items-center justify-end gap-1 border-t border-current/10 pt-2.5">
+                            <SafeLink
+                              to={`/piggy-banks/${inv.id}`}
+                              className={ACTION_ICON_BTN}
+                              aria-label={`Show ${desc}`}
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </SafeLink>
+                            <SafeLink
+                              to={`/piggy-banks/new?duplicate_from=${inv.id}`}
+                              className={ACTION_ICON_BTN}
+                              aria-label={`Duplicate ${desc}`}
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                            </SafeLink>
+                            {inv.piggy_bank_return_cash_transaction_id && (
+                              <button
+                                type="button"
+                                className={ACTION_ICON_BTN}
+                                aria-label={`Reconcile ${desc}`}
+                                onClick={() => {
+                                  const retId = inv.piggy_bank_return_cash_transaction_id!;
+                                  setReconcileReturnId(retId);
+                                  setObservedNet(
+                                    inv.piggy_bank_return_price ?? Math.abs(inv.price),
+                                  );
+                                  setPbModalOpen(true);
+                                  previewMutation.mutate(retId);
+                                }}
+                              >
+                                <Scale className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(inv)}
+                              aria-label={`Delete ${desc}`}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-red-200 bg-background/90 text-red-700 shadow-2xs transition-colors hover:border-red-600 hover:bg-red-600 hover:text-white dark:border-red-900/60 dark:text-red-400"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
                 <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-xs">
                   <table className="w-full border-collapse text-sm">
                     <thead>
@@ -1420,6 +1529,7 @@ export function PiggyBanksPage({
                     </tbody>
                   </table>
                 </div>
+                )}
               </fieldset>
             );
           })}
