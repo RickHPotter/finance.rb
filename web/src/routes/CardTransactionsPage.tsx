@@ -54,6 +54,7 @@ import {
   TransactionAttachmentsSection,
   TransactionLineItemsSection,
 } from "@/components/ShowDashboard";
+import { syncDraftExchangesForDuplicate } from "@/components/transaction-form/EntityExchangeModal";
 import {
   TransactionAllocationsAndSplit,
   type DraftEntityExchange,
@@ -229,6 +230,7 @@ export function CardTransactionsPage({
   const [splitMode, setSplitMode] = useState(false);
   const [draftLineItems, setDraftLineItems] = useState<DraftLineItem[]>([]);
   const [draftExchanges, setDraftExchanges] = useState<Record<number, DraftEntityExchange>>({});
+  const [hydratedExchangeVersion, setHydratedExchangeVersion] = useState(0);
   const [installmentPriceOverrides, setInstallmentPriceOverrides] = useState<Record<string, number>>({});
   const [installmentDateOverrides, setInstallmentDateOverrides] = useState<Record<string, string>>({});
   const [installmentPeriodOverrides, setInstallmentPeriodOverrides] = useState<
@@ -384,6 +386,7 @@ export function CardTransactionsPage({
       items.length > 0
     ) {
       const etByLineItem = showLineItemExchangesQuery.data ?? {};
+      const isDuplicateHydration = view === "new" && initialParams.duplicateFrom !== undefined;
       setSplitMode(true);
       setDraftLineItems(
         items.map((item, idx) => {
@@ -410,8 +413,8 @@ export function CardTransactionsPage({
                       date: ex.date.split("T")[0] || ex.date,
                       month: ex.month,
                       year: ex.year,
-                      paid: Boolean(ex.cash_transaction_paid),
-                      locked: Boolean(ex.cash_transaction_paid),
+                      paid: isDuplicateHydration ? false : Boolean(ex.cash_transaction_paid),
+                      locked: isDuplicateHydration ? false : Boolean(ex.cash_transaction_paid),
                     })),
                   }
                 : undefined,
@@ -427,14 +430,20 @@ export function CardTransactionsPage({
       (view === "edit" || (view === "new" && initialParams.duplicateFrom !== undefined)) &&
       ets.length > 0
     ) {
+      const isDuplicateHydration = view === "new" && initialParams.duplicateFrom !== undefined;
       const map: Record<number, DraftEntityExchange> = {};
       for (const et of ets) {
         if (et.exchanges.length > 0 || et.price_to_be_returned !== 0) {
+          const firstBound = et.exchanges[0]?.bound_type === "card_bound" ? "card_bound" : "standalone";
+          const firstType =
+            et.exchanges[0]?.exchange_type === "non_monetary" ? "non_monetary" : "monetary";
           map[et.entity_id] = {
             entity_id: et.entity_id,
             price: et.price,
             price_to_be_returned: et.price_to_be_returned,
             loan_return_percentage: et.loan_return_percentage,
+            default_bound_type: firstBound,
+            default_exchange_type: firstType,
             exchanges: et.exchanges.map((ex) => ({
               bound_type: ex.bound_type === "card_bound" ? "card_bound" : "standalone",
               exchange_type: ex.exchange_type === "non_monetary" ? "non_monetary" : "monetary",
@@ -442,13 +451,16 @@ export function CardTransactionsPage({
               date: ex.date.split("T")[0] || ex.date,
               month: ex.month,
               year: ex.year,
-              paid: Boolean(ex.cash_transaction_paid),
-              locked: Boolean(ex.cash_transaction_paid),
+              paid: isDuplicateHydration ? false : Boolean(ex.cash_transaction_paid),
+              locked: isDuplicateHydration ? false : Boolean(ex.cash_transaction_paid),
             })),
           };
         }
       }
       setDraftExchanges(map);
+      if (isDuplicateHydration) {
+        setHydratedExchangeVersion((v) => v + 1);
+      }
     }
   }, [showExchangesQuery.data, view, initialParams.duplicateFrom]);
 
@@ -530,6 +542,59 @@ export function CardTransactionsPage({
   const activeFormCardId = formCardId ? Number(formCardId) : (cards[0]?.id ?? 0);
   const selectedFormCard = cards.find((c) => c.id === activeFormCardId);
   const isFormNonCredit = selectedFormCard ? selectedFormCard.card_kind !== "credit" : false;
+  const hasExchangeCategorySelected = categories.some(
+    (c) =>
+      c.built_in &&
+      c.category_name.toUpperCase() === "EXCHANGE" &&
+      formCategoryIds.includes(String(c.id)),
+  );
+  const formEntityIdsKey = formEntityIds.join(",");
+
+  useEffect(() => {
+    if (view !== "new" || initialParams.duplicateFrom === undefined || splitMode) return;
+    if (!hasExchangeCategorySelected) return;
+    const selectedIds = formEntityIdsKey
+      .split(",")
+      .map(Number)
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (selectedIds.length === 0) return;
+    const effectiveInstallments = isFormNonCredit ? 1 : Math.max(1, Number(installmentsCount) || 1);
+    const firstDraft = buildInstallmentDrafts({
+      priceCents,
+      installmentsCount: effectiveInstallments,
+      date,
+      isNonCredit: isFormNonCredit,
+      dueDateDay: selectedFormCard?.due_date_day,
+      daysUntilDueDate: selectedFormCard?.days_until_due_date,
+    })[0];
+    setDraftExchanges((prev) =>
+      syncDraftExchangesForDuplicate({
+        prev,
+        selectedEntityIds: selectedIds,
+        parentPriceCents: priceCents,
+        installmentsCount: effectiveInstallments,
+        defaultDate: date,
+        firstBillingDate: firstDraft?.date,
+        cardDueDateDay: selectedFormCard?.due_date_day ?? null,
+        isCardTransaction: true,
+        isNonCreditCard: isFormNonCredit,
+      }),
+    );
+  }, [
+    view,
+    initialParams.duplicateFrom,
+    splitMode,
+    hasExchangeCategorySelected,
+    formEntityIdsKey,
+    priceCents,
+    installmentsCount,
+    date,
+    formCardId,
+    isFormNonCredit,
+    selectedFormCard?.due_date_day,
+    selectedFormCard?.days_until_due_date,
+    hydratedExchangeVersion,
+  ]);
 
   const indexData = indexQuery.data;
   const installmentRows = Array.isArray(indexData?.rows) ? indexData.rows : [];

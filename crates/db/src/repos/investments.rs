@@ -10,7 +10,10 @@ use crate::repos::audits::{
     GraphSnapshotItem, record_graph_diff_audit_tx, snapshot_cash_tx_graph_tx, snapshot_row_tx,
 };
 use crate::repos::card_transactions::MonthYearCount;
-use crate::repos::cash_transactions::recalculate_context_balances_tx;
+use crate::repos::cash_transactions::{
+    collect_tx_allocation_ids_tx, recalculate_context_balances_tx, sync_cash_tx_rollups_tx,
+    sync_category_and_entity_rollups_tx, sync_user_bank_account_counters_tx,
+};
 use crate::types::cents_to_pg;
 
 #[derive(Debug, Clone, FromRow)]
@@ -477,6 +480,13 @@ async fn refresh_or_destroy_investment_rollup_tx(
     .await?;
 
     if count == 0 {
+        let meta: Option<(i64, Option<i64>)> = sqlx::query_as(
+            "SELECT user_id, user_bank_account_id FROM cash_transactions WHERE id = $1 LIMIT 1",
+        )
+        .bind(cash_tx_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+        let (cats, ents) = collect_tx_allocation_ids_tx(tx, "CashTransaction", cash_tx_id).await?;
         sqlx::query(
             "DELETE FROM category_transactions \
              WHERE transactable_type = 'CashTransaction' AND transactable_id = $1",
@@ -502,6 +512,12 @@ async fn refresh_or_destroy_investment_rollup_tx(
             .bind(cash_tx_id)
             .execute(&mut **tx)
             .await?;
+        if let Some((uid, bank_opt)) = meta {
+            sync_category_and_entity_rollups_tx(tx, uid, &cats, &ents).await?;
+            if let Some(bid) = bank_opt {
+                sync_user_bank_account_counters_tx(tx, bid).await?;
+            }
+        }
         return Ok(());
     }
 
@@ -534,6 +550,16 @@ async fn refresh_or_destroy_investment_rollup_tx(
     .bind(cash_tx_id)
     .execute(&mut **tx)
     .await?;
+
+    if let Some(uid) = sqlx::query_scalar::<_, i64>(
+        "SELECT user_id FROM cash_transactions WHERE id = $1 LIMIT 1",
+    )
+    .bind(cash_tx_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    {
+        sync_cash_tx_rollups_tx(tx, uid, cash_tx_id, &[], &[], &[]).await?;
+    }
 
     Ok(())
 }

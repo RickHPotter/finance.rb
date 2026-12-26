@@ -902,3 +902,156 @@ async fn slice1_card_time_propagation_unaccent_search_and_reference_create_audit
 
     cleanup(&pool, seeded.user_id).await;
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn category_and_entity_rollups_stay_in_sync_for_exchange_card_tx_lifecycle() {
+    let config = test_config();
+    let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
+    let seeded = seed_user_with_cards(&pool, &config.jwt_secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+
+    let ex_cat_id: i64 = sqlx::query_scalar(
+        "INSERT INTO categories (user_id, category_name, built_in, active, created_at, updated_at) \
+         VALUES ($1, 'EXCHANGE', true, true, NOW(), NOW()) RETURNING id",
+    )
+    .bind(seeded.user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let ent_id: i64 = sqlx::query_scalar(
+        "INSERT INTO entities (user_id, entity_name, built_in, created_at, updated_at) \
+         VALUES ($1, 'LALA', false, NOW(), NOW()) RETURNING id",
+    )
+    .bind(seeded.user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    // 1. Create CardTransaction with EXCHANGE category + entity + 2-installment exchange
+    let (cr_status, created) = post_json(
+        &app,
+        "/api/v1/card_transactions",
+        &seeded.token,
+        serde_json::json!({
+            "user_card_id": seeded.credit_card_id,
+            "description": "99POP",
+            "date": "2027-01-10T14:00",
+            "price": -1600,
+            "installments_count": 2,
+            "category_ids": [ex_cat_id],
+            "entity_ids": [ent_id]
+        }),
+    )
+    .await;
+    assert_eq!(cr_status, StatusCode::CREATED);
+    let tx_id = created["transaction"]["id"].as_i64().unwrap();
+
+    let (ex_status, _ex_body) = post_json(
+        &app,
+        "/api/v1/entity_transactions",
+        &seeded.token,
+        serde_json::json!({
+            "transactable_type": "CardTransaction",
+            "transactable_id": tx_id,
+            "entity_id": ent_id,
+            "price": 1600,
+            "price_to_be_returned": 1600,
+            "exchanges": [
+                {
+                    "bound_type": "card_bound",
+                    "exchange_type": "monetary",
+                    "price": 800,
+                    "date": "2027-02-08",
+                    "month": 2,
+                    "year": 2027
+                },
+                {
+                    "bound_type": "card_bound",
+                    "exchange_type": "monetary",
+                    "price": 800,
+                    "date": "2027-03-08",
+                    "month": 3,
+                    "year": 2027
+                }
+            ]
+        }),
+    )
+    .await;
+    assert!(ex_status.is_success(), "expected exchange upsert success, got {ex_status}");
+
+    // Check cached EXCHANGE category & entity card rollups
+    let (cat_card_cnt, cat_card_tot): (i32, i32) = sqlx::query_as(
+        "SELECT card_transactions_count, card_transactions_total FROM categories WHERE id = $1",
+    )
+    .bind(ex_cat_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((cat_card_cnt, cat_card_tot), (1, -1600));
+
+    let (ret_cash_cnt, ret_cash_tot): (i32, i32) = sqlx::query_as(
+        "SELECT cash_transactions_count, cash_transactions_total FROM categories \
+         WHERE user_id = $1 AND category_name = 'EXCHANGE RETURN' LIMIT 1",
+    )
+    .bind(seeded.user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((ret_cash_cnt, ret_cash_tot), (2, 1600));
+
+    let (ent_card_cnt, ent_card_tot, ent_cash_cnt, ent_cash_tot): (i32, i32, i32, i32) = sqlx::query_as(
+        "SELECT card_transactions_count, card_transactions_total, cash_transactions_count, cash_transactions_total \
+         FROM entities WHERE id = $1",
+    )
+    .bind(ent_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((ent_card_cnt, ent_card_tot), (1, -1600));
+    assert_eq!((ent_cash_cnt, ent_cash_tot), (2, 1600));
+
+    // 2. Delete CardTransaction -> all rollups return to 0
+    let del_req = Request::builder()
+        .method("DELETE")
+        .uri(format!("/api/v1/card_transactions/{tx_id}"))
+        .header("authorization", format!("Bearer {}", seeded.token))
+        .body(Body::empty())
+        .unwrap();
+    let del_resp = app.clone().oneshot(del_req).await.unwrap();
+    assert_eq!(del_resp.status(), StatusCode::NO_CONTENT);
+
+    let (cat_cnt_after, cat_tot_after): (i32, i32) = sqlx::query_as(
+        "SELECT card_transactions_count, card_transactions_total FROM categories WHERE id = $1",
+    )
+    .bind(ex_cat_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((cat_cnt_after, cat_tot_after), (0, 0));
+
+    let (ret_cnt_after, ret_tot_after): (i32, i32) = sqlx::query_as(
+        "SELECT cash_transactions_count, cash_transactions_total FROM categories \
+         WHERE user_id = $1 AND category_name = 'EXCHANGE RETURN' LIMIT 1",
+    )
+    .bind(seeded.user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((ret_cnt_after, ret_tot_after), (0, 0));
+
+    let (ent_card_cnt_after, ent_card_tot_after, ent_cash_cnt_after, ent_cash_tot_after): (i32, i32, i32, i32) = sqlx::query_as(
+        "SELECT card_transactions_count, card_transactions_total, cash_transactions_count, cash_transactions_total \
+         FROM entities WHERE id = $1",
+    )
+    .bind(ent_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (ent_card_cnt_after, ent_card_tot_after, ent_cash_cnt_after, ent_cash_tot_after),
+        (0, 0, 0, 0)
+    );
+
+    cleanup(&pool, seeded.user_id).await;
+}

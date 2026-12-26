@@ -221,11 +221,31 @@ pub async fn replace_line_items_for_tx(
         detail: "audit metadata overflow",
     })?;
 
-    let touched_cats = match execute_replace_line_items_tx(&mut tx, user_id, context_id, &input, &resolved, op.id).await? {
+    let (before_cats, before_ents) =
+        crate::repos::cash_transactions::collect_tx_allocation_ids_tx(
+            &mut tx,
+            &input.transactable_type,
+            input.transactable_id,
+        )
+        .await?;
+    let mut touched_cats = match execute_replace_line_items_tx(&mut tx, user_id, context_id, &input, &resolved, op.id).await? {
         Ok(cats) => cats,
         Err(e) => return Ok(Err(e)),
     };
-    refresh_category_rollup_stats_tx(&mut tx, &touched_cats).await?;
+    touched_cats.extend(before_cats);
+    let mut touched_ents = before_ents;
+    for alloc in &resolved {
+        if let Some(eid) = alloc.entity_id {
+            touched_ents.push(eid);
+        }
+    }
+    crate::repos::cash_transactions::sync_category_and_entity_rollups_tx(
+        &mut tx,
+        user_id,
+        &touched_cats,
+        &touched_ents,
+    )
+    .await?;
     recalculate_context_balances_tx(&mut tx, context_id).await?;
     tx.commit().await?;
 

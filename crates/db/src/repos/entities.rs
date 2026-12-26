@@ -522,23 +522,43 @@ pub(crate) async fn refresh_entity_aggregates_tx(
     sqlx::query(
         "UPDATE entities SET \
             card_transactions_count = ( \
-                SELECT COUNT(*)::integer FROM entity_transactions et \
-                WHERE et.entity_id = $1 AND et.transactable_type = 'CardTransaction' \
+                (SELECT COUNT(*)::integer FROM entity_transactions et \
+                 WHERE et.entity_id = $1 AND et.transactable_type = 'CardTransaction') + \
+                (SELECT COUNT(DISTINCT li.transactable_id)::integer FROM entity_transactions et \
+                 INNER JOIN line_items li ON li.id = et.transactable_id \
+                 WHERE et.entity_id = $1 AND et.transactable_type = 'LineItem' AND li.transactable_type = 'CardTransaction') \
             ), \
-            card_transactions_total = COALESCE(( \
-                SELECT SUM(ct.price)::integer FROM entity_transactions et \
-                INNER JOIN card_transactions ct ON ct.id = et.transactable_id \
-                WHERE et.entity_id = $1 AND et.transactable_type = 'CardTransaction' \
-            ), 0), \
+            card_transactions_total = ( \
+                COALESCE(( \
+                    SELECT SUM(ct.price)::integer FROM entity_transactions et \
+                    INNER JOIN card_transactions ct ON ct.id = et.transactable_id \
+                    WHERE et.entity_id = $1 AND et.transactable_type = 'CardTransaction' \
+                ), 0) + \
+                COALESCE(( \
+                    SELECT SUM(li.price)::integer FROM entity_transactions et \
+                    INNER JOIN line_items li ON li.id = et.transactable_id \
+                    WHERE et.entity_id = $1 AND et.transactable_type = 'LineItem' AND li.transactable_type = 'CardTransaction' \
+                ), 0) \
+            ), \
             cash_transactions_count = ( \
-                SELECT COUNT(*)::integer FROM entity_transactions et \
-                WHERE et.entity_id = $1 AND et.transactable_type = 'CashTransaction' \
+                (SELECT COUNT(*)::integer FROM entity_transactions et \
+                 WHERE et.entity_id = $1 AND et.transactable_type = 'CashTransaction') + \
+                (SELECT COUNT(DISTINCT li.transactable_id)::integer FROM entity_transactions et \
+                 INNER JOIN line_items li ON li.id = et.transactable_id \
+                 WHERE et.entity_id = $1 AND et.transactable_type = 'LineItem' AND li.transactable_type = 'CashTransaction') \
             ), \
-            cash_transactions_total = COALESCE(( \
-                SELECT SUM(ct.price)::integer FROM entity_transactions et \
-                INNER JOIN cash_transactions ct ON ct.id = et.transactable_id \
-                WHERE et.entity_id = $1 AND et.transactable_type = 'CashTransaction' \
-            ), 0), \
+            cash_transactions_total = ( \
+                COALESCE(( \
+                    SELECT SUM(ct.price)::integer FROM entity_transactions et \
+                    INNER JOIN cash_transactions ct ON ct.id = et.transactable_id \
+                    WHERE et.entity_id = $1 AND et.transactable_type = 'CashTransaction' \
+                ), 0) + \
+                COALESCE(( \
+                    SELECT SUM(li.price)::integer FROM entity_transactions et \
+                    INNER JOIN line_items li ON li.id = et.transactable_id \
+                    WHERE et.entity_id = $1 AND et.transactable_type = 'LineItem' AND li.transactable_type = 'CashTransaction' \
+                ), 0) \
+            ), \
             updated_at = NOW() \
          WHERE id = $1 AND user_id = $2",
     )

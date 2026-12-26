@@ -18,7 +18,9 @@ use crate::repos::audits::{
 };
 use crate::repos::cards_and_banks::{ReferenceRecord, UserCardRecord};
 use crate::repos::cash_transactions::{
-    default_paid_for_date, recalculate_context_balances_tx, validate_description,
+    collect_tx_allocation_ids_tx, default_paid_for_date, recalculate_context_balances_tx,
+    sync_card_tx_rollups_tx, sync_cash_tx_rollups_tx, sync_category_and_entity_rollups_tx,
+    sync_user_bank_account_counters_tx, validate_description,
 };
 use crate::repos::exchanges::fetch_exchanges_for_et_tx;
 use crate::types::cents_to_pg;
@@ -504,6 +506,7 @@ pub async fn create_card_transaction(
         recalculate_context_balances_tx(&mut tx, context_id).await?;
     }
     sync_user_card_counters_tx(&mut tx, card.id).await?;
+    sync_card_tx_rollups_tx(&mut tx, user_id, parent.id, &[], &[]).await?;
     let after_graph = snapshot_card_tx_graph_tx(&mut tx, parent.id).await?;
     record_graph_diff_audit_tx(
         &mut tx,
@@ -867,6 +870,8 @@ pub async fn update_card_transaction(
         }
     }
 
+    let (before_cats, before_ents) =
+        collect_tx_allocation_ids_tx(&mut tx, "CardTransaction", existing.id).await?;
     replace_card_allocations_tx(
         &mut tx,
         existing.id,
@@ -896,6 +901,7 @@ pub async fn update_card_transaction(
         touched_cash_ids,
     )
     .await?;
+    sync_card_tx_rollups_tx(&mut tx, user_id, existing.id, &before_cats, &before_ents).await?;
     let after_graph = snapshot_card_tx_graph_tx(&mut tx, existing.id).await?;
     record_graph_diff_audit_tx(
         &mut tx,
@@ -1484,6 +1490,25 @@ pub async fn delete_card_transaction(
         }
     }
 
+    let (mut before_cats, mut before_ents) =
+        collect_tx_allocation_ids_tx(&mut tx, "CardTransaction", parent.id).await?;
+    let mut before_banks = BTreeSet::new();
+    for &ex_cash_id in &exchange_cash_ids {
+        let (ec, ee) = collect_tx_allocation_ids_tx(&mut tx, "CashTransaction", ex_cash_id).await?;
+        before_cats.extend(ec);
+        before_ents.extend(ee);
+        if let Some(bid) = sqlx::query_scalar::<_, Option<i64>>(
+            "SELECT user_bank_account_id FROM cash_transactions WHERE id = $1 LIMIT 1",
+        )
+        .bind(ex_cash_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .flatten()
+        {
+            before_banks.insert(bid);
+        }
+    }
+
     emit_destroy_notifications_for_card_tx(
         &mut tx,
         user_id,
@@ -1513,6 +1538,10 @@ pub async fn delete_card_transaction(
 
     recalculate_context_balances_tx(&mut tx, context_id).await?;
     sync_user_card_counters_tx(&mut tx, parent.user_card_id).await?;
+    sync_category_and_entity_rollups_tx(&mut tx, user_id, &before_cats, &before_ents).await?;
+    for bid in before_banks {
+        sync_user_bank_account_counters_tx(&mut tx, bid).await?;
+    }
     record_graph_diff_audit_tx(
         &mut tx,
         user_id,
@@ -2166,6 +2195,14 @@ pub(crate) async fn refresh_projection_cash_transaction_tx(
     .await?;
 
     if linked.is_empty() {
+        let (cats, ents) = collect_tx_allocation_ids_tx(tx, "CashTransaction", cash_tx_id).await?;
+        let bank_id = sqlx::query_scalar::<_, Option<i64>>(
+            "SELECT user_bank_account_id FROM cash_transactions WHERE id = $1 LIMIT 1",
+        )
+        .bind(cash_tx_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .flatten();
         sqlx::query(
             "DELETE FROM category_transactions WHERE transactable_type = 'CashTransaction' AND transactable_id = $1",
         )
@@ -2188,6 +2225,10 @@ pub(crate) async fn refresh_projection_cash_transaction_tx(
             .bind(cash_tx_id)
             .execute(&mut **tx)
             .await?;
+        sync_category_and_entity_rollups_tx(tx, card.user_id, &cats, &ents).await?;
+        if let Some(bid) = bank_id {
+            sync_user_bank_account_counters_tx(tx, bid).await?;
+        }
         return Ok(());
     }
 
@@ -2233,6 +2274,7 @@ pub(crate) async fn refresh_projection_cash_transaction_tx(
     .execute(&mut **tx)
     .await?;
 
+    sync_cash_tx_rollups_tx(tx, card.user_id, cash_tx_id, &[], &[], &[]).await?;
     Ok(())
 }
 
@@ -3270,6 +3312,7 @@ pub async fn pay_card_in_advance(
     refresh_projection_cash_transaction_tx(&mut tx, &card, projection_cash_id).await?;
     recalculate_context_balances_tx(&mut tx, context_id).await?;
     sync_user_card_counters_tx(&mut tx, card.id).await?;
+    sync_card_tx_rollups_tx(&mut tx, user_id, parent.id, &[], &[]).await?;
     let after_graph = snapshot_card_tx_graph_tx(&mut tx, parent.id).await?;
     record_graph_diff_audit_tx(
         &mut tx,

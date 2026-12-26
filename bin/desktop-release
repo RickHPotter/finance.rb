@@ -257,7 +257,73 @@ android_missing() {
   return 0
 }
 
+ensure_android_keystore() {
+  local keystore_dir="${ANDROID_KEYSTORE_DIR:-${HOME}/.config/finance-android}"
+  local keystore_path="${ANDROID_KEYSTORE_PATH:-${keystore_dir}/release.keystore}"
+  local env_file="${keystore_dir}/keystore.env"
+
+  mkdir -p "${keystore_dir}"
+  chmod 700 "${keystore_dir}"
+
+  if [[ -f "${env_file}" ]]; then
+    # shellcheck disable=SC1090
+    source "${env_file}"
+  fi
+
+  ANDROID_KEYSTORE_PATH="${keystore_path}"
+  ANDROID_KEYSTORE_ALIAS="${ANDROID_KEYSTORE_ALIAS:-finance-release}"
+
+  if [[ ! -f "${ANDROID_KEYSTORE_PATH}" ]]; then
+    local keytool_bin
+    keytool_bin="$(command -v keytool || true)"
+    if [[ -z "${keytool_bin}" && -n "${JAVA_HOME:-}" && -x "${JAVA_HOME}/bin/keytool" ]]; then
+      keytool_bin="${JAVA_HOME}/bin/keytool"
+    fi
+    if [[ -z "${keytool_bin}" ]]; then
+      echo "ERROR: keytool not found; install JDK 17+ to generate Android release keystore." >&2
+      exit 1
+    fi
+
+    if [[ -z "${ANDROID_KEYSTORE_PASS:-}" ]]; then
+      if command -v openssl >/dev/null 2>&1; then
+        ANDROID_KEYSTORE_PASS="$(openssl rand -hex 24)"
+      else
+        ANDROID_KEYSTORE_PASS="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)"
+      fi
+    fi
+    ANDROID_KEY_PASS="${ANDROID_KEY_PASS:-${ANDROID_KEYSTORE_PASS}}"
+
+    echo "Generating persistent Android release keystore at ${ANDROID_KEYSTORE_PATH}..."
+    "${keytool_bin}" -genkeypair -v \
+      -storetype PKCS12 \
+      -keystore "${ANDROID_KEYSTORE_PATH}" \
+      -alias "${ANDROID_KEYSTORE_ALIAS}" \
+      -keyalg RSA \
+      -keysize 2048 \
+      -validity 10000 \
+      -storepass "${ANDROID_KEYSTORE_PASS}" \
+      -keypass "${ANDROID_KEY_PASS}" \
+      -dname "CN=Finance, OU=Mobile, O=30fev, L=Unknown, S=Unknown, C=BR"
+
+    chmod 600 "${ANDROID_KEYSTORE_PATH}"
+    umask 077
+    cat > "${env_file}" <<EOF
+ANDROID_KEYSTORE_PASS='${ANDROID_KEYSTORE_PASS}'
+ANDROID_KEY_PASS='${ANDROID_KEY_PASS}'
+ANDROID_KEYSTORE_ALIAS='${ANDROID_KEYSTORE_ALIAS}'
+EOF
+    chmod 600 "${env_file}"
+  elif [[ -z "${ANDROID_KEYSTORE_PASS:-}" ]]; then
+    echo "ERROR: Keystore exists at ${ANDROID_KEYSTORE_PATH}, but ANDROID_KEYSTORE_PASS is not set (missing ${env_file})." >&2
+    exit 1
+  fi
+
+  ANDROID_KEY_PASS="${ANDROID_KEY_PASS:-${ANDROID_KEYSTORE_PASS}}"
+  export ANDROID_KEYSTORE_PATH ANDROID_KEYSTORE_ALIAS ANDROID_KEYSTORE_PASS ANDROID_KEY_PASS
+}
+
 build_android_local() {
+  resolve_android_env
   local missing_out=""
   if ! missing_out="$(android_missing)"; then
     if [[ "${IF_AVAILABLE}" == "true" ]]; then
@@ -274,13 +340,57 @@ build_android_local() {
     exit 1
   fi
 
+  local build_tools_dir
+  build_tools_dir="$(find "${ANDROID_HOME}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1 || true)"
+  if [[ -z "${build_tools_dir}" || ! -x "${build_tools_dir}/zipalign" || ! -x "${build_tools_dir}/apksigner" ]]; then
+    echo "ERROR: zipalign/apksigner not found under ${ANDROID_HOME}/build-tools/." >&2
+    exit 1
+  fi
+
+  ensure_android_keystore
+
   local out_dir="${OUT_ROOT}/android"
   mkdir -p "${out_dir}"
   rm -f "${out_dir}"/*.apk
   echo "Building Android APK (Tauri v2) for API=${API_BASE_URL}..."
   VITE_API_BASE_URL="${API_BASE_URL}" cargo tauri android build --apk
 
-  find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -exec cp -f {} "${out_dir}/" \; 2>/dev/null || true
+  local unsigned_apk
+  unsigned_apk="$(find src-tauri/gen/android/app/build/outputs/apk -name 'app-universal-release-unsigned.apk' | head -n 1 || true)"
+  if [[ -z "${unsigned_apk}" ]]; then
+    unsigned_apk="$(find src-tauri/gen/android/app/build/outputs/apk -name '*-unsigned.apk' | head -n 1 || true)"
+  fi
+  if [[ -z "${unsigned_apk}" ]]; then
+    echo "ERROR: Could not find unsigned release APK under src-tauri/gen/android/app/build/outputs/apk." >&2
+    exit 1
+  fi
+
+  local app_version="0.1.0"
+  if [[ -f "src-tauri/tauri.conf.json" ]]; then
+    app_version="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' src-tauri/tauri.conf.json | head -n 1 || true)"
+    app_version="${app_version:-0.1.0}"
+  fi
+
+  local aligned_apk
+  aligned_apk="$(mktemp --suffix=.apk)"
+  local signed_apk="${out_dir}/Finance_${app_version}_universal.apk"
+
+  echo "Zipaligning and signing APK -> ${signed_apk}..."
+  "${build_tools_dir}/zipalign" -f -p 4 "${unsigned_apk}" "${aligned_apk}"
+  "${build_tools_dir}/apksigner" sign \
+    --ks "${ANDROID_KEYSTORE_PATH}" \
+    --ks-key-alias "${ANDROID_KEYSTORE_ALIAS}" \
+    --ks-pass "env:ANDROID_KEYSTORE_PASS" \
+    --key-pass "env:ANDROID_KEY_PASS" \
+    --v1-signing-enabled true \
+    --v2-signing-enabled true \
+    --v3-signing-enabled true \
+    --out "${signed_apk}" \
+    "${aligned_apk}"
+  rm -f "${aligned_apk}"
+
+  echo "Verifying APK signature..."
+  "${build_tools_dir}/apksigner" verify --verbose "${signed_apk}"
 
   echo "Android APK bundles saved to ${out_dir}:"
   ls -lh "${out_dir}"

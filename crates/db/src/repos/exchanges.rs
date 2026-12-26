@@ -16,7 +16,10 @@ use crate::repos::audits::{
     record_audit_version_tx,
 };
 use crate::repos::card_transactions::cash_transaction_has_paid_history_tx;
-use crate::repos::cash_transactions::recalculate_context_balances_tx;
+use crate::repos::cash_transactions::{
+    collect_tx_allocation_ids_tx, recalculate_context_balances_tx, sync_cash_tx_rollups_tx,
+    sync_category_and_entity_rollups_tx, sync_user_bank_account_counters_tx,
+};
 use crate::types::cents_to_pg;
 
 #[derive(Debug, Clone, FromRow)]
@@ -251,6 +254,8 @@ pub(crate) async fn upsert_entity_transaction_in_tx(
     let final_status = recompute_entity_transaction_status_tx(tx, et_record.id).await?;
     let mut refreshed = et_record;
     final_status.as_str().clone_into(&mut refreshed.status);
+    crate::repos::entities::refresh_entity_aggregates_tx(tx.as_mut(), user_id, input.entity_id)
+        .await?;
 
     Ok(Ok(EntityTransactionWithExchanges {
         entity_transaction: refreshed,
@@ -645,6 +650,8 @@ pub(crate) async fn delete_entity_transaction_by_id_tx(
     for cid in touched_cash_ids {
         sync_exchange_projection_cash_tx(tx, cid, &parent, &entity_name).await?;
     }
+    crate::repos::entities::refresh_entity_aggregates_tx(tx.as_mut(), user_id, et.entity_id)
+        .await?;
 
     if !exchanges.is_empty() || parent.friend_notification_intent.is_some() {
         emit_friend_exchange_notification_tx(
@@ -992,6 +999,7 @@ async fn ensure_cat_tx(
     .map_err(DbError::Sqlx)
 }
 
+#[allow(clippy::too_many_lines)]
 async fn sync_exchange_projection_cash_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     cash_tx_id: i64,
@@ -1096,6 +1104,16 @@ async fn sync_exchange_projection_cash_tx(
     .execute(&mut **tx)
     .await?;
 
+    if let Some(uid) = sqlx::query_scalar::<_, i64>(
+        "SELECT user_id FROM cash_transactions WHERE id = $1 LIMIT 1",
+    )
+    .bind(cash_tx_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    {
+        sync_cash_tx_rollups_tx(tx, uid, cash_tx_id, &[], &[], &[]).await?;
+    }
+
     Ok(())
 }
 
@@ -1103,6 +1121,13 @@ async fn delete_empty_exchange_projection_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     cash_tx_id: i64,
 ) -> Result<(), DbError> {
+    let meta: Option<(i64, Option<i64>)> = sqlx::query_as(
+        "SELECT user_id, user_bank_account_id FROM cash_transactions WHERE id = $1 LIMIT 1",
+    )
+    .bind(cash_tx_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let (cats, ents) = collect_tx_allocation_ids_tx(tx, "CashTransaction", cash_tx_id).await?;
     sqlx::query(
         "DELETE FROM category_transactions WHERE transactable_type = 'CashTransaction' AND transactable_id = $1",
     )
@@ -1125,6 +1150,12 @@ async fn delete_empty_exchange_projection_tx(
         .bind(cash_tx_id)
         .execute(&mut **tx)
         .await?;
+    if let Some((uid, bank_opt)) = meta {
+        sync_category_and_entity_rollups_tx(tx, uid, &cats, &ents).await?;
+        if let Some(bid) = bank_opt {
+            sync_user_bank_account_counters_tx(tx, bid).await?;
+        }
+    }
     Ok(())
 }
 

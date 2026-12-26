@@ -39,6 +39,8 @@ export interface DraftEntityExchange {
   price: number;
   price_to_be_returned: number;
   loan_return_percentage?: number;
+  default_bound_type?: ExchangeBoundType;
+  default_exchange_type?: ExchangeType;
   exchanges: DraftExchangeRow[];
 }
 
@@ -220,6 +222,128 @@ function syncExchangeCount(
   return redistributeExchanges(totalReturnCents, next);
 }
 
+export function syncDraftExchangesForDuplicate({
+  prev,
+  selectedEntityIds,
+  parentPriceCents,
+  installmentsCount,
+  defaultDate,
+  firstBillingDate,
+  cardDueDateDay,
+  isCardTransaction,
+  isNonCreditCard,
+}: {
+  prev: Record<number, DraftEntityExchange>;
+  selectedEntityIds: number[];
+  parentPriceCents: number;
+  installmentsCount: number;
+  defaultDate: string;
+  firstBillingDate?: string;
+  cardDueDateDay?: number | null;
+  isCardTransaction: boolean;
+  isNonCreditCard: boolean;
+}): Record<number, DraftEntityExchange> {
+  const targetReturnCents = parentPriceCents === 0 ? 0 : -parentPriceCents;
+  const targetCount =
+    targetReturnCents === 0 ? 0 : Math.min(Math.max(1, Math.trunc(installmentsCount) || 1), 72);
+  const targetPct = targetReturnCents === 0 ? 0 : 100;
+
+  let changed = false;
+  const next: Record<number, DraftEntityExchange> = { ...prev };
+
+  for (const entId of selectedEntityIds) {
+    const existing = prev[entId];
+    if (!existing) continue;
+
+    const boundType: ExchangeBoundType = isNonCreditCard
+      ? "standalone"
+      : (existing.exchanges[0]?.bound_type ??
+        existing.default_bound_type ??
+        (isCardTransaction ? "card_bound" : "standalone"));
+    const exchangeType: ExchangeType =
+      existing.exchanges[0]?.exchange_type ?? existing.default_exchange_type ?? "monetary";
+
+    const rawRows: DraftExchangeRow[] = [];
+    if (targetCount > 0) {
+      const fixedDay = boundType === "card_bound" ? cardDueDateDay : undefined;
+      for (let i = 0; i < targetCount; i++) {
+        if (i === 0) {
+          const baseDate =
+            boundType === "card_bound"
+              ? (firstBillingDate || defaultDate || todayIsoDate()).split("T")[0] ||
+                todayIsoDate()
+              : addDaysIso(defaultDate, 1);
+          const parts = parseIsoDateParts(baseDate);
+          rawRows.push({
+            bound_type: boundType,
+            exchange_type: exchangeType,
+            price: 0,
+            date: baseDate,
+            month: parts.month,
+            year: parts.year,
+            paid: false,
+            locked: false,
+          });
+        } else {
+          const prevRow = rawRows[i - 1];
+          const shifted = shiftIsoDateMonths(prevRow.date, 1, fixedDay);
+          rawRows.push({
+            bound_type: boundType,
+            exchange_type: exchangeType,
+            price: 0,
+            date: shifted.date,
+            month: shifted.month,
+            year: shifted.year,
+            paid: false,
+            locked: false,
+          });
+        }
+      }
+    }
+
+    const nextRows = redistributeExchanges(targetReturnCents, rawRows);
+    const sameRows =
+      existing.exchanges.length === nextRows.length &&
+      existing.exchanges.every((row, idx) => {
+        const target = nextRows[idx];
+        return (
+          row.bound_type === target.bound_type &&
+          row.exchange_type === target.exchange_type &&
+          row.price === target.price &&
+          row.date === target.date &&
+          row.month === target.month &&
+          row.year === target.year &&
+          Boolean(row.paid) === false &&
+          Boolean(row.locked) === false
+        );
+      });
+
+    if (
+      existing.price === targetReturnCents &&
+      existing.price_to_be_returned === targetReturnCents &&
+      existing.loan_return_percentage === targetPct &&
+      existing.default_bound_type === boundType &&
+      existing.default_exchange_type === exchangeType &&
+      sameRows
+    ) {
+      continue;
+    }
+
+    next[entId] = {
+      ...existing,
+      price: targetReturnCents,
+      price_to_be_returned: targetReturnCents,
+      loan_return_percentage: targetPct,
+      default_bound_type: boundType,
+      default_exchange_type: exchangeType,
+      exchanges: nextRows,
+    };
+    changed = true;
+  }
+
+  return changed ? next : prev;
+}
+
 function buildInitialGroupState(
   group: EntityExchangeGroup,
   isCardTransaction: boolean,
@@ -227,7 +351,8 @@ function buildInitialGroupState(
 ): GroupFormState {
   const defaultBound: ExchangeBoundType =
     isCardTransaction && !isNonCreditCard ? "card_bound" : "standalone";
-  const inferredBound = group.initial.exchanges[0]?.bound_type ?? defaultBound;
+  const inferredBound =
+    group.initial.exchanges[0]?.bound_type ?? group.initial.default_bound_type ?? defaultBound;
   const pctText =
     group.initial.loan_return_percentage !== undefined &&
     Number.isFinite(group.initial.loan_return_percentage)
@@ -267,6 +392,8 @@ function toResultMap(states: GroupFormState[]): Record<string, DraftEntityExchan
       price: g.price,
       price_to_be_returned: g.price_to_be_returned,
       loan_return_percentage: Number.isFinite(pctNum) ? pctNum : undefined,
+      default_bound_type: g.boundType,
+      default_exchange_type: g.exchanges[0]?.exchange_type ?? "monetary",
       exchanges: g.exchanges,
     };
   }

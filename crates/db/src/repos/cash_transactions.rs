@@ -174,6 +174,131 @@ pub enum CashTxError {
     InvalidBulkPartialPayment,
 }
 
+pub(crate) async fn sync_user_bank_account_counters_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    bank_account_id: i64,
+) -> Result<(), DbError> {
+    let (count, total): (i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*), COALESCE(SUM(price), 0) FROM cash_transactions WHERE user_bank_account_id = $1",
+    )
+    .bind(bank_account_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let count_i32 = i32::try_from(count).unwrap_or(i32::MAX);
+    let total_i32 = i32::try_from(total).unwrap_or(i32::MAX);
+    sqlx::query(
+        "UPDATE user_bank_accounts SET cash_transactions_count = $1, cash_transactions_total = $2, updated_at = NOW() WHERE id = $3",
+    )
+    .bind(count_i32)
+    .bind(total_i32)
+    .bind(bank_account_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn collect_tx_allocation_ids_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    transactable_type: &str,
+    transactable_id: i64,
+) -> Result<(Vec<i64>, Vec<i64>), DbError> {
+    let cat_ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT DISTINCT ct.category_id \
+         FROM category_transactions ct \
+         LEFT JOIN line_items li ON ct.transactable_type = 'LineItem' AND li.id = ct.transactable_id \
+         WHERE (ct.transactable_type = $1 AND ct.transactable_id = $2) \
+            OR (li.transactable_type = $1 AND li.transactable_id = $2)",
+    )
+    .bind(transactable_type)
+    .bind(transactable_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let ent_ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT DISTINCT et.entity_id \
+         FROM entity_transactions et \
+         LEFT JOIN line_items li ON et.transactable_type = 'LineItem' AND li.id = et.transactable_id \
+         WHERE (et.transactable_type = $1 AND et.transactable_id = $2) \
+            OR (li.transactable_type = $1 AND li.transactable_id = $2)",
+    )
+    .bind(transactable_type)
+    .bind(transactable_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok((cat_ids, ent_ids))
+}
+
+pub(crate) async fn sync_category_and_entity_rollups_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: i64,
+    category_ids: &[i64],
+    entity_ids: &[i64],
+) -> Result<(), DbError> {
+    let dedup_cats: Vec<i64> = category_ids
+        .iter()
+        .copied()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if !dedup_cats.is_empty() {
+        crate::repos::line_items::refresh_category_rollup_stats_tx(tx, &dedup_cats).await?;
+    }
+    let dedup_ents: Vec<i64> = entity_ids
+        .iter()
+        .copied()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    for eid in dedup_ents {
+        crate::repos::entities::refresh_entity_aggregates_tx(tx.as_mut(), user_id, eid).await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn sync_cash_tx_rollups_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: i64,
+    cash_tx_id: i64,
+    extra_cats: &[i64],
+    extra_ents: &[i64],
+    extra_banks: &[i64],
+) -> Result<(), DbError> {
+    let (mut cats, mut ents) =
+        collect_tx_allocation_ids_tx(tx, "CashTransaction", cash_tx_id).await?;
+    cats.extend_from_slice(extra_cats);
+    ents.extend_from_slice(extra_ents);
+    sync_category_and_entity_rollups_tx(tx, user_id, &cats, &ents).await?;
+
+    let mut banks: BTreeSet<i64> = extra_banks.iter().copied().collect();
+    if let Some(current_bank) = sqlx::query_scalar::<_, Option<i64>>(
+        "SELECT user_bank_account_id FROM cash_transactions WHERE id = $1 LIMIT 1",
+    )
+    .bind(cash_tx_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .flatten()
+    {
+        banks.insert(current_bank);
+    }
+    for bid in banks {
+        sync_user_bank_account_counters_tx(tx, bid).await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn sync_card_tx_rollups_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: i64,
+    card_tx_id: i64,
+    extra_cats: &[i64],
+    extra_ents: &[i64],
+) -> Result<(), DbError> {
+    let (mut cats, mut ents) =
+        collect_tx_allocation_ids_tx(tx, "CardTransaction", card_tx_id).await?;
+    cats.extend_from_slice(extra_cats);
+    ents.extend_from_slice(extra_ents);
+    sync_category_and_entity_rollups_tx(tx, user_id, &cats, &ents).await
+}
+
 #[must_use]
 pub fn validate_description(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
@@ -422,6 +547,7 @@ pub async fn create_cash_transaction(
     }
 
     recalculate_context_balances_tx(&mut tx, context_id).await?;
+    sync_cash_tx_rollups_tx(&mut tx, user_id, parent.id, &[], &[], &[]).await?;
     let after_graph = snapshot_cash_tx_graph_tx(&mut tx, parent.id).await?;
     record_graph_diff_audit_tx(
         &mut tx,
@@ -594,6 +720,10 @@ pub async fn update_cash_transaction(
     let mut tx = pool.begin().await?;
     let before_graph = snapshot_cash_tx_graph_tx(&mut tx, existing.id).await?;
 
+    let (before_cats, before_ents) =
+        collect_tx_allocation_ids_tx(&mut tx, "CashTransaction", existing.id).await?;
+    let before_bank: Vec<i64> = existing.user_bank_account_id.into_iter().collect();
+
     if let Some(new_price) = input.price {
         let Ok(new_price_i32) = cents_to_pg(new_price) else {
             return Ok(Some(Err(CashTxError::InvalidPrice)));
@@ -648,6 +778,7 @@ pub async fn update_cash_transaction(
     .await?;
 
     recalculate_context_balances_tx(&mut tx, context_id).await?;
+    sync_cash_tx_rollups_tx(&mut tx, user_id, existing.id, &before_cats, &before_ents, &before_bank).await?;
     let after_graph = snapshot_cash_tx_graph_tx(&mut tx, existing.id).await?;
     record_graph_diff_audit_tx(
         &mut tx,
@@ -1288,6 +1419,9 @@ pub async fn delete_cash_transaction(
 
     let mut tx = pool.begin().await?;
     let before_graph = snapshot_cash_tx_graph_tx(&mut tx, parent.id).await?;
+    let (before_cats, before_ents) =
+        collect_tx_allocation_ids_tx(&mut tx, "CashTransaction", parent.id).await?;
+    let before_bank = parent.user_bank_account_id;
 
     sqlx::query(
         "DELETE FROM category_transactions WHERE transactable_type = 'CashTransaction' AND transactable_id = $1",
@@ -1317,6 +1451,10 @@ pub async fn delete_cash_transaction(
         .await?;
 
     recalculate_context_balances_tx(&mut tx, context_id).await?;
+    sync_category_and_entity_rollups_tx(&mut tx, user_id, &before_cats, &before_ents).await?;
+    if let Some(bid) = before_bank {
+        sync_user_bank_account_counters_tx(&mut tx, bid).await?;
+    }
     record_graph_diff_audit_tx(
         &mut tx,
         user_id,
