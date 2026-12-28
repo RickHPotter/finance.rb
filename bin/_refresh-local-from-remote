@@ -109,12 +109,13 @@ psql \
   --dbname="${LOCAL_DEV_DB_NAME}" \
   --set=ON_ERROR_STOP=1
 
+APP_ENV=development \
 POSTGRES_HOST="${LOCAL_DB_HOST}" \
 POSTGRES_PORT="${LOCAL_DB_PORT}" \
 POSTGRES_USERNAME="${LOCAL_DB_USER}" \
 POSTGRES_PASSWORD="${LOCAL_DB_PASSWORD}" \
 POSTGRES_DATABASE="${LOCAL_DB_BASE}" \
-bin/rails db:migrate
+cargo run -p finance-web -- --migrate
 
 if [[ "${SKIP_STORAGE_SYNC:-0}" != "1" ]]; then
   mkdir -p "${LOCAL_STORAGE_DIR}"

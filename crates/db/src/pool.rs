@@ -59,6 +59,9 @@ pub enum DbError {
     #[error("database error: {0}")]
     Sqlx(#[from] sqlx::Error),
 
+    #[error("migration error: {0}")]
+    Migrate(#[from] sqlx::migrate::MigrateError),
+
     #[error("schema contract verification failed ({} violation(s))", .violations.len())]
     SchemaContract { violations: Vec<SchemaViolation> },
 }

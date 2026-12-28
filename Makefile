@@ -1,5 +1,5 @@
 .PHONY: help api web worker desktop tauri dev dev-web dev-worker dev-desktop \
-	build-web build-desktop build-api build test \
+	build-web build-desktop build-api build test migrate \
 	desktop-linux desktop-windows desktop-android desktop-all desktop-publish \
 	kamal kamal-homolog kamal-rust deploy-rust deploy-homolog \
 	prod-backup homolog-refresh dev-refresh-homolog dev-refresh-prod
@@ -18,6 +18,7 @@ help:
 	@echo "  make build-desktop       Build Tauri desktop installers"
 	@echo "  make build               Build web/dist and release API binary"
 	@echo "  make test                Run Rust workspace, Web Vitest, and Tauri tests"
+	@echo "  make migrate             Run pending Rust SQLx database migrations"
 	@echo ""
 	@echo "Desktop Release Targets:"
 	@echo "  make desktop-linux       Build Linux (.deb, .AppImage) [API_URL=...] [PUBLISH=vX.Y.Z]"
@@ -115,6 +116,9 @@ dev-refresh-prod:
 	bin/dev-refresh-from-prod --force
 
 build: build-web build-api
+
+migrate:
+	cargo run -p finance-web -- --migrate
 
 test:
 	cargo test --workspace

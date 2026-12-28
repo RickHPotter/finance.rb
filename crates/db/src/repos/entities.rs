@@ -1,6 +1,6 @@
 use finance_domain::{
-    AuditEventKind, AuditSource, CategoryMergeApplyStatus, CategoryMergeOutcome,
-    CategoryMergeRowAction, MutationSource,
+    AuditSource, CategoryMergeApplyStatus, CategoryMergeOutcome, CategoryMergeRowAction,
+    MutationSource,
 };
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -9,8 +9,9 @@ use uuid::Uuid;
 
 use crate::pool::DbError;
 use crate::repos::audits::{
-    BeginAuditOperationInput, RecordAuditVersionInput, begin_audit_operation_tx,
-    record_audit_version_tx, record_graph_diff_audit_tx, snapshot_row_tx,
+    BeginAuditOperationInput, GraphSnapshotItem, RecordAuditVersionInput, begin_audit_operation_tx,
+    build_graph_diff_versions, record_audit_version_tx, record_graph_diff_audit_tx,
+    snapshot_row_tx,
 };
 use crate::repos::cash_transactions::recalculate_context_balances_tx;
 
@@ -569,6 +570,7 @@ pub(crate) async fn refresh_entity_aggregates_tx(
     Ok(())
 }
 
+#[allow(clippy::too_many_lines)]
 async fn execute_entity_merge_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: i64,
@@ -577,6 +579,27 @@ async fn execute_entity_merge_tx(
     destination_id: i64,
     plan: &EntityMergePlan,
 ) -> Result<Uuid, DbError> {
+    let tx_reassign_count = plan
+        .rows
+        .iter()
+        .filter(|r| r.join_table == "entity_transactions" && r.action == CategoryMergeRowAction::Transfer)
+        .count();
+    let tx_dedup_count = plan
+        .rows
+        .iter()
+        .filter(|r| r.join_table == "entity_transactions" && r.action == CategoryMergeRowAction::Collapse)
+        .count();
+    let budget_reassign_count = plan
+        .rows
+        .iter()
+        .filter(|r| r.join_table == "budget_entities" && r.action == CategoryMergeRowAction::Transfer)
+        .count();
+    let budget_dedup_count = plan
+        .rows
+        .iter()
+        .filter(|r| r.join_table == "budget_entities" && r.action == CategoryMergeRowAction::Collapse)
+        .count();
+
     let op = begin_audit_operation_tx(
         tx,
         BeginAuditOperationInput {
@@ -591,6 +614,10 @@ async fn execute_entity_merge_tx(
                 "action": "entity_merge",
                 "source_id": source_id,
                 "destination_id": destination_id,
+                "transaction_reassign_count": tx_reassign_count,
+                "transaction_dedup_count": tx_dedup_count,
+                "budget_reassign_count": budget_reassign_count,
+                "budget_dedup_count": budget_dedup_count,
             }),
         },
     )
@@ -598,6 +625,21 @@ async fn execute_entity_merge_tx(
     .map_err(|_| DbError::InvalidPoolSetting {
         detail: "audit metadata overflow",
     })?;
+
+    let mut before_graph: Vec<GraphSnapshotItem> = Vec::new();
+    if let Some(src) = snapshot_row_tx(tx, "Entity", source_id).await? {
+        before_graph.push(src);
+    }
+    for row in &plan.rows {
+        let item_type = match row.join_table.as_str() {
+            "entity_transactions" => "EntityTransaction",
+            "budget_entities" => "BudgetEntity",
+            _ => continue,
+        };
+        if let Some(s) = snapshot_row_tx(tx, item_type, row.join_id).await? {
+            before_graph.push(s);
+        }
+    }
 
     for row in &plan.rows {
         match (row.join_table.as_str(), row.action) {
@@ -627,33 +669,55 @@ async fn execute_entity_merge_tx(
 
     refresh_entity_aggregates_tx(tx, user_id, destination_id).await?;
 
-    record_audit_version_tx(
-        tx,
-        RecordAuditVersionInput {
-            item_type: "Entity".to_owned(),
-            item_subtype: None,
-            item_id: source_id,
-            event: AuditEventKind::Destroy,
-            whodunnit: Some(user_id.to_string()),
-            object: Some(json!({ "id": source_id, "merged_into": destination_id })),
-            object_changes: None,
-            operation_id: op.id,
-            owner_id: user_id,
-            context_id: Some(context_id),
-            mutation_source: MutationSource::Api,
-            metadata: json!({}),
-        },
-    )
-    .await?
-    .map_err(|_| DbError::InvalidPoolSetting {
-        detail: "audit snapshot overflow",
-    })?;
+    let mut after_graph: Vec<GraphSnapshotItem> = Vec::new();
+    for row in &plan.rows {
+        if row.action != CategoryMergeRowAction::Transfer {
+            continue;
+        }
+        let item_type = match row.join_table.as_str() {
+            "entity_transactions" => "EntityTransaction",
+            "budget_entities" => "BudgetEntity",
+            _ => continue,
+        };
+        if let Some(s) = snapshot_row_tx(tx, item_type, row.join_id).await? {
+            after_graph.push(s);
+        }
+    }
 
     sqlx::query("DELETE FROM entities WHERE id = $1 AND user_id = $2")
         .bind(source_id)
         .bind(user_id)
         .execute(&mut **tx)
         .await?;
+
+    for v in build_graph_diff_versions(&before_graph, &after_graph) {
+        let ver_meta = if v.item_type == "Entity" {
+            json!({ "merged_into": destination_id })
+        } else {
+            json!({ "action": "entity_merge", "merged_into": destination_id })
+        };
+        record_audit_version_tx(
+            tx,
+            RecordAuditVersionInput {
+                item_type: v.item_type,
+                item_subtype: v.item_subtype,
+                item_id: v.item_id,
+                event: v.event,
+                whodunnit: Some(user_id.to_string()),
+                object: v.object,
+                object_changes: v.object_changes,
+                operation_id: op.id,
+                owner_id: user_id,
+                context_id: Some(context_id),
+                mutation_source: MutationSource::Api,
+                metadata: ver_meta,
+            },
+        )
+        .await?
+        .map_err(|_| DbError::InvalidPoolSetting {
+            detail: "audit snapshot overflow",
+        })?;
+    }
 
     recalculate_context_balances_tx(tx, context_id).await?;
     Ok(op.id)

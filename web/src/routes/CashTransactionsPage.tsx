@@ -132,6 +132,12 @@ function currentDateTimeLocal(): string {
   return `${todayIsoDate()}T${hh}:${mm}`;
 }
 
+function isLocalDateTimePastOrNow(raw: string): boolean {
+  const nowStr = currentDateTimeLocal();
+  const candidate = raw.includes("T") ? raw.slice(0, 16) : `${raw.slice(0, 10)}T00:00`;
+  return candidate <= nowStr;
+}
+
 type CashSortField = "installment_date" | "transaction_date" | "description" | "price";
 type SortDirection = "asc" | "desc";
 
@@ -323,7 +329,7 @@ export function CashTransactionsPage({
   const [formAccountId, setFormAccountId] = useState(initialParams.accountId);
   const [description, setDescription] = useState("");
   const [comment, setComment] = useState("");
-  const [date, setDate] = useState(() => todayIsoDate());
+  const [date, setDate] = useState(() => currentDateTimeLocal());
   const [priceCents, setPriceCents] = useState(0);
   const [installmentsCount, setInstallmentsCount] = useState("1");
   const [formCategoryIds, setFormCategoryIds] = useState<string[]>(
@@ -339,6 +345,12 @@ export function CashTransactionsPage({
   const [hydratedExchangeVersion, setHydratedExchangeVersion] = useState(0);
   const [installmentPriceOverrides, setInstallmentPriceOverrides] = useState<Record<string, number>>({});
   const [installmentDateOverrides, setInstallmentDateOverrides] = useState<Record<string, string>>({});
+  const [installmentPeriodOverrides, setInstallmentPeriodOverrides] = useState<
+    Record<string, { month: number; year: number }>
+  >({});
+  const [draftInstallmentPaidOverrides, setDraftInstallmentPaidOverrides] = useState<
+    Record<string, boolean>
+  >({});
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [continueChain, setContinueChain] = useState(false);
   const [editDeleteOpen, setEditDeleteOpen] = useState(false);
@@ -464,6 +476,9 @@ export function CashTransactionsPage({
       setDraftLineItems([]);
       setDraftExchanges({});
       setInstallmentPriceOverrides({});
+      setInstallmentDateOverrides({});
+      setInstallmentPeriodOverrides({});
+      setDraftInstallmentPaidOverrides({});
       setPendingFiles([]);
     }
   }, [view, initialParams.duplicateFrom]);
@@ -475,7 +490,7 @@ export function CashTransactionsPage({
       setFormAccountId(tx.user_bank_account_id ? String(tx.user_bank_account_id) : "");
       setDescription(tx.description);
       setComment(tx.comment ?? "");
-      setDate(view === "edit" ? tx.date : todayIsoDate());
+      setDate(view === "edit" ? tx.date : currentDateTimeLocal());
       setPriceCents(tx.price);
       setInstallmentsCount(String(tx.cash_installments_count));
       setFormCategoryIds(detailQuery.data.categories.map((c) => String(c.id)));
@@ -853,8 +868,37 @@ export function CashTransactionsPage({
       const isDuplicateMode =
         !(view === "edit" && transactionId !== undefined) &&
         initialParams.duplicateFrom !== undefined;
+      const persistedForSubmit =
+        view === "edit" ? detailQuery.data?.installments : undefined;
+      const isEditSubmit = view === "edit" && transactionId !== undefined;
+      const draftItemsForSubmit = buildInstallmentDrafts({
+        persistedInstallments: persistedForSubmit,
+        priceCents,
+        installmentsCount: Number(installmentsCount) || 1,
+        date: normalizedDate,
+        isNonCredit: false,
+      }).map((inst) => ({
+        ...inst,
+        priceCents: installmentPriceOverrides[inst.key] ?? inst.priceCents,
+        date: installmentDateOverrides[inst.key] ?? inst.date,
+        month: installmentPeriodOverrides[inst.key]?.month ?? inst.month,
+        year: installmentPeriodOverrides[inst.key]?.year ?? inst.year,
+        paid: isEditSubmit
+          ? inst.paid
+          : (draftInstallmentPaidOverrides[inst.key] ?? false),
+      }));
+      const installmentPayload = draftItemsForSubmit.map((inst) => ({
+        ...(/^\d+$/.test(inst.key) ? { id: Number(inst.key) } : {}),
+        number: inst.number,
+        date: inst.date,
+        month: inst.month,
+        year: inst.year,
+        price: inst.priceCents,
+        ...(isEditSubmit ? {} : { paid: inst.paid }),
+      }));
+
       const res =
-        view === "edit" && transactionId !== undefined
+        isEditSubmit
           ? await updateCashTransactionApi(transactionId, {
               description: description.trim(),
               comment: comment.trim() || null,
@@ -864,6 +908,7 @@ export function CashTransactionsPage({
               category_ids: parsedCategories,
               entity_ids: parsedEntities,
               historical_correction_confirmation: confirmPaidHistory,
+              installments: installmentPayload,
             })
           : await createCashTransactionApi({
               description: description.trim(),
@@ -871,9 +916,13 @@ export function CashTransactionsPage({
               date: normalizedDate,
               price: priceCents,
               installments_count: Number(installmentsCount) || 1,
+              paid:
+                draftItemsForSubmit.length > 0 &&
+                draftItemsForSubmit.every((item) => item.paid),
               user_bank_account_id: formAccountId ? Number(formAccountId) : null,
               category_ids: parsedCategories,
               entity_ids: parsedEntities,
+              installments: installmentPayload,
             });
 
       const txId = res.transaction.id;
@@ -983,6 +1032,8 @@ export function CashTransactionsPage({
         setPendingFiles([]);
         setInstallmentPriceOverrides({});
         setInstallmentDateOverrides({});
+        setInstallmentPeriodOverrides({});
+        setDraftInstallmentPaidOverrides({});
         if (!isDuplicateMode) {
           setDescription("");
           setComment("");
@@ -1222,6 +1273,10 @@ export function CashTransactionsPage({
       ...inst,
       priceCents: installmentPriceOverrides[inst.key] ?? inst.priceCents,
       date: installmentDateOverrides[inst.key] ?? inst.date,
+      month: installmentPeriodOverrides[inst.key]?.month ?? inst.month,
+      year: installmentPeriodOverrides[inst.key]?.year ?? inst.year,
+      paid: isEdit ? inst.paid : (draftInstallmentPaidOverrides[inst.key] ?? false),
+      locked: isEdit ? inst.locked : false,
     }));
 
     const quickJumpFields: QuickJumpField[] = [
@@ -1459,7 +1514,23 @@ export function CashTransactionsPage({
                   id="cash-tx-date"
                   label={t.dateLabel}
                   value={date}
-                  onChange={setDate}
+                  onChange={(nextDate) => {
+                    setDate(nextDate);
+                    if (!isEdit) {
+                      const nextDrafts = buildInstallmentDrafts({
+                        priceCents,
+                        installmentsCount: Number(installmentsCount) || 1,
+                        date: nextDate,
+                        isNonCredit: false,
+                      });
+                      const nextPaid: Record<string, boolean> = {};
+                      for (const inst of nextDrafts) {
+                        const effDate = installmentDateOverrides[inst.key] ?? inst.date;
+                        nextPaid[inst.key] = isLocalDateTimePastOrNow(effDate);
+                      }
+                      setDraftInstallmentPaidOverrides(nextPaid);
+                    }
+                  }}
                   showTime
                   hideLabel
                   required
@@ -1581,14 +1652,23 @@ export function CashTransactionsPage({
             {/* Row 5: Installments Section */}
             <TransactionInstallmentsSection
               items={installmentDrafts}
-              onChangeItemDate={
-                priceAndInstDisabled
-                  ? undefined
-                  : (key, nextDate) =>
-                      setInstallmentDateOverrides((prev) => ({
-                        ...prev,
-                        [key]: nextDate,
-                      }))
+              onChangeItemDate={(key, nextDate) => {
+                setInstallmentDateOverrides((prev) => ({
+                  ...prev,
+                  [key]: nextDate,
+                }));
+                if (!isEdit) {
+                  setDraftInstallmentPaidOverrides((prev) => ({
+                    ...prev,
+                    [key]: isLocalDateTimePastOrNow(nextDate),
+                  }));
+                }
+              }}
+              onChangeItemMonthYear={(key, nextMonth, nextYear) =>
+                setInstallmentPeriodOverrides((prev) => ({
+                  ...prev,
+                  [key]: { month: nextMonth, year: nextYear },
+                }))
               }
               onChangeItemPrice={
                 priceAndInstDisabled
@@ -1615,7 +1695,12 @@ export function CashTransactionsPage({
                         togglePaidMutation.mutate({ txId: transactionId, instId });
                       }
                     }
-                  : undefined
+                  : (inst) => {
+                      setDraftInstallmentPaidOverrides((prev) => ({
+                        ...prev,
+                        [inst.key]: !inst.paid,
+                      }));
+                    }
               }
             />
 

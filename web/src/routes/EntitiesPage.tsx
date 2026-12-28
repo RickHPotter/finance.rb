@@ -216,14 +216,12 @@ export function EntitiesPage({
 
   const createMutation = useMutation({
     mutationFn: async () => {
-      const created = await createEntityApi({ entity_name: entityName.trim() });
       const targetAvatarName = avatarTab === "preset" ? avatarName : DEFAULT_AVATAR;
-      if (targetAvatarName !== DEFAULT_AVATAR || !active) {
-        await updateEntityApi(created.id, {
-          avatar_name: targetAvatarName,
-          active,
-        });
-      }
+      const created = await createEntityApi({
+        entity_name: entityName.trim(),
+        avatar_name: targetAvatarName,
+        active,
+      });
       if (avatarTab === "custom" && pendingAvatarFile) {
         await uploadAttachmentApi("Entity", created.id, pendingAvatarFile, "avatar");
       }

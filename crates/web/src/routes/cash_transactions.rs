@@ -3,7 +3,8 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use finance_db::{
-    CashInstallmentIndexFilter, CashInstallmentRecord, CashTransactionFilter,
+    CashInstallmentIndexFilter, CashInstallmentOverrideInput, CashInstallmentRecord,
+    CashTransactionFilter,
     CashTransactionLinksRecord, CashTransactionRecord, CashTxError, CreateCashTransactionInput,
     PiggyBankReturnSummaryRecord, PiggyBankValuationItemRecord, UpdateCashTransactionInput,
     create_cash_transaction, delete_cash_transaction, fetch_allocations_for_tx_ids,
@@ -69,6 +70,20 @@ pub struct DeleteCashTransactionQuery {
 
 #[derive(Debug, Deserialize, TS)]
 #[ts(export)]
+pub struct CashInstallmentMutationRequest {
+    #[ts(type = "number", optional)]
+    pub id: Option<i64>,
+    pub number: i32,
+    pub date: String,
+    pub month: i32,
+    pub year: i32,
+    pub price: Cents,
+    #[ts(optional)]
+    pub paid: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[ts(export)]
 pub struct CreateCashTransactionRequest {
     pub description: String,
     #[ts(optional)]
@@ -87,6 +102,8 @@ pub struct CreateCashTransactionRequest {
     pub entity_ids: Option<Vec<i64>>,
     #[ts(optional)]
     pub reference_month_year: Option<String>,
+    #[ts(optional)]
+    pub installments: Option<Vec<CashInstallmentMutationRequest>>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -108,6 +125,8 @@ pub struct UpdateCashTransactionRequest {
     pub entity_ids: Option<Vec<i64>>,
     #[ts(optional)]
     pub historical_correction_confirmation: Option<bool>,
+    #[ts(optional)]
+    pub installments: Option<Vec<CashInstallmentMutationRequest>>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -323,7 +342,9 @@ impl From<&CashInstallmentRecord> for CashInstallmentDto {
         Self {
             id: i.id,
             number: i.number,
-            date: i.date.date().to_string(),
+            date: finance_domain::to_brasilia(finance_domain::utc_from_naive(i.date))
+                .format("%Y-%m-%dT%H:%M")
+                .to_string(),
             month: i.month,
             year: i.year,
             starting_price: Cents::from(i.starting_price),
@@ -607,6 +628,11 @@ pub async fn create(
         }
     });
 
+    let custom_installments = payload
+        .installments
+        .map(parse_custom_cash_installments)
+        .transpose()?;
+
     let (parent, installments) = create_cash_transaction(
         &state.db,
         active.user_id,
@@ -623,6 +649,7 @@ pub async fn create(
             category_ids: payload.category_ids.unwrap_or_default(),
             entity_ids: payload.entity_ids.unwrap_or_default(),
             reference_month_year,
+            custom_installments,
         },
     )
     .await?
@@ -650,6 +677,11 @@ pub async fn update(
         None => (None, None),
     };
 
+    let custom_installments = payload
+        .installments
+        .map(parse_custom_cash_installments)
+        .transpose()?;
+
     let (parent, installments) = update_cash_transaction(
         &state.db,
         active.user_id,
@@ -667,6 +699,7 @@ pub async fn update(
             historical_correction_confirmation: payload
                 .historical_correction_confirmation
                 .unwrap_or(false),
+            custom_installments,
         },
     )
     .await?
@@ -709,6 +742,26 @@ pub struct TransferMultipleCashInstallmentsRequest {
 #[derive(Debug, Serialize)]
 pub struct BulkCashInstallmentUpdateResponse {
     pub updated_count: usize,
+}
+
+fn parse_custom_cash_installments(
+    raw_items: Vec<CashInstallmentMutationRequest>,
+) -> Result<Vec<CashInstallmentOverrideInput>, ApiError> {
+    let mut parsed = Vec::with_capacity(raw_items.len());
+    for item in raw_items {
+        let (date, time) = parse_date_and_time(&item.date)?;
+        parsed.push(CashInstallmentOverrideInput {
+            id: item.id,
+            number: item.number,
+            date,
+            time,
+            month: item.month,
+            year: item.year,
+            price: item.price,
+            paid: item.paid,
+        });
+    }
+    Ok(parsed)
 }
 
 fn parse_date_and_time(raw: &str) -> Result<(NaiveDate, Option<NaiveTime>), ApiError> {

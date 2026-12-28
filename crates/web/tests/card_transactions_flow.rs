@@ -1055,3 +1055,101 @@ async fn category_and_entity_rollups_stay_in_sync_for_exchange_card_tx_lifecycle
 
     cleanup(&pool, seeded.user_id).await;
 }
+
+#[tokio::test]
+async fn card_tx_audits_projection_invoice_and_reference_with_brt_eod_and_mon_desc() {
+    let config = test_config();
+    let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
+    let seeded = seed_user_with_cards(&pool, &config.jwt_secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+
+    let (status, created) = post_json(
+        &app,
+        "/api/v1/card_transactions",
+        &seeded.token,
+        serde_json::json!({
+            "user_card_id": seeded.credit_card_id,
+            "description": "Audit Invoice Check",
+            "date": "2026-12-27T11:35",
+            "price": -2000,
+            "installments_count": 1
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let tx_id = created["transaction"]["id"].as_i64().unwrap();
+    let inv_cash_id = created["installments"][0]["cash_transaction_id"]
+        .as_i64()
+        .unwrap();
+
+    // BUG-04 & BUG-05: invoice description uses MON <YY> and UTC timestamp is BRT 23:59:59 -> +1d 02:59:59
+    let (inv_desc, inv_date): (String, chrono::NaiveDateTime) =
+        sqlx::query_as("SELECT description, date FROM cash_transactions WHERE id = $1")
+            .bind(inv_cash_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(
+        inv_desc.contains(" - FEB <27> ]") || inv_desc.contains(" - JAN <27> ]"),
+        "unexpected invoice description format: {inv_desc}"
+    );
+    assert_eq!(inv_date.format("%H:%M:%S").to_string(), "02:59:59");
+
+    // BUG-06 & BUG-11: create_card_transaction op includes projection CashTransaction & CashInstallment with non-null item_subtype
+    let create_op_id: uuid::Uuid = sqlx::query_scalar(
+        "SELECT operation_id FROM audit_versions WHERE owner_id = $1 AND item_type = 'CardTransaction' AND item_id = $2 AND event = 'create' LIMIT 1",
+    )
+    .bind(seeded.user_id)
+    .bind(tx_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let create_items: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT item_type, item_subtype FROM audit_versions WHERE operation_id = $1",
+    )
+    .bind(create_op_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(create_items.iter().all(|(_, sub)| sub.is_some()));
+    assert!(create_items.iter().any(|(t, _)| t == "CashTransaction"));
+    assert!(
+        create_items
+            .iter()
+            .any(|(t, sub)| t == "Installment" && sub.as_deref() == Some("CashInstallment"))
+    );
+    assert!(create_items.iter().any(|(t, _)| t == "CategoryTransaction"));
+    assert!(create_items.iter().any(|(t, _)| t == "EntityTransaction"));
+
+    // Delete card transaction: BUG-06 & BUG-07 destroy audit includes invoice CashTransaction & non-null object_changes
+    let del_req = Request::builder()
+        .method("DELETE")
+        .uri(format!("/api/v1/card_transactions/{tx_id}"))
+        .header("authorization", format!("Bearer {}", seeded.token))
+        .body(Body::empty())
+        .unwrap();
+    let del_resp = app.clone().oneshot(del_req).await.unwrap();
+    assert_eq!(del_resp.status(), StatusCode::NO_CONTENT);
+
+    let del_op_id: uuid::Uuid = sqlx::query_scalar(
+        "SELECT operation_id FROM audit_versions WHERE owner_id = $1 AND item_type = 'CardTransaction' AND item_id = $2 AND event = 'destroy' LIMIT 1",
+    )
+    .bind(seeded.user_id)
+    .bind(tx_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let del_cash_chg: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT object_changes FROM audit_versions WHERE operation_id = $1 AND item_type = 'CashTransaction' AND item_id = $2 AND event = 'destroy' LIMIT 1",
+    )
+    .bind(del_op_id)
+    .bind(inv_cash_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(del_cash_chg.is_some(), "expected non-null object_changes on invoice destroy");
+
+    cleanup(&pool, seeded.user_id).await;
+}

@@ -337,5 +337,80 @@ async fn strict_category_merge_preview_collapse_and_stale_guard() {
     .unwrap();
     assert_eq!(tx1_cats, vec![dst_id]);
 
+    // BUG-02: destination category rollup counters refreshed after merge (Burger -3000 + Pizza -5000)
+    let (merged_cash_count, merged_cash_total): (i32, i32) = sqlx::query_as(
+        "SELECT cash_transactions_count, cash_transactions_total FROM categories WHERE id = $1",
+    )
+    .bind(dst_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((merged_cash_count, merged_cash_total), (2, -8000));
+
+    // BUG-07 & BUG-08 & BUG-11: create_category uses [null, val] tuples, merge destroy has full object + object_changes + counts
+    let create_changes: serde_json::Value = sqlx::query_scalar(
+        "SELECT object_changes FROM audit_versions WHERE owner_id = $1 AND item_type = 'Category' AND item_id = $2 AND event = 'create' ORDER BY id ASC LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(dst_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(create_changes["category_name"].is_array());
+    assert!(create_changes["category_name"][0].is_null());
+
+    let merge_op_id = uuid::Uuid::parse_str(applied["audit_operation_id"].as_str().unwrap()).unwrap();
+    let merge_meta: serde_json::Value = sqlx::query_scalar(
+        "SELECT metadata FROM audit_operations WHERE id = $1",
+    )
+    .bind(merge_op_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(merge_meta["transaction_reassign_count"], 1);
+    assert_eq!(merge_meta["transaction_dedup_count"], 1);
+
+    let (destroy_sub, destroy_obj, destroy_chg): (Option<String>, serde_json::Value, Option<serde_json::Value>) = sqlx::query_as(
+        "SELECT item_subtype, object, object_changes FROM audit_versions WHERE operation_id = $1 AND item_type = 'Category' AND item_id = $2 AND event = 'destroy' LIMIT 1",
+    )
+    .bind(merge_op_id)
+    .bind(src_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(destroy_sub.as_deref(), Some("Category"));
+    assert_eq!(destroy_obj["category_name"], "Fast Food");
+    assert!(destroy_chg.as_ref().is_some_and(|c| c["category_name"].is_array() && c["category_name"][1].is_null()));
+
+    // Create and delete an unused category: verify BUG-07 object_changes & BUG-11 context_id = NULL
+    let (_, unused_cat) = send_json(
+        &app,
+        "POST",
+        "/api/v1/categories",
+        &token,
+        Some(serde_json::json!({ "category_name": "Throwaway" })),
+    )
+    .await;
+    let unused_id = unused_cat["id"].as_i64().unwrap();
+    let (del_ok, _) = send_json(
+        &app,
+        "DELETE",
+        &format!("/api/v1/categories/{unused_id}"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(del_ok, StatusCode::NO_CONTENT);
+    let (del_ctx, del_chg): (Option<i64>, Option<serde_json::Value>) = sqlx::query_as(
+        "SELECT context_id, object_changes FROM audit_versions WHERE owner_id = $1 AND item_type = 'Category' AND item_id = $2 AND event = 'destroy' LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(unused_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(del_ctx, None);
+    assert!(del_chg.as_ref().is_some_and(|c| c["category_name"].is_array() && c["category_name"][1].is_null()));
+
     cleanup_user(&pool, user_id).await;
 }

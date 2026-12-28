@@ -1,6 +1,6 @@
 use finance_domain::{
-    AuditEventKind, AuditSource, CategoryMergeApplyStatus, CategoryMergeOutcome,
-    CategoryMergeRowAction, MutationSource,
+    AuditSource, CategoryMergeApplyStatus, CategoryMergeOutcome, CategoryMergeRowAction,
+    MutationSource,
 };
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -9,8 +9,8 @@ use uuid::Uuid;
 
 use crate::pool::DbError;
 use crate::repos::audits::{
-    BeginAuditOperationInput, RecordAuditVersionInput, begin_audit_operation_tx,
-    record_audit_version_tx,
+    BeginAuditOperationInput, GraphSnapshotItem, RecordAuditVersionInput, begin_audit_operation_tx,
+    build_graph_diff_versions, record_audit_version_tx, snapshot_row_tx,
 };
 use crate::repos::cash_transactions::recalculate_context_balances_tx;
 
@@ -154,6 +154,27 @@ pub async fn apply_category_merge(
         });
     }
 
+    let tx_reassign_count = plan
+        .rows
+        .iter()
+        .filter(|r| r.join_table == "category_transactions" && r.action == CategoryMergeRowAction::Transfer)
+        .count();
+    let tx_dedup_count = plan
+        .rows
+        .iter()
+        .filter(|r| r.join_table == "category_transactions" && r.action == CategoryMergeRowAction::Collapse)
+        .count();
+    let budget_reassign_count = plan
+        .rows
+        .iter()
+        .filter(|r| r.join_table == "budget_categories" && r.action == CategoryMergeRowAction::Transfer)
+        .count();
+    let budget_dedup_count = plan
+        .rows
+        .iter()
+        .filter(|r| r.join_table == "budget_categories" && r.action == CategoryMergeRowAction::Collapse)
+        .count();
+
     let op = begin_audit_operation_tx(
         &mut tx,
         BeginAuditOperationInput {
@@ -169,6 +190,10 @@ pub async fn apply_category_merge(
                 "source_id": source_id,
                 "destination_id": destination_id,
                 "digest": plan.digest,
+                "transaction_reassign_count": tx_reassign_count,
+                "transaction_dedup_count": tx_dedup_count,
+                "budget_reassign_count": budget_reassign_count,
+                "budget_dedup_count": budget_dedup_count,
             }),
         },
     )
@@ -188,6 +213,7 @@ pub async fn apply_category_merge(
     })
 }
 
+#[allow(clippy::too_many_lines)]
 async fn execute_merge_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: i64,
@@ -220,6 +246,21 @@ async fn execute_merge_tx(
         .map(|r| r.join_id)
         .collect();
 
+    let mut before_graph: Vec<GraphSnapshotItem> = Vec::new();
+    if let Some(src) = snapshot_row_tx(tx, "Category", plan.source_id).await? {
+        before_graph.push(src);
+    }
+    for &id in collapse_ct_ids.iter().chain(transfer_ct_ids.iter()) {
+        if let Some(s) = snapshot_row_tx(tx, "CategoryTransaction", id).await? {
+            before_graph.push(s);
+        }
+    }
+    for &id in collapse_bc_ids.iter().chain(transfer_bc_ids.iter()) {
+        if let Some(s) = snapshot_row_tx(tx, "BudgetCategory", id).await? {
+            before_graph.push(s);
+        }
+    }
+
     if !collapse_ct_ids.is_empty() {
         sqlx::query("DELETE FROM category_transactions WHERE id = ANY($1)")
             .bind(&collapse_ct_ids)
@@ -247,35 +288,54 @@ async fn execute_merge_tx(
             .await?;
     }
 
-    let source_name: Option<String> = sqlx::query_scalar(
-        "DELETE FROM categories WHERE id = $1 AND user_id = $2 RETURNING category_name",
-    )
-    .bind(plan.source_id)
-    .bind(user_id)
-    .fetch_optional(&mut **tx)
-    .await?;
+    crate::repos::line_items::refresh_category_rollup_stats_tx(tx, &[plan.destination_id]).await?;
 
-    record_audit_version_tx(
-        tx,
-        RecordAuditVersionInput {
-            item_type: "Category".to_owned(),
-            item_subtype: None,
-            item_id: plan.source_id,
-            event: AuditEventKind::Destroy,
-            whodunnit: Some(user_id.to_string()),
-            object: Some(json!({ "id": plan.source_id, "category_name": source_name })),
-            object_changes: None,
-            operation_id: op_id,
-            owner_id: user_id,
-            context_id: Some(context_id),
-            mutation_source: MutationSource::Api,
-            metadata: json!({ "merged_into": plan.destination_id }),
-        },
-    )
-    .await?
-    .map_err(|_| DbError::InvalidPoolSetting {
-        detail: "audit snapshot overflow",
-    })?;
+    let mut after_graph: Vec<GraphSnapshotItem> = Vec::new();
+    for &id in &transfer_ct_ids {
+        if let Some(s) = snapshot_row_tx(tx, "CategoryTransaction", id).await? {
+            after_graph.push(s);
+        }
+    }
+    for &id in &transfer_bc_ids {
+        if let Some(s) = snapshot_row_tx(tx, "BudgetCategory", id).await? {
+            after_graph.push(s);
+        }
+    }
+
+    sqlx::query("DELETE FROM categories WHERE id = $1 AND user_id = $2")
+        .bind(plan.source_id)
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+
+    for v in build_graph_diff_versions(&before_graph, &after_graph) {
+        let ver_meta = if v.item_type == "Category" {
+            json!({ "merged_into": plan.destination_id })
+        } else {
+            json!({ "action": "category_merge", "merged_into": plan.destination_id })
+        };
+        record_audit_version_tx(
+            tx,
+            RecordAuditVersionInput {
+                item_type: v.item_type,
+                item_subtype: v.item_subtype,
+                item_id: v.item_id,
+                event: v.event,
+                whodunnit: Some(user_id.to_string()),
+                object: v.object,
+                object_changes: v.object_changes,
+                operation_id: op_id,
+                owner_id: user_id,
+                context_id: Some(context_id),
+                mutation_source: MutationSource::Api,
+                metadata: ver_meta,
+            },
+        )
+        .await?
+        .map_err(|_| DbError::InvalidPoolSetting {
+            detail: "audit snapshot overflow",
+        })?;
+    }
 
     recalculate_context_balances_tx(tx, context_id).await?;
     Ok(())

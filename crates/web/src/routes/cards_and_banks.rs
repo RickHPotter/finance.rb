@@ -465,7 +465,7 @@ pub async fn user_cards_show(
 
 pub async fn user_cards_create(
     State(state): State<AppState>,
-    auth: BearerAuth,
+    active: ActiveContext,
     Json(payload): Json<CreateUserCardRequest>,
 ) -> Result<(StatusCode, Json<UserCardDto>), ApiError> {
     let card_kind = CardKind::parse(&payload.card_kind)
@@ -473,7 +473,8 @@ pub async fn user_cards_create(
 
     let created = create_user_card(
         &state.db,
-        auth.user_id,
+        active.user_id,
+        active.id(),
         CreateUserCardInput {
             card_id: payload.card_id,
             name: payload.name,
@@ -488,7 +489,7 @@ pub async fn user_cards_create(
     .await?
     .map_err(map_card_bank_error)?;
 
-    let detail = find_owned_user_card_detailed(&state.db, auth.user_id, created.id)
+    let detail = find_owned_user_card_detailed(&state.db, active.user_id, created.id)
         .await?
         .ok_or_else(|| ApiError::not_found("user_card"))?;
 
@@ -497,7 +498,7 @@ pub async fn user_cards_create(
 
 pub async fn user_cards_update(
     State(state): State<AppState>,
-    auth: BearerAuth,
+    active: ActiveContext,
     Path(id): Path<i64>,
     Json(payload): Json<UpdateUserCardRequest>,
 ) -> Result<Json<UserCardDto>, ApiError> {
@@ -511,7 +512,8 @@ pub async fn user_cards_update(
 
     let updated = update_user_card(
         &state.db,
-        auth.user_id,
+        active.user_id,
+        active.id(),
         id,
         UpdateUserCardInput {
             name: payload.name,
@@ -528,7 +530,7 @@ pub async fn user_cards_update(
     .ok_or_else(|| ApiError::not_found("user_card"))?
     .map_err(map_card_bank_error)?;
 
-    let detail = find_owned_user_card_detailed(&state.db, auth.user_id, updated.id)
+    let detail = find_owned_user_card_detailed(&state.db, active.user_id, updated.id)
         .await?
         .ok_or_else(|| ApiError::not_found("user_card"))?;
 

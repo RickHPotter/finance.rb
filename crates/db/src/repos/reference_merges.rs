@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Datelike, NaiveDate};
 pub use finance_domain::ReferenceMergeMode;
-use finance_domain::{APP_TIMEZONE, AuditEventKind, CardKind, add_months_clamped};
+use finance_domain::{
+    APP_TIMEZONE, AuditEventKind, CardKind, add_months_clamped, brasilia_naive_to_utc_naive,
+};
 use serde_json::json;
 use sqlx::{FromRow, PgPool};
 
@@ -138,9 +140,11 @@ pub async fn update_reference_dates(
     .fetch_one(&mut *tx)
     .await?;
 
-    let due_ts = next_ref_date
-        .and_hms_opt(23, 59, 59)
-        .unwrap_or_else(|| next_ref_date.and_hms_opt(12, 0, 0).unwrap_or_default());
+    let due_ts = brasilia_naive_to_utc_naive(
+        next_ref_date
+            .and_hms_opt(23, 59, 59)
+            .unwrap_or_else(|| next_ref_date.and_hms_opt(12, 0, 0).unwrap_or_default()),
+    );
 
     let unpaid_invoice_ids: Vec<i64> = sqlx::query_scalar(
         "SELECT id FROM cash_transactions \

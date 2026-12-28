@@ -66,6 +66,18 @@ pub struct CashTransactionFilter {
 }
 
 #[derive(Debug, Clone)]
+pub struct CashInstallmentOverrideInput {
+    pub id: Option<i64>,
+    pub number: i32,
+    pub date: NaiveDate,
+    pub time: Option<NaiveTime>,
+    pub month: i32,
+    pub year: i32,
+    pub price: Cents,
+    pub paid: Option<bool>,
+}
+
+#[derive(Debug, Clone)]
 pub struct CreateCashTransactionInput {
     pub description: String,
     pub comment: Option<String>,
@@ -78,6 +90,7 @@ pub struct CreateCashTransactionInput {
     pub category_ids: Vec<i64>,
     pub entity_ids: Vec<i64>,
     pub reference_month_year: Option<(i32, i32)>,
+    pub custom_installments: Option<Vec<CashInstallmentOverrideInput>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -91,6 +104,7 @@ pub struct UpdateCashTransactionInput {
     pub category_ids: Option<Vec<i64>>,
     pub entity_ids: Option<Vec<i64>>,
     pub historical_correction_confirmation: bool,
+    pub custom_installments: Option<Vec<CashInstallmentOverrideInput>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -469,19 +483,49 @@ pub async fn create_cash_transaction(
 
     let local_time = input.time.unwrap_or_else(default_local_cash_time);
     let now_utc = chrono::Utc::now().naive_utc();
-    let all_paid = plan.iter().all(|item| {
-        let inst_ts = brasilia_naive_to_utc_naive(item.date.and_time(local_time));
-        default_paid_for_timestamp(inst_ts, input.paid, now_utc)
-    });
-    let count_i32 = i32::try_from(input.installments_count).unwrap_or(1);
-    let tx_ts = brasilia_naive_to_utc_naive(input.date.and_time(local_time));
-
-    let (parent_year, parent_month) = input.reference_month_year.unwrap_or_else(|| {
-        (
-            input.date.year(),
-            i32::try_from(input.date.month()).unwrap_or(1),
-        )
-    });
+    let (all_paid, count_i32, parent_price_i32, tx_ts, parent_year, parent_month) =
+        if let Some(custom_items) = input.custom_installments.as_deref()
+            && !custom_items.is_empty()
+        {
+            let mut sum = 0_i64;
+            let mut paid_all = true;
+            for item in custom_items {
+                sum += item.price.as_i64();
+                if !item.paid.unwrap_or_else(|| input.paid.unwrap_or(false)) {
+                    paid_all = false;
+                }
+            }
+            let Ok(sum_i32) = i32::try_from(sum) else {
+                return Ok(Err(CashTxError::InvalidPrice));
+            };
+            let first = &custom_items[0];
+            let first_time = first.time.unwrap_or(local_time);
+            let first_ts = brasilia_naive_to_utc_naive(first.date.and_time(first_time));
+            (
+                paid_all,
+                i32::try_from(custom_items.len()).unwrap_or(1),
+                sum_i32,
+                first_ts,
+                first.year,
+                first.month,
+            )
+        } else {
+            let default_paid = input.paid.unwrap_or(false);
+            let (py, pm) = input.reference_month_year.unwrap_or_else(|| {
+                (
+                    input.date.year(),
+                    i32::try_from(input.date.month()).unwrap_or(1),
+                )
+            });
+            (
+                default_paid,
+                i32::try_from(input.installments_count).unwrap_or(1),
+                price_i32,
+                brasilia_naive_to_utc_naive(input.date.and_time(local_time)),
+                py,
+                pm,
+            )
+        };
 
     let mut tx = pool.begin().await?;
 
@@ -502,24 +546,31 @@ pub async fn create_cash_transaction(
     .bind(tx_ts)
     .bind(parent_month)
     .bind(parent_year)
-    .bind(price_i32)
+    .bind(parent_price_i32)
     .bind(all_paid)
     .bind(count_i32)
     .bind(input.user_bank_account_id)
     .fetch_one(&mut *tx)
     .await?;
 
-    insert_cash_installments_tx(
-        &mut tx,
-        parent.id,
-        &plan,
-        local_time,
-        input.paid,
-        now_utc,
-        count_i32,
-        input.reference_month_year,
-    )
-    .await?;
+    if let Some(custom_items) = input.custom_installments.as_deref()
+        && !custom_items.is_empty()
+    {
+        insert_custom_cash_installments_tx(&mut tx, parent.id, custom_items, local_time, input.paid)
+            .await?;
+    } else {
+        insert_cash_installments_tx(
+            &mut tx,
+            parent.id,
+            &plan,
+            local_time,
+            input.paid,
+            now_utc,
+            count_i32,
+            input.reference_month_year,
+        )
+        .await?;
+    }
 
     for cat_id in input.category_ids {
         sqlx::query(
@@ -609,6 +660,47 @@ async fn validate_create_ownership(
     Ok(Ok(()))
 }
 
+async fn insert_custom_cash_installments_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    parent_id: i64,
+    items: &[CashInstallmentOverrideInput],
+    fallback_time: NaiveTime,
+    fallback_paid: Option<bool>,
+) -> Result<(), DbError> {
+    let count_i32 = i32::try_from(items.len()).unwrap_or(1);
+    for (idx, item) in items.iter().enumerate() {
+        let inst_time = item.time.unwrap_or(fallback_time);
+        let inst_ts = brasilia_naive_to_utc_naive(item.date.and_time(inst_time));
+        let inst_paid = item.paid.unwrap_or_else(|| fallback_paid.unwrap_or(false));
+        let inst_price = cents_to_pg(item.price).map_err(|_| DbError::InvalidPoolSetting {
+            detail: "installment price overflow",
+        })?;
+        let number = if item.number >= 1 {
+            item.number
+        } else {
+            i32::try_from(idx + 1).unwrap_or(1)
+        };
+        sqlx::query(
+            "INSERT INTO installments \
+                (installment_type, cash_transaction_id, number, date, month, year, \
+                 starting_price, price, paid, cash_installments_count, created_at, updated_at) \
+             VALUES \
+                ('CashInstallment', $1, $2, $3, $4, $5, $6, $6, $7, $8, NOW(), NOW())",
+        )
+        .bind(parent_id)
+        .bind(number)
+        .bind(inst_ts)
+        .bind(item.month)
+        .bind(item.year)
+        .bind(inst_price)
+        .bind(inst_paid)
+        .bind(count_i32)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn insert_cash_installments_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -616,13 +708,13 @@ async fn insert_cash_installments_tx(
     plan: &[finance_domain::InstallmentPlanItem],
     local_time: NaiveTime,
     explicit_paid: Option<bool>,
-    now_utc: NaiveDateTime,
+    _now_utc: NaiveDateTime,
     count_i32: i32,
     reference_month_year: Option<(i32, i32)>,
 ) -> Result<(), DbError> {
+    let inst_paid = explicit_paid.unwrap_or(false);
     for item in plan {
         let inst_ts = brasilia_naive_to_utc_naive(item.date.and_time(local_time));
-        let inst_paid = default_paid_for_timestamp(inst_ts, explicit_paid, now_utc);
         let inst_price = cents_to_pg(item.price).map_err(|_| DbError::InvalidPoolSetting {
             detail: "installment price overflow",
         })?;
@@ -704,7 +796,7 @@ pub async fn update_cash_transaction(
         Err(err) => return Ok(Some(Err(err))),
     };
 
-    let next_comment = input.comment.unwrap_or(existing.comment);
+    let next_comment = input.comment.unwrap_or_else(|| existing.comment.clone());
     let next_bank = input
         .user_bank_account_id
         .unwrap_or(existing.user_bank_account_id);
@@ -724,50 +816,93 @@ pub async fn update_cash_transaction(
         collect_tx_allocation_ids_tx(&mut tx, "CashTransaction", existing.id).await?;
     let before_bank: Vec<i64> = existing.user_bank_account_id.into_iter().collect();
 
-    if let Some(new_price) = input.price {
-        let Ok(new_price_i32) = cents_to_pg(new_price) else {
-            return Ok(Some(Err(CashTxError::InvalidPrice)));
-        };
-        if new_price_i32 != existing.price {
-            resplit_cash_installments_tx(
-                &mut tx,
-                existing.id,
-                new_price,
-                new_price_i32,
-                next_date_ts.date(),
-                &installments,
-            )
-            .await?;
+    let mut custom_parent_override: Option<(NaiveDateTime, i32, i32, i32)> = None;
+    if let Some(custom_items) = input.custom_installments.as_deref()
+        && !custom_items.is_empty()
+    {
+        match apply_custom_cash_installments_tx(
+            &mut tx,
+            &existing,
+            &installments,
+            custom_items,
+            next_time,
+            input.historical_correction_confirmation,
+        )
+        .await?
+        {
+            Ok(summary) => custom_parent_override = Some(summary),
+            Err(err) => return Ok(Some(Err(err))),
         }
+    } else {
+        if let Some(new_price) = input.price {
+            let Ok(new_price_i32) = cents_to_pg(new_price) else {
+                return Ok(Some(Err(CashTxError::InvalidPrice)));
+            };
+            if new_price_i32 != existing.price {
+                resplit_cash_installments_tx(
+                    &mut tx,
+                    existing.id,
+                    new_price,
+                    new_price_i32,
+                    next_date_ts.date(),
+                    &installments,
+                )
+                .await?;
+            }
+        }
+
+        apply_propagated_dates_tx(
+            &mut tx,
+            existing.id,
+            &installments,
+            propagated,
+            next_time,
+            time_changed,
+            input.date.is_some() || time_changed,
+            now_utc,
+        )
+        .await?;
     }
 
-    apply_propagated_dates_tx(
-        &mut tx,
-        existing.id,
-        &installments,
-        propagated,
-        next_time,
-        time_changed,
-        input.date.is_some() || time_changed,
-        now_utc,
-    )
-    .await?;
+    let (final_ts, final_month, final_year, final_price) = match custom_parent_override {
+        Some((ts, m, y, p)) => (ts, m, y, Some(p)),
+        None => (next_date_ts, next_month, next_year, None),
+    };
 
-    sqlx::query(
-        "UPDATE cash_transactions \
-         SET description = $1, comment = $2, date = $3, month = $4, year = $5, \
-             user_bank_account_id = $6, updated_at = NOW() \
-         WHERE id = $7",
-    )
-    .bind(&next_description)
-    .bind(next_comment)
-    .bind(next_date_ts)
-    .bind(next_month)
-    .bind(next_year)
-    .bind(next_bank)
-    .bind(existing.id)
-    .execute(&mut *tx)
-    .await?;
+    if let Some(fp) = final_price {
+        sqlx::query(
+            "UPDATE cash_transactions \
+             SET description = $1, comment = $2, date = $3, month = $4, year = $5, \
+                 user_bank_account_id = $6, price = $7, starting_price = $7, updated_at = NOW() \
+             WHERE id = $8",
+        )
+        .bind(&next_description)
+        .bind(next_comment)
+        .bind(final_ts)
+        .bind(final_month)
+        .bind(final_year)
+        .bind(next_bank)
+        .bind(fp)
+        .bind(existing.id)
+        .execute(&mut *tx)
+        .await?;
+    } else {
+        sqlx::query(
+            "UPDATE cash_transactions \
+             SET description = $1, comment = $2, date = $3, month = $4, year = $5, \
+                 user_bank_account_id = $6, updated_at = NOW() \
+             WHERE id = $7",
+        )
+        .bind(&next_description)
+        .bind(next_comment)
+        .bind(final_ts)
+        .bind(final_month)
+        .bind(final_year)
+        .bind(next_bank)
+        .bind(existing.id)
+        .execute(&mut *tx)
+        .await?;
+    }
 
     replace_cash_allocations_tx(
         &mut tx,
@@ -919,6 +1054,94 @@ async fn replace_cash_allocations_tx(
         }
     }
     Ok(())
+}
+
+async fn apply_custom_cash_installments_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    existing: &CashTransactionRecord,
+    persisted: &[CashInstallmentRecord],
+    items: &[CashInstallmentOverrideInput],
+    fallback_time: NaiveTime,
+    historical_correction_confirmation: bool,
+) -> Result<Result<(NaiveDateTime, i32, i32, i32), CashTxError>, DbError> {
+    let mut sum_price = 0_i64;
+    let mut first_tuple: Option<(NaiveDateTime, i32, i32)> = None;
+    let is_generated = matches!(
+        existing.cash_transaction_type.as_deref(),
+        Some("CardInstallment" | "CardAdvance" | "PiggyBank" | "piggy_bank_return")
+    );
+
+    for item in items {
+        let matched = item
+            .id
+            .and_then(|id| persisted.iter().find(|p| p.id == id))
+            .or_else(|| persisted.iter().find(|p| p.number == item.number));
+        let Some(target) = matched else {
+            continue;
+        };
+        let target_brt = to_brasilia(utc_from_naive(target.date));
+        let eff_time = item.time.unwrap_or_else(|| {
+            if item.date == target_brt.date_naive() {
+                target_brt.time()
+            } else {
+                fallback_time
+            }
+        });
+        let eff_ts = brasilia_naive_to_utc_naive(item.date.and_time(eff_time));
+        let eff_month = if (1..=12).contains(&item.month) {
+            item.month
+        } else {
+            target.month
+        };
+        let eff_year = if item.year >= 1900 {
+            item.year
+        } else {
+            target.year
+        };
+        let eff_price_i32 = if is_generated {
+            target.price
+        } else {
+            match cents_to_pg(item.price) {
+                Ok(v) => v,
+                Err(_) => return Ok(Err(CashTxError::InvalidPrice)),
+            }
+        };
+
+        let changed = eff_ts != target.date
+            || eff_month != target.month
+            || eff_year != target.year
+            || eff_price_i32 != target.price;
+        if changed && target.paid.unwrap_or(false) && !historical_correction_confirmation {
+            return Ok(Err(CashTxError::PaidHistoryLocked));
+        }
+
+        if changed {
+            sqlx::query(
+                "UPDATE installments \
+                 SET date = $1, month = $2, year = $3, price = $4, starting_price = $4, updated_at = NOW() \
+                 WHERE id = $5",
+            )
+            .bind(eff_ts)
+            .bind(eff_month)
+            .bind(eff_year)
+            .bind(eff_price_i32)
+            .bind(target.id)
+            .execute(&mut **tx)
+            .await?;
+        }
+
+        if target.number == 1 {
+            first_tuple = Some((eff_ts, eff_month, eff_year));
+        }
+        sum_price += i64::from(eff_price_i32);
+    }
+
+    let final_price_i32 = i32::try_from(sum_price).map_err(|_| DbError::InvalidPoolSetting {
+        detail: "cash transaction total overflow",
+    })?;
+    let (parent_ts, parent_month, parent_year) =
+        first_tuple.unwrap_or((existing.date, existing.month, existing.year));
+    Ok(Ok((parent_ts, parent_month, parent_year, final_price_i32)))
 }
 
 async fn resplit_cash_installments_tx(
@@ -1150,12 +1373,15 @@ async fn split_cash_installment_tx(
     payment_date: NaiveDate,
     remainder: i32,
 ) -> Result<(), DbError> {
-    let new_date = if target.date.date() > payment_date {
-        target.date.date()
+    let target_brt_date = to_brasilia(utc_from_naive(target.date)).date_naive();
+    let new_date = if target_brt_date > payment_date {
+        target_brt_date
     } else {
-        target.date.date() + chrono::Duration::days(1)
+        target_brt_date + chrono::Duration::days(1)
     };
-    let new_ts = new_date.and_hms_opt(0, 0, 0).unwrap_or(target.date);
+    let new_ts = brasilia_naive_to_utc_naive(
+        new_date.and_hms_opt(0, 0, 0).unwrap_or_else(|| target_brt_date.and_hms_opt(0, 0, 0).unwrap_or_default()),
+    );
     let new_month = i32::try_from(new_date.month()).unwrap_or(1);
     let new_year = new_date.year();
 

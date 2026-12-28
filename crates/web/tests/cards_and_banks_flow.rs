@@ -366,3 +366,93 @@ async fn billing_reference_resolution_and_used_card_kind_lock() {
 
     cleanup(&pool, &seeded).await;
 }
+
+#[tokio::test]
+async fn credit_card_eagerly_creates_reference_and_update_syncs_unpaid_invoice() {
+    let config = test_config();
+    let secret = config.jwt_secret.clone();
+    let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
+    let seeded = seed_user_and_catalog(&pool, &secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+
+    let credit_resp = send_authed(
+        &app,
+        "POST",
+        "/api/v1/user_cards",
+        &seeded.token,
+        Some(serde_json::json!({
+            "card_id": seeded.card_id,
+            "name": "Sync Card",
+            "card_kind": "credit",
+            "due_date_day": 10,
+            "days_until_due_date": 7,
+            "min_spend": 0,
+            "credit_limit": 500_000
+        })),
+    )
+    .await;
+    assert_eq!(credit_resp.status(), StatusCode::CREATED);
+    let card_id = json_body(credit_resp).await["id"].as_i64().unwrap();
+
+    let ref_count: i64 = sqlx::query_scalar(
+        r#"SELECT COUNT(*) FROM "references" WHERE user_card_id = $1 AND context_id = $2"#,
+    )
+    .bind(card_id)
+    .bind(seeded.main_context_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(ref_count, 1, "expected eager reference on credit card create");
+
+    // Seed a card purchase to produce an unpaid invoice in 02/2027 (due 2027-02-10)
+    let tx_resp = send_authed(
+        &app,
+        "POST",
+        "/api/v1/card_transactions",
+        &seeded.token,
+        Some(serde_json::json!({
+            "user_card_id": card_id,
+            "description": "Test Purchase",
+            "date": "2027-01-20T11:35",
+            "price": -2000,
+            "installments_count": 1
+        })),
+    )
+    .await;
+    assert_eq!(tx_resp.status(), StatusCode::CREATED);
+    let tx_json = json_body(tx_resp).await;
+    let inv_cash_id = tx_json["installments"][0]["cash_transaction_id"]
+        .as_i64()
+        .unwrap();
+
+    // Update due_date_day 10 -> 15 and days_until_due_date 7 -> 6
+    let upd_resp = send_authed(
+        &app,
+        "PATCH",
+        &format!("/api/v1/user_cards/{card_id}"),
+        &seeded.token,
+        Some(serde_json::json!({
+            "due_date_day": 15,
+            "days_until_due_date": 6
+        })),
+    )
+    .await;
+    assert_eq!(upd_resp.status(), StatusCode::OK);
+
+    let (inv_date_utc, ref_due): (chrono::NaiveDateTime, chrono::NaiveDate) = sqlx::query_as(
+        r#"SELECT ct.date, r.reference_date
+           FROM cash_transactions ct
+           JOIN "references" r
+             ON r.user_card_id = ct.user_card_id AND r.context_id = ct.context_id
+            AND r.month = ct.month AND r.year = ct.year
+           WHERE ct.id = $1"#,
+    )
+    .bind(inv_cash_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(ref_due.to_string(), "2027-02-15");
+    assert_eq!(inv_date_utc.format("%Y-%m-%d %H:%M:%S").to_string(), "2027-02-16 02:59:59");
+
+    cleanup(&pool, &seeded).await;
+}

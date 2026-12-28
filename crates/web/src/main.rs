@@ -1,4 +1,4 @@
-use finance_db::{AppConfig, PoolSettings, connect_pool, verify_schema_contract};
+use finance_db::{AppConfig, PoolSettings, connect_pool, run_migrations, verify_schema_contract};
 use finance_web::{AppState, build_router_with_spa, has_embedded_spa};
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -15,6 +15,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt().with_env_filter(filter).init();
 
     let pool = connect_pool(&config, PoolSettings::default()).await?;
+
+    if std::env::args().skip(1).any(|a| a == "--migrate" || a == "migrate") {
+        run_migrations(&pool).await?;
+        verify_schema_contract(&pool).await?;
+        tracing::info!("database migrations applied");
+        return Ok(());
+    }
+
     verify_schema_contract(&pool).await?;
 
     let spa_dist_dir = resolve_spa_dist_dir();

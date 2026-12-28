@@ -1,11 +1,17 @@
-use chrono::NaiveDate;
-use finance_domain::{CardKind, Cents, calculate_reference_dates};
+use std::collections::BTreeSet;
+
+use chrono::{Datelike, NaiveDate};
+use finance_domain::{
+    APP_TIMEZONE, CardKind, Cents, brasilia_naive_to_utc_naive, calculate_reference_dates,
+};
 use sqlx::{FromRow, PgPool};
 
 use crate::pool::DbError;
 use crate::repos::audits::{
-    record_graph_diff_audit_tx, snapshot_row_tx, snapshot_user_card_graph_tx,
+    record_graph_diff_audit_tx, snapshot_cash_tx_graph_tx, snapshot_row_tx,
+    snapshot_user_card_graph_tx,
 };
+use crate::repos::cash_transactions::recalculate_context_balances_tx;
 use crate::types::cents_to_pg;
 
 #[derive(Debug, Clone, FromRow)]
@@ -637,6 +643,7 @@ pub async fn find_owned_user_card(
 pub async fn create_user_card(
     pool: &PgPool,
     user_id: i64,
+    context_id: i64,
     input: CreateUserCardInput,
 ) -> Result<Result<UserCardRecord, CardOrBankError>, DbError> {
     let card_name: Option<String> =
@@ -699,6 +706,22 @@ pub async fn create_user_card(
 
     match created {
         Ok(record) => {
+            if input.card_kind == CardKind::Credit
+                && let (Some(due_day_i32), Some(days_until_i32)) =
+                    (record.due_date_day, record.days_until_due_date)
+                && let Ok(due_day) = u32::try_from(due_day_i32)
+            {
+                let today_brt = chrono::Utc::now().with_timezone(&APP_TIMEZONE).date_naive();
+                ensure_current_cycle_reference_tx(
+                    &mut tx,
+                    record.id,
+                    context_id,
+                    today_brt,
+                    due_day,
+                    i64::from(days_until_i32),
+                )
+                .await?;
+            }
             let after_graph = snapshot_user_card_graph_tx(&mut tx, record.id).await?;
             record_graph_diff_audit_tx(
                 &mut tx,
@@ -719,9 +742,11 @@ pub async fn create_user_card(
     }
 }
 
+#[allow(clippy::too_many_lines)]
 pub async fn update_user_card(
     pool: &PgPool,
     user_id: i64,
+    context_id: i64,
     user_card_id: i64,
     input: UpdateUserCardInput,
 ) -> Result<Option<Result<UserCardRecord, CardOrBankError>>, DbError> {
@@ -771,8 +796,21 @@ pub async fn update_user_card(
 
     let next_active = input.active.unwrap_or(existing.active);
 
+    let payment_dates_changed = next_kind == CardKind::Credit
+        && (validated.due_date_day != existing.due_date_day
+            || validated.days_until_due_date != existing.days_until_due_date);
+
     let mut tx = pool.begin().await?;
-    let before_graph = snapshot_user_card_graph_tx(&mut tx, user_card_id).await?;
+    let mut before_graph = snapshot_user_card_graph_tx(&mut tx, user_card_id).await?;
+    let touched_cash_ids = if payment_dates_changed {
+        let ids = collect_unpaid_card_cash_tx_ids_tx(&mut tx, user_id, user_card_id).await?;
+        for &cid in &ids {
+            before_graph.extend(snapshot_cash_tx_graph_tx(&mut tx, cid).await?);
+        }
+        ids
+    } else {
+        BTreeSet::new()
+    };
     let updated = sqlx::query_as::<_, UserCardRecord>(
         "UPDATE user_cards \
          SET user_card_name = $1, card_kind = $2, due_date_day = $3, days_until_due_date = $4, \
@@ -796,7 +834,25 @@ pub async fn update_user_card(
 
     match updated {
         Ok(record) => {
-            let after_graph = snapshot_user_card_graph_tx(&mut tx, record.id).await?;
+            if payment_dates_changed
+                && let (Some(due_day_i32), Some(days_until_i32)) =
+                    (record.due_date_day, record.days_until_due_date)
+                && let Ok(due_day) = u32::try_from(due_day_i32)
+            {
+                sync_card_references_and_payments_tx(
+                    &mut tx,
+                    user_id,
+                    context_id,
+                    record.id,
+                    due_day,
+                    i64::from(days_until_i32),
+                )
+                .await?;
+            }
+            let mut after_graph = snapshot_user_card_graph_tx(&mut tx, record.id).await?;
+            for &cid in &touched_cash_ids {
+                after_graph.extend(snapshot_cash_tx_graph_tx(&mut tx, cid).await?);
+            }
             record_graph_diff_audit_tx(
                 &mut tx,
                 user_id,
@@ -814,6 +870,289 @@ pub async fn update_user_card(
         }
         Err(err) => Err(DbError::Sqlx(err)),
     }
+}
+
+fn clamped_due_date_for_month(year: i32, month: i32, due_day: u32) -> NaiveDate {
+    let m_u32 = u32::try_from(month.clamp(1, 12)).unwrap_or(1);
+    let first = NaiveDate::from_ymd_opt(year, m_u32, 1).unwrap_or_default();
+    let next = first
+        .checked_add_months(chrono::Months::new(1))
+        .unwrap_or(first);
+    let last_day = next.pred_opt().map_or(28, |d| d.day());
+    NaiveDate::from_ymd_opt(year, m_u32, due_day.clamp(1, last_day)).unwrap_or(first)
+}
+
+async fn ensure_current_cycle_reference_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_card_id: i64,
+    context_id: i64,
+    today_brt: NaiveDate,
+    due_day: u32,
+    days_until: i64,
+) -> Result<(), DbError> {
+    let Ok(dates) = calculate_reference_dates(today_brt, due_day, days_until) else {
+        return Ok(());
+    };
+    let month_i32 = i32::try_from(dates.month).unwrap_or(1);
+    let existing_id: Option<i64> = sqlx::query_scalar(
+        r#"SELECT id FROM "references"
+           WHERE context_id = $1 AND user_card_id = $2 AND month = $3 AND year = $4
+           LIMIT 1"#,
+    )
+    .bind(context_id)
+    .bind(user_card_id)
+    .bind(month_i32)
+    .bind(dates.year)
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    if let Some(ref_id) = existing_id {
+        sqlx::query(
+            r#"UPDATE "references"
+               SET reference_closing_date = $1, reference_date = $2, updated_at = NOW()
+               WHERE id = $3 AND (reference_closing_date <> $1 OR reference_date <> $2)"#,
+        )
+        .bind(dates.closing_date)
+        .bind(dates.due_date)
+        .bind(ref_id)
+        .execute(&mut **tx)
+        .await?;
+    } else {
+        sqlx::query(
+            r#"INSERT INTO "references"
+                   (user_card_id, context_id, month, year, reference_closing_date, reference_date, created_at, updated_at)
+               VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())"#,
+        )
+        .bind(user_card_id)
+        .bind(context_id)
+        .bind(month_i32)
+        .bind(dates.year)
+        .bind(dates.closing_date)
+        .bind(dates.due_date)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
+async fn collect_unpaid_card_cash_tx_ids_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: i64,
+    user_card_id: i64,
+) -> Result<BTreeSet<i64>, DbError> {
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT DISTINCT ct.id \
+         FROM cash_transactions ct \
+         JOIN category_transactions cat_t \
+           ON cat_t.transactable_type = 'CashTransaction' AND cat_t.transactable_id = ct.id \
+         JOIN categories c ON c.id = cat_t.category_id \
+         WHERE ct.user_id = $1 AND ct.user_card_id = $2 \
+           AND c.built_in = true AND UPPER(c.category_name) IN ('CARD PAYMENT', 'EXCHANGE RETURN') \
+           AND ( \
+               (UPPER(c.category_name) = 'CARD PAYMENT' AND COALESCE(ct.paid, false) = false) \
+               OR EXISTS ( \
+                   SELECT 1 FROM installments i \
+                   WHERE i.installment_type = 'CashInstallment' \
+                     AND i.cash_transaction_id = ct.id \
+                     AND COALESCE(i.paid, false) = false \
+               ) \
+           )",
+    )
+    .bind(user_id)
+    .bind(user_card_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(ids.into_iter().collect())
+}
+
+async fn upsert_reference_for_month_year_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_card_id: i64,
+    context_id: i64,
+    month: i32,
+    year: i32,
+    due_day: u32,
+    days_until: i64,
+) -> Result<NaiveDate, DbError> {
+    let due_date = clamped_due_date_for_month(year, month, due_day);
+    let closing_date = due_date - chrono::Duration::days(days_until);
+    let existing_id: Option<i64> = sqlx::query_scalar(
+        r#"SELECT id FROM "references"
+           WHERE context_id = $1 AND user_card_id = $2 AND month = $3 AND year = $4
+           LIMIT 1"#,
+    )
+    .bind(context_id)
+    .bind(user_card_id)
+    .bind(month)
+    .bind(year)
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    if let Some(ref_id) = existing_id {
+        sqlx::query(
+            r#"UPDATE "references"
+               SET reference_closing_date = $1, reference_date = $2, updated_at = NOW()
+               WHERE id = $3 AND (reference_closing_date <> $1 OR reference_date <> $2)"#,
+        )
+        .bind(closing_date)
+        .bind(due_date)
+        .bind(ref_id)
+        .execute(&mut **tx)
+        .await?;
+    } else {
+        sqlx::query(
+            r#"INSERT INTO "references"
+                   (user_card_id, context_id, month, year, reference_closing_date, reference_date, created_at, updated_at)
+               VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())"#,
+        )
+        .bind(user_card_id)
+        .bind(context_id)
+        .bind(month)
+        .bind(year)
+        .bind(closing_date)
+        .bind(due_date)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(due_date)
+}
+
+#[allow(clippy::too_many_lines)]
+async fn sync_card_references_and_payments_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: i64,
+    active_context_id: i64,
+    user_card_id: i64,
+    due_day: u32,
+    days_until: i64,
+) -> Result<(), DbError> {
+    let context_ids: Vec<i64> =
+        sqlx::query_scalar("SELECT id FROM contexts WHERE user_id = $1 ORDER BY id ASC")
+            .bind(user_id)
+            .fetch_all(&mut **tx)
+            .await?;
+
+    let today_brt = chrono::Utc::now().with_timezone(&APP_TIMEZONE).date_naive();
+    ensure_current_cycle_reference_tx(
+        tx,
+        user_card_id,
+        active_context_id,
+        today_brt,
+        due_day,
+        days_until,
+    )
+    .await?;
+
+    for ctx_id in context_ids {
+        let mut ctx_changed = false;
+
+        let unpaid_invoices: Vec<(i64, i32, i32)> = sqlx::query_as(
+            "SELECT DISTINCT ct.id, ct.month, ct.year \
+             FROM cash_transactions ct \
+             JOIN category_transactions cat_t \
+               ON cat_t.transactable_type = 'CashTransaction' AND cat_t.transactable_id = ct.id \
+             JOIN categories c ON c.id = cat_t.category_id \
+             WHERE ct.context_id = $1 AND ct.user_card_id = $2 \
+               AND c.built_in = true AND UPPER(c.category_name) = 'CARD PAYMENT' \
+               AND COALESCE(ct.paid, false) = false",
+        )
+        .bind(ctx_id)
+        .bind(user_card_id)
+        .fetch_all(&mut **tx)
+        .await?;
+
+        for (cash_id, month, year) in unpaid_invoices {
+            let new_due = upsert_reference_for_month_year_tx(
+                tx,
+                user_card_id,
+                ctx_id,
+                month,
+                year,
+                due_day,
+                days_until,
+            )
+            .await?;
+            let due_ts = brasilia_naive_to_utc_naive(
+                new_due
+                    .and_hms_opt(23, 59, 59)
+                    .unwrap_or_else(|| new_due.and_hms_opt(12, 0, 0).unwrap_or_default()),
+            );
+            sqlx::query("UPDATE cash_transactions SET date = $1, updated_at = NOW() WHERE id = $2")
+                .bind(due_ts)
+                .bind(cash_id)
+                .execute(&mut **tx)
+                .await?;
+            sqlx::query(
+                "UPDATE installments SET date = $1, updated_at = NOW() \
+                 WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $2",
+            )
+            .bind(due_ts)
+            .bind(cash_id)
+            .execute(&mut **tx)
+            .await?;
+            ctx_changed = true;
+        }
+
+        let unpaid_ex_insts: Vec<(i64, i64, i32, i32, i32)> = sqlx::query_as(
+            "SELECT i.id, ct.id, i.month, i.year, COALESCE(ct.cash_installments_count, 1) \
+             FROM installments i \
+             JOIN cash_transactions ct ON ct.id = i.cash_transaction_id \
+             JOIN category_transactions cat_t \
+               ON cat_t.transactable_type = 'CashTransaction' AND cat_t.transactable_id = ct.id \
+             JOIN categories c ON c.id = cat_t.category_id \
+             WHERE i.installment_type = 'CashInstallment' \
+               AND ct.context_id = $1 AND ct.user_card_id = $2 \
+               AND c.built_in = true AND UPPER(c.category_name) = 'EXCHANGE RETURN' \
+               AND COALESCE(i.paid, false) = false",
+        )
+        .bind(ctx_id)
+        .bind(user_card_id)
+        .fetch_all(&mut **tx)
+        .await?;
+
+        for (inst_id, cash_id, month, year, inst_count) in unpaid_ex_insts {
+            let ref_date: Option<NaiveDate> = sqlx::query_scalar(
+                r#"SELECT reference_date FROM "references"
+                   WHERE context_id = $1 AND user_card_id = $2 AND month = $3 AND year = $4
+                   LIMIT 1"#,
+            )
+            .bind(ctx_id)
+            .bind(user_card_id)
+            .bind(month)
+            .bind(year)
+            .fetch_optional(&mut **tx)
+            .await?;
+            let Some(new_due) = ref_date else {
+                continue;
+            };
+            let due_ts = brasilia_naive_to_utc_naive(
+                new_due
+                    .and_hms_opt(23, 59, 59)
+                    .unwrap_or_else(|| new_due.and_hms_opt(12, 0, 0).unwrap_or_default()),
+            );
+            sqlx::query("UPDATE installments SET date = $1, updated_at = NOW() WHERE id = $2")
+                .bind(due_ts)
+                .bind(inst_id)
+                .execute(&mut **tx)
+                .await?;
+            if inst_count == 1 {
+                sqlx::query(
+                    "UPDATE cash_transactions SET date = $1, updated_at = NOW() WHERE id = $2",
+                )
+                .bind(due_ts)
+                .bind(cash_id)
+                .execute(&mut **tx)
+                .await?;
+            }
+            ctx_changed = true;
+        }
+
+        if ctx_changed {
+            recalculate_context_balances_tx(tx, ctx_id).await?;
+        }
+    }
+
+    Ok(())
 }
 
 pub async fn list_references_for_card(

@@ -64,6 +64,7 @@ import { TransactionAttachmentsModal } from "@/components/transaction-form/Trans
 import {
   TransactionInstallmentsSection,
   buildInstallmentDrafts,
+  calculateCardBillingDueDate,
 } from "@/components/transaction-form/TransactionInstallmentsSection";
 import {
   TransactionQuickJump,
@@ -116,6 +117,13 @@ import type { CardInstallmentIndexItemDto } from "@/types/generated/CardInstallm
 import type { PayInAdvanceWindowDto } from "@/types/generated/PayInAdvanceWindowDto";
 
 type CardSortField = "installment_date" | "transaction_date" | "description" | "price";
+
+function currentDateTimeLocal(): string {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  return `${todayIsoDate()}T${hh}:${mm}`;
+}
 type SortDirection = "asc" | "desc";
 
 const DEFAULT_ADV_FILTERS: CardAdvancedFilterState = {
@@ -217,7 +225,7 @@ export function CardTransactionsPage({
   const [formCardId, setFormCardId] = useState(initialParams.cardId);
   const [description, setDescription] = useState("");
   const [comment, setComment] = useState("");
-  const [date, setDate] = useState(() => todayIsoDate());
+  const [date, setDate] = useState(() => currentDateTimeLocal());
   const [priceCents, setPriceCents] = useState(0);
   const [installmentsCount, setInstallmentsCount] = useState("1");
   const [formCategoryIds, setFormCategoryIds] = useState<string[]>(
@@ -370,7 +378,7 @@ export function CardTransactionsPage({
       setFormCardId(String(tx.user_card_id));
       setDescription(tx.description);
       setComment(tx.comment ?? "");
-      setDate(view === "edit" ? tx.date : todayIsoDate());
+      setDate(view === "edit" ? tx.date : currentDateTimeLocal());
       setPriceCents(tx.price);
       setInstallmentsCount(String(tx.card_installments_count));
       setFormCategoryIds(detailQuery.data.categories.map((c) => String(c.id)));
@@ -567,6 +575,16 @@ export function CardTransactionsPage({
       dueDateDay: selectedFormCard?.due_date_day,
       daysUntilDueDate: selectedFormCard?.days_until_due_date,
     })[0];
+    const firstBillingDate =
+      !isFormNonCredit &&
+      typeof selectedFormCard?.due_date_day === "number" &&
+      typeof selectedFormCard?.days_until_due_date === "number"
+        ? calculateCardBillingDueDate(
+            date,
+            selectedFormCard.due_date_day,
+            selectedFormCard.days_until_due_date,
+          ).date
+        : firstDraft?.date;
     setDraftExchanges((prev) =>
       syncDraftExchangesForDuplicate({
         prev,
@@ -574,7 +592,7 @@ export function CardTransactionsPage({
         parentPriceCents: priceCents,
         installmentsCount: effectiveInstallments,
         defaultDate: date,
-        firstBillingDate: firstDraft?.date,
+        firstBillingDate,
         cardDueDateDay: selectedFormCard?.due_date_day ?? null,
         isCardTransaction: true,
         isNonCreditCard: isFormNonCredit,
@@ -1366,7 +1384,17 @@ export function CardTransactionsPage({
               draftExchanges={draftExchanges}
               onChangeDraftExchanges={setDraftExchanges}
               defaultDate={date}
-              firstBillingDate={installmentDrafts[0]?.date}
+              firstBillingDate={
+                !isFormNonCredit &&
+                typeof selectedFormCard?.due_date_day === "number" &&
+                typeof selectedFormCard?.days_until_due_date === "number"
+                  ? calculateCardBillingDueDate(
+                      date,
+                      selectedFormCard.due_date_day,
+                      selectedFormCard.days_until_due_date,
+                    ).date
+                  : installmentDrafts[0]?.date
+              }
               cardDueDateDay={selectedFormCard?.due_date_day ?? null}
               isCardTransaction
               isNonCreditCard={isFormNonCredit}

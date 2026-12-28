@@ -219,15 +219,16 @@ export function buildInstallmentDrafts({
   return Array.from({ length: count }, (_, idx) => {
     const num = idx + 1;
     const share = idx === count - 1 ? baseShare + remainder : baseShare;
-    const shifted = firstDue
-      ? addMonthsToIso(firstDue.date, idx, dueDateDay)
-      : addMonthsToIso(date, idx);
+    const shiftedDate = addMonthsToIso(date, idx);
+    const period = firstDue
+      ? addMonthsToYearMonth(firstDue.year, firstDue.month, idx)
+      : { month: shiftedDate.month, year: shiftedDate.year };
     return {
       key: `draft-${num}`,
       number: num,
-      date: shifted.date,
-      month: shifted.month,
-      year: shifted.year,
+      date: shiftedDate.date,
+      month: period.month,
+      year: period.year,
       priceCents: sign * share,
       paid: false,
       locked: false,

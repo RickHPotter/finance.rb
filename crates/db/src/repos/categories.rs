@@ -1,18 +1,13 @@
 use std::collections::BTreeMap;
 
 use finance_domain::{
-    AuditEventKind, AuditSource, ColourContrastError, MutationSource, TextColourMode,
-    assess_contrast, is_subscription_family_parent_name,
+    ColourContrastError, TextColourMode, assess_contrast, is_subscription_family_parent_name,
 };
-use serde_json::json;
 use sqlx::{FromRow, PgConnection, PgPool};
 use thiserror::Error;
 
 use crate::pool::DbError;
-use crate::repos::audits::{
-    BeginAuditOperationInput, RecordAuditVersionInput, SimpleAuditEntry, begin_audit_operation_tx,
-    record_audit_version_tx, record_graph_diff_audit_tx, record_simple_audit_tx, snapshot_row_tx,
-};
+use crate::repos::audits::{record_graph_diff_audit_tx, snapshot_row_tx};
 use crate::repos::cash_transactions::recalculate_context_balances_tx;
 
 #[derive(Debug, Clone, FromRow)]
@@ -264,26 +259,12 @@ pub async fn create_category_detailed(
         Err(e) => return Err(DbError::Sqlx(e)),
     };
 
-    let after_snap = snapshot_row_tx(&mut tx, "Category", new_id).await?;
-    record_simple_audit_tx(
-        &mut tx,
-        SimpleAuditEntry {
-            user_id,
-            context_id: None,
-            action: "create_category",
-            item_type: "Category",
-            item_id: new_id,
-            event: AuditEventKind::Create,
-            object: after_snap.as_ref().map(|s| s.row.clone()),
-            object_changes: Some(json!({
-                "id": new_id,
-                "category_name": trimmed,
-                "colour": assessment.background,
-                "parent_category_id": input.parent_category_id,
-            })),
-        },
-    )
-    .await?;
+    let after_snap: Vec<_> = snapshot_row_tx(&mut tx, "Category", new_id)
+        .await?
+        .into_iter()
+        .collect();
+    record_graph_diff_audit_tx(&mut tx, user_id, None, "create_category", &[], &after_snap)
+        .await?;
 
     tx.commit().await?;
     let created = find_category_detailed(pool, user_id, new_id)
@@ -465,54 +446,19 @@ pub async fn delete_category(
         return Ok(Err(CategoryError::HasTransactions));
     }
 
-    let op = begin_audit_operation_tx(
-        &mut tx,
-        BeginAuditOperationInput {
-            actor_id: Some(user_id),
-            context_id: Some(context_id),
-            request_id: None,
-            source: AuditSource::Api,
-            parent_operation_id: None,
-            rollback_of_operation_id: None,
-            selected_version_id: None,
-            metadata: json!({ "action": "delete_category", "category_id": category_id }),
-        },
-    )
-    .await?
-    .map_err(|_| DbError::InvalidPoolSetting {
-        detail: "audit metadata overflow",
-    })?;
-
-    let before_del_snap = snapshot_row_tx(&mut tx, "Category", category_id)
+    let before_del_snap: Vec<_> = snapshot_row_tx(&mut tx, "Category", category_id)
         .await?
-        .map(|s| s.row);
-    record_audit_version_tx(
+        .into_iter()
+        .collect();
+    record_graph_diff_audit_tx(
         &mut tx,
-        RecordAuditVersionInput {
-            item_type: "Category".to_owned(),
-            item_subtype: None,
-            item_id: category_id,
-            event: AuditEventKind::Destroy,
-            whodunnit: Some(user_id.to_string()),
-            object: before_del_snap.or_else(|| {
-                Some(json!({
-                    "id": existing.id,
-                    "category_name": existing.category_name,
-                    "parent_category_id": existing.parent_category_id,
-                }))
-            }),
-            object_changes: None,
-            operation_id: op.id,
-            owner_id: user_id,
-            context_id: Some(context_id),
-            mutation_source: MutationSource::Api,
-            metadata: json!({}),
-        },
+        user_id,
+        None,
+        "delete_category",
+        &before_del_snap,
+        &[],
     )
-    .await?
-    .map_err(|_| DbError::InvalidPoolSetting {
-        detail: "audit snapshot overflow",
-    })?;
+    .await?;
 
     sqlx::query("DELETE FROM category_transactions WHERE category_id = $1")
         .bind(category_id)

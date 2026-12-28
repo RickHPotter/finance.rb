@@ -128,6 +128,7 @@ pub async fn record_audit_version_tx(
         return Ok(Err(AuditError::SnapshotTooLarge));
     }
 
+    let item_subtype = input.item_subtype.unwrap_or_else(|| input.item_type.clone());
     let version = sqlx::query_as::<_, AuditVersionRecord>(
         "INSERT INTO audit_versions \
             (item_type, item_subtype, item_id, event, whodunnit, object, object_changes, \
@@ -138,7 +139,7 @@ pub async fn record_audit_version_tx(
                    object_changes, operation_id, owner_id, context_id, mutation_source, metadata, created_at",
     )
     .bind(input.item_type)
-    .bind(input.item_subtype)
+    .bind(item_subtype)
     .bind(input.item_id)
     .bind(input.event.as_str())
     .bind(input.whodunnit)
@@ -377,9 +378,11 @@ pub async fn snapshot_row_tx(
         .await?;
     Ok(row.map(|r| {
         let item_subtype = if item_type == "Installment" {
-            r.get("installment_type").and_then(Value::as_str).map(ToOwned::to_owned)
+            r.get("installment_type")
+                .and_then(Value::as_str)
+                .map_or_else(|| Some("Installment".to_owned()), |s| Some(s.to_owned()))
         } else {
-            None
+            Some(item_type.to_owned())
         };
         GraphSnapshotItem {
             item_type: item_type.to_owned(),
@@ -405,9 +408,11 @@ async fn snapshot_query_tx(
         .filter_map(|r| {
             let item_id = r.get("id")?.as_i64()?;
             let item_subtype = if item_type == "Installment" {
-                r.get("installment_type").and_then(Value::as_str).map(ToOwned::to_owned)
+                r.get("installment_type")
+                    .and_then(Value::as_str)
+                    .map_or_else(|| Some("Installment".to_owned()), |s| Some(s.to_owned()))
             } else {
-                None
+                Some(item_type.to_owned())
             };
             Some(GraphSnapshotItem {
                 item_type: item_type.to_owned(),
@@ -678,7 +683,7 @@ pub fn build_graph_diff_versions(
                 item_id: b.item_id,
                 event: AuditEventKind::Destroy,
                 object: Some(b.row.clone()),
-                object_changes: None,
+                object_changes: compute_json_diff(&b.row, &json!({})),
             });
         }
     }
@@ -715,6 +720,12 @@ pub async fn record_graph_audit_tx(
     };
 
     for v in versions {
+        let ver_context_id = context_id.or_else(|| {
+            v.object
+                .as_ref()
+                .and_then(|o| o.get("context_id"))
+                .and_then(Value::as_i64)
+        });
         let _ = record_audit_version_tx(
             tx,
             RecordAuditVersionInput {
@@ -727,7 +738,7 @@ pub async fn record_graph_audit_tx(
                 object_changes: v.object_changes,
                 operation_id: op.id,
                 owner_id: user_id,
-                context_id,
+                context_id: ver_context_id,
                 mutation_source: MutationSource::Api,
                 metadata: meta.clone(),
             },

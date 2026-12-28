@@ -1,10 +1,12 @@
 pub mod config;
+pub mod migrations;
 pub mod pool;
 pub mod repos;
 pub mod schema;
 pub mod types;
 
 pub use config::{AppConfig, AppEnv, ConfigError};
+pub use migrations::run_migrations;
 pub use pool::{DbError, PoolSettings, connect_pool, health_check};
 pub use repos::actionable_messages::{
     ActionableMessageOutcome, MessageActionError, perform_message_action,
@@ -70,13 +72,13 @@ pub use repos::entities::{
 };
 pub use repos::cash_transactions::{
     CashInstallmentIndexFilter, CashInstallmentIndexResult, CashInstallmentIndexRow,
-    CashInstallmentRecord, CashTransactionFilter, CashTransactionLinksRecord,
-    CashTransactionRecord, CashTxError, CreateCashTransactionInput, PiggyBankReturnSummaryRecord,
-    PiggyBankValuationItemRecord, UpdateCashTransactionInput, create_cash_transaction,
-    delete_cash_transaction, fetch_cash_transaction_links, fetch_piggy_bank_return_summary,
-    find_cash_transaction_with_installments, list_cash_installment_index, list_cash_transactions,
-    pay_multiple_cash_installments, toggle_cash_installment_paid,
-    transfer_multiple_cash_installments, update_cash_transaction,
+    CashInstallmentOverrideInput, CashInstallmentRecord, CashTransactionFilter,
+    CashTransactionLinksRecord, CashTransactionRecord, CashTxError, CreateCashTransactionInput,
+    PiggyBankReturnSummaryRecord, PiggyBankValuationItemRecord, UpdateCashTransactionInput,
+    create_cash_transaction, delete_cash_transaction, fetch_cash_transaction_links,
+    fetch_piggy_bank_return_summary, find_cash_transaction_with_installments,
+    list_cash_installment_index, list_cash_transactions, pay_multiple_cash_installments,
+    toggle_cash_installment_paid, transfer_multiple_cash_installments, update_cash_transaction,
 };
 pub use repos::categories::{
     CategoryDetail, CategoryError, CreateCategoryFullInput, UpdateCategoryInput,

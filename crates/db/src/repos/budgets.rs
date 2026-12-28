@@ -205,6 +205,8 @@ pub async fn create_entity_for_user(
     user_id: i64,
     name: &str,
     friendship_id: Option<i64>,
+    avatar_name: Option<&str>,
+    active: Option<bool>,
 ) -> Result<Result<EntityRecord, BudgetError>, DbError> {
     let trimmed = name.trim();
     if trimmed.is_empty() || trimmed.len() > 255 {
@@ -228,17 +230,23 @@ pub async fn create_entity_for_user(
     let default_avatar = if friendship_id.is_some() {
         "default"
     } else {
-        "people/0.png"
+        "people/1.png"
     };
+    let final_avatar = avatar_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(default_avatar);
+    let final_active = active.unwrap_or(true);
     let row = sqlx::query_as::<_, EntityRecord>(
         "INSERT INTO entities (user_id, entity_name, built_in, active, friendship_id, avatar_name, created_at, updated_at) \
-         VALUES ($1, $2, false, true, $3, $4, NOW(), NOW()) \
+         VALUES ($1, $2, false, $3, $4, $5, NOW(), NOW()) \
          RETURNING id, user_id, entity_name, built_in, active, friendship_id",
     )
     .bind(user_id)
     .bind(trimmed)
+    .bind(final_active)
     .bind(friendship_id)
-    .bind(default_avatar)
+    .bind(final_avatar)
     .fetch_one(&mut *tx)
     .await;
 

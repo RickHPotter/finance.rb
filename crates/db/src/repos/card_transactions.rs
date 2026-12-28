@@ -13,8 +13,9 @@ use sqlx::{FromRow, PgPool};
 use crate::pool::DbError;
 use crate::repos::actionable_messages::{FriendNotificationParams, emit_friend_exchange_notification_tx};
 use crate::repos::audits::{
-    BeginAuditOperationInput, begin_audit_operation_tx, record_graph_diff_audit_tx,
-    snapshot_card_tx_graph_tx, snapshot_row_tx,
+    BeginAuditOperationInput, GraphSnapshotItem, begin_audit_operation_tx,
+    record_graph_diff_audit_tx, snapshot_card_tx_graph_tx, snapshot_cash_tx_graph_tx,
+    snapshot_row_tx,
 };
 use crate::repos::cards_and_banks::{ReferenceRecord, UserCardRecord};
 use crate::repos::cash_transactions::{
@@ -254,7 +255,15 @@ pub enum CardTxError {
 
 #[must_use]
 pub fn format_invoice_description(card_name: &str, month: i32, year: i32) -> String {
-    format!("CARD PAYMENT [ {card_name} - {month:02}/{year} ]")
+    const MONTHS: [&str; 12] = [
+        "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+    ];
+    let mon = MONTHS
+        .get(usize::try_from(month.saturating_sub(1)).unwrap_or(0))
+        .copied()
+        .unwrap_or("JAN");
+    let yy = year.rem_euclid(100);
+    format!("CARD PAYMENT [ {card_name} - {mon} <{yy:02}> ]")
 }
 
 #[must_use]
@@ -421,6 +430,12 @@ pub async fn create_card_transaction(
     let tx_ts = brasilia_naive_to_utc_naive(input.date.and_time(local_time));
 
     let mut tx = pool.begin().await?;
+    let before_ref_ids = list_card_reference_ids_tx(&mut tx, context_id, card.id).await?;
+    let before_proj_map = if card_kind == CardKind::Credit {
+        snapshot_unpaid_projection_cash_ids_tx(&mut tx, context_id, card.id).await?
+    } else {
+        BTreeMap::new()
+    };
     let mut touched_cash_ids = BTreeSet::new();
 
     let scheduled = if let Some(items) = custom_items {
@@ -499,7 +514,7 @@ pub async fn create_card_transaction(
 
     attach_card_allocations_tx(&mut tx, parent.id, &input.category_ids, &input.entity_ids).await?;
 
-    for cash_id in touched_cash_ids {
+    for &cash_id in &touched_cash_ids {
         refresh_projection_cash_transaction_tx(&mut tx, &card, cash_id).await?;
     }
     if card_kind == CardKind::Credit {
@@ -507,13 +522,27 @@ pub async fn create_card_transaction(
     }
     sync_user_card_counters_tx(&mut tx, card.id).await?;
     sync_card_tx_rollups_tx(&mut tx, user_id, parent.id, &[], &[]).await?;
-    let after_graph = snapshot_card_tx_graph_tx(&mut tx, parent.id).await?;
+    let after_ref_ids = list_card_reference_ids_tx(&mut tx, context_id, card.id).await?;
+    let created_ref_ids: BTreeSet<i64> = after_ref_ids.difference(&before_ref_ids).copied().collect();
+    let mut before_graph = Vec::new();
+    for &cash_id in &touched_cash_ids {
+        if let Some(snaps) = before_proj_map.get(&cash_id) {
+            before_graph.extend(snaps.iter().cloned());
+        }
+    }
+    let after_graph = snapshot_card_tx_with_projections_tx(
+        &mut tx,
+        Some(parent.id),
+        &touched_cash_ids,
+        &created_ref_ids,
+    )
+    .await?;
     record_graph_diff_audit_tx(
         &mut tx,
         user_id,
         Some(context_id),
         "create_card_transaction",
-        &[],
+        &before_graph,
         &after_graph,
     )
     .await?;
@@ -804,11 +833,21 @@ pub async fn update_card_transaction(
     let today = chrono::Utc::now().with_timezone(&APP_TIMEZONE).date_naive();
 
     let mut tx = pool.begin().await?;
-    let before_graph = snapshot_card_tx_graph_tx(&mut tx, existing.id).await?;
+    let before_ref_ids = list_card_reference_ids_tx(&mut tx, context_id, target_card.id).await?;
+    let before_proj_map = snapshot_unpaid_projection_cash_ids_tx(&mut tx, context_id, target_card.id).await?;
+    let mut before_graph = snapshot_card_tx_graph_tx(&mut tx, existing.id).await?;
     let mut touched_cash_ids: BTreeSet<i64> = installments
         .iter()
         .filter_map(|i| i.cash_transaction_id)
         .collect();
+    let initial_cash_ids = touched_cash_ids.clone();
+    for &cid in &initial_cash_ids {
+        if let Some(snaps) = before_proj_map.get(&cid) {
+            before_graph.extend(snaps.iter().cloned());
+        } else {
+            before_graph.extend(snapshot_cash_tx_graph_tx(&mut tx, cid).await?);
+        }
+    }
 
     let mut override_price_and_count: Option<(i32, i32)> = None;
     if let Some(custom_items) = input.custom_installments.as_deref() {
@@ -885,6 +924,7 @@ pub async fn update_card_transaction(
         .or_else(|| input.price.and_then(|p| cents_to_pg(p).ok()));
     let final_count_override = override_price_and_count.map(|(_, count)| count);
 
+    let final_touched_cash_ids = touched_cash_ids.clone();
     finalize_card_tx_update_tx(
         &mut tx,
         existing.id,
@@ -902,7 +942,22 @@ pub async fn update_card_transaction(
     )
     .await?;
     sync_card_tx_rollups_tx(&mut tx, user_id, existing.id, &before_cats, &before_ents).await?;
-    let after_graph = snapshot_card_tx_graph_tx(&mut tx, existing.id).await?;
+    for &cid in &final_touched_cash_ids {
+        if !initial_cash_ids.contains(&cid)
+            && let Some(snaps) = before_proj_map.get(&cid)
+        {
+            before_graph.extend(snaps.iter().cloned());
+        }
+    }
+    let after_ref_ids = list_card_reference_ids_tx(&mut tx, context_id, target_card.id).await?;
+    let created_ref_ids: BTreeSet<i64> = after_ref_ids.difference(&before_ref_ids).copied().collect();
+    let after_graph = snapshot_card_tx_with_projections_tx(
+        &mut tx,
+        Some(existing.id),
+        &final_touched_cash_ids,
+        &created_ref_ids,
+    )
+    .await?;
     record_graph_diff_audit_tx(
         &mut tx,
         user_id,
@@ -1440,7 +1495,10 @@ pub async fn delete_card_transaction(
         .collect();
 
     let mut tx = pool.begin().await?;
-    let before_graph = snapshot_card_tx_graph_tx(&mut tx, parent.id).await?;
+    let mut before_graph = snapshot_card_tx_graph_tx(&mut tx, parent.id).await?;
+    for &cid in &touched_cash_ids {
+        before_graph.extend(snapshot_cash_tx_graph_tx(&mut tx, cid).await?);
+    }
 
     let entity_tx_ids: Vec<i64> = sqlx::query_scalar(
         "SELECT id FROM entity_transactions \
@@ -1490,6 +1548,12 @@ pub async fn delete_card_transaction(
         }
     }
 
+    for &ex_cash_id in &exchange_cash_ids {
+        if !touched_cash_ids.contains(&ex_cash_id) {
+            before_graph.extend(snapshot_cash_tx_graph_tx(&mut tx, ex_cash_id).await?);
+        }
+    }
+
     let (mut before_cats, mut before_ents) =
         collect_tx_allocation_ids_tx(&mut tx, "CardTransaction", parent.id).await?;
     let mut before_banks = BTreeSet::new();
@@ -1532,7 +1596,7 @@ pub async fn delete_card_transaction(
         .execute(&mut *tx)
         .await?;
 
-    for cash_id in touched_cash_ids {
+    for &cash_id in &touched_cash_ids {
         refresh_projection_cash_transaction_for_any_card_tx(&mut tx, cash_id).await?;
     }
 
@@ -1542,13 +1606,20 @@ pub async fn delete_card_transaction(
     for bid in before_banks {
         sync_user_bank_account_counters_tx(&mut tx, bid).await?;
     }
+    let after_graph = snapshot_card_tx_with_projections_tx(
+        &mut tx,
+        None,
+        &touched_cash_ids,
+        &BTreeSet::new(),
+    )
+    .await?;
     record_graph_diff_audit_tx(
         &mut tx,
         user_id,
         Some(context_id),
         "delete_card_transaction",
         &before_graph,
-        &[],
+        &after_graph,
     )
     .await?;
     tx.commit().await?;
@@ -1814,6 +1885,63 @@ async fn validate_card_allocations(
     Ok(Ok(()))
 }
 
+async fn list_card_reference_ids_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    context_id: i64,
+    user_card_id: i64,
+) -> Result<BTreeSet<i64>, DbError> {
+    let ids: Vec<i64> = sqlx::query_scalar(
+        r#"SELECT id FROM "references" WHERE context_id = $1 AND user_card_id = $2"#,
+    )
+    .bind(context_id)
+    .bind(user_card_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(ids.into_iter().collect())
+}
+
+async fn snapshot_unpaid_projection_cash_ids_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    context_id: i64,
+    user_card_id: i64,
+) -> Result<BTreeMap<i64, Vec<GraphSnapshotItem>>, DbError> {
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM cash_transactions \
+         WHERE context_id = $1 AND user_card_id = $2 \
+           AND cash_transaction_type = 'CardInstallment' AND COALESCE(paid, false) = false",
+    )
+    .bind(context_id)
+    .bind(user_card_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut map = BTreeMap::new();
+    for cid in ids {
+        map.insert(cid, snapshot_cash_tx_graph_tx(tx, cid).await?);
+    }
+    Ok(map)
+}
+
+async fn snapshot_card_tx_with_projections_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    card_tx_id: Option<i64>,
+    cash_ids: &BTreeSet<i64>,
+    ref_ids: &BTreeSet<i64>,
+) -> Result<Vec<GraphSnapshotItem>, DbError> {
+    let mut items = Vec::new();
+    if let Some(cid) = card_tx_id {
+        items.extend(snapshot_card_tx_graph_tx(tx, cid).await?);
+    }
+    for &cash_id in cash_ids {
+        items.extend(snapshot_cash_tx_graph_tx(tx, cash_id).await?);
+    }
+    for &ref_id in ref_ids {
+        if let Some(r) = snapshot_row_tx(tx, "Reference", ref_id).await? {
+            items.push(r);
+        }
+    }
+    Ok(items)
+}
+
 pub(crate) async fn find_or_create_reference_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     card: &UserCardRecord,
@@ -1866,20 +1994,6 @@ pub(crate) async fn find_or_create_reference_tx(
     .bind(dates.closing_date)
     .bind(dates.due_date)
     .fetch_one(&mut **tx)
-    .await?;
-
-    let after_snap: Vec<_> = snapshot_row_tx(tx, "Reference", created.id)
-        .await?
-        .into_iter()
-        .collect();
-    record_graph_diff_audit_tx(
-        tx,
-        card.user_id,
-        Some(context_id),
-        "create_reference",
-        &[],
-        &after_snap,
-    )
     .await?;
 
     Ok(Ok(created))
@@ -1943,20 +2057,6 @@ async fn find_or_create_reference_for_month_year_tx(
     .bind(closing_date)
     .bind(due_date)
     .fetch_one(&mut **tx)
-    .await?;
-
-    let after_snap: Vec<_> = snapshot_row_tx(tx, "Reference", created.id)
-        .await?
-        .into_iter()
-        .collect();
-    record_graph_diff_audit_tx(
-        tx,
-        card.user_id,
-        Some(context_id),
-        "create_reference",
-        &[],
-        &after_snap,
-    )
     .await?;
 
     Ok(Ok(created))
@@ -2032,9 +2132,11 @@ pub(crate) async fn create_projection_cash_tx(
 ) -> Result<i64, DbError> {
     let desc = format_invoice_description(&card.user_card_name, month, year);
     let paid = default_paid_for_date(due_date, None, today);
-    let due_ts = due_date
-        .and_hms_opt(23, 59, 59)
-        .unwrap_or_else(|| due_date.and_hms_opt(12, 0, 0).unwrap_or_default());
+    let due_ts = brasilia_naive_to_utc_naive(
+        due_date
+            .and_hms_opt(23, 59, 59)
+            .unwrap_or_else(|| due_date.and_hms_opt(12, 0, 0).unwrap_or_default()),
+    );
 
     let cash_id: i64 = sqlx::query_scalar(
         "INSERT INTO cash_transactions \
@@ -3527,7 +3629,7 @@ mod tests {
     fn formats_invoice_projection_strings_and_propagates_unpaid_card_dates() {
         assert_eq!(
             format_invoice_description("Nubank", 3, 2026),
-            "CARD PAYMENT [ Nubank - 03/2026 ]"
+            "CARD PAYMENT [ Nubank - MAR <26> ]"
         );
         assert_eq!(
             format_invoice_comment(-1000, -2500),

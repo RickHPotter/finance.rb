@@ -314,8 +314,8 @@ async fn jiraiya_04_paid_history_guards_and_unpaid_date_propagation() {
     .await;
     assert_eq!(ok_date.status(), StatusCode::OK);
     let ok_json = json_body(ok_date).await;
-    assert_eq!(ok_json["installments"][0]["date"], "2026-01-10");
-    assert_eq!(ok_json["installments"][1]["date"], "2026-02-20");
+    assert_eq!(ok_json["installments"][0]["date"], "2026-01-10T09:00");
+    assert_eq!(ok_json["installments"][1]["date"], "2026-02-20T09:00");
 
     // Delete blocked while paid history exists without confirmation
     let del_blocked = send_authed(
@@ -494,7 +494,7 @@ async fn cash_installments_index_period_default_sort_and_filters() {
     assert_eq!(insts[0]["paid"], true);
     assert_eq!(insts[1]["price"], -6000);
     assert_eq!(insts[1]["paid"], false);
-    assert_eq!(insts[1]["date"], "2036-01-11");
+    assert_eq!(insts[1]["date"], "2036-01-11T00:00");
 
     let rem_inst_id = insts[1]["id"].as_i64().unwrap();
     let transfer_res = send_authed(
@@ -524,7 +524,7 @@ async fn cash_installments_index_period_default_sort_and_filters() {
     let after_transfer_json = json_body(after_transfer).await;
     assert_eq!(after_transfer_json["installments"][1]["month"], 3);
     assert_eq!(after_transfer_json["installments"][1]["year"], 2036);
-    assert_eq!(after_transfer_json["installments"][1]["date"], "2036-03-05");
+    assert_eq!(after_transfer_json["installments"][1]["date"], "2036-03-05T09:00");
 
     cleanup(&pool, seeded.user_id).await;
 }
@@ -656,6 +656,114 @@ async fn slice1_cash_brt_time_autopaids_unaccent_and_installment_audit_item_type
         paid_utc.format("%Y-%m-%d %H:%M").to_string(),
         "2026-12-22 12:06"
     );
+
+    cleanup(&pool, seeded.user_id).await;
+}
+
+#[tokio::test]
+async fn cash_default_unpaid_and_piggy_bank_installment_date_recalculates_balance() {
+    let config = test_config();
+    let secret = config.jwt_secret.clone();
+    let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
+    let seeded = seed_user(&pool, &secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+
+    // BUG-10: past-dated cash transaction defaults to paid = false when paid is omitted
+    let past_resp = send_authed(
+        &app,
+        "POST",
+        "/api/v1/cash_transactions",
+        &seeded.token,
+        None,
+        Some(serde_json::json!({
+            "description": "Past Unpaid Default",
+            "date": "2026-01-01T10:00",
+            "price": -1000,
+            "installments_count": 1
+        })),
+    )
+    .await;
+    assert_eq!(past_resp.status(), StatusCode::CREATED);
+    let past_json = json_body(past_resp).await;
+    assert_eq!(past_json["transaction"]["paid"], false);
+    assert_eq!(past_json["installments"][0]["paid"], false);
+    let tx_a_inst_id = past_json["installments"][0]["id"].as_i64().unwrap();
+
+    // BUG-12: Piggy Bank Return cash tx installment date/month/year update persists & recalculates balances
+    let main_context_id: i64 = sqlx::query_scalar(
+        "SELECT id FROM contexts WHERE user_id = $1 AND main = true LIMIT 1",
+    )
+    .bind(seeded.user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let pb_tx_id: i64 = sqlx::query_scalar(
+        "INSERT INTO cash_transactions \
+            (user_id, context_id, description, comment, date, month, year, starting_price, price, \
+             paid, imported, cash_transaction_type, cash_installments_count, created_at, updated_at) \
+         VALUES \
+            ($1, $2, 'COFRINHO LIMITE GARANTIDO', '', '2026-02-01 12:00:00', 2, 2026, 5000, 5000, \
+             false, false, 'PiggyBank', 1, NOW(), NOW()) \
+         RETURNING id",
+    )
+    .bind(seeded.user_id)
+    .bind(main_context_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let pb_inst_id: i64 = sqlx::query_scalar(
+        "INSERT INTO installments \
+            (installment_type, cash_transaction_id, number, date, month, year, \
+             starting_price, price, paid, cash_installments_count, balance, order_id, created_at, updated_at) \
+         VALUES \
+            ('CashInstallment', $1, 1, '2026-02-01 12:00:00', 2, 2026, 5000, 5000, false, 1, 0, 0, NOW(), NOW()) \
+         RETURNING id",
+    )
+    .bind(pb_tx_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let upd_resp = send_authed(
+        &app,
+        "PATCH",
+        &format!("/api/v1/cash_transactions/{pb_tx_id}"),
+        &seeded.token,
+        None,
+        Some(serde_json::json!({
+            "installments": [{
+                "id": pb_inst_id,
+                "number": 1,
+                "date": "2025-12-15T09:00",
+                "month": 12,
+                "year": 2025,
+                "price": 5000
+            }]
+        })),
+    )
+    .await;
+    assert_eq!(upd_resp.status(), StatusCode::OK);
+    let upd_json = json_body(upd_resp).await;
+    assert_eq!(upd_json["installments"][0]["date"], "2025-12-15T09:00");
+    assert_eq!(upd_json["installments"][0]["month"], 12);
+    assert_eq!(upd_json["installments"][0]["year"], 2025);
+
+    // After moving PiggyBank (+5000) to 12/2025 before tx_a (-1000) in 01/2026,
+    // pb balance = 5000 (order 0) and tx_a balance = 4000 (order 1).
+    let (pb_bal, pb_ord): (i32, i32) =
+        sqlx::query_as("SELECT balance, order_id FROM installments WHERE id = $1")
+            .bind(pb_inst_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let (a_bal, a_ord): (i32, i32) =
+        sqlx::query_as("SELECT balance, order_id FROM installments WHERE id = $1")
+            .bind(tx_a_inst_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!((pb_bal, pb_ord), (5000, 0));
+    assert_eq!((a_bal, a_ord), (4000, 1));
 
     cleanup(&pool, seeded.user_id).await;
 }

@@ -23,6 +23,10 @@ pub struct CreateEntityRequest {
     pub entity_name: String,
     #[ts(type = "number | null", optional)]
     pub friendship_id: Option<i64>,
+    #[ts(optional)]
+    pub avatar_name: Option<String>,
+    #[ts(optional)]
+    pub active: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -237,6 +241,8 @@ pub async fn create(
         active.user_id,
         &payload.entity_name,
         payload.friendship_id,
+        payload.avatar_name.as_deref(),
+        payload.active,
     )
     .await?
     .map_err(|err| match err {
