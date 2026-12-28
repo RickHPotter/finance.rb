@@ -113,7 +113,7 @@ describe("Landing redirect & split Data/Hub/Profile routes", () => {
   it("renders Sept Mizu Auth screen on / when signed out", async () => {
     render(<App />);
     await waitFor(() => {
-      expect(screen.getByAltText("Sept Mizu")).toBeInTheDocument();
+      expect(screen.getByAltText("30 Fev")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
     });
   });

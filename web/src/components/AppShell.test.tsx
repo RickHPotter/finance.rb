@@ -120,7 +120,7 @@ describe("AppShell, Theme & Rails Auth Layout", () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByAltText("Sept Mizu")).toBeInTheDocument();
+    expect(screen.getByAltText("30 Fev")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "PT-BR" }));
 
     await waitFor(() => {

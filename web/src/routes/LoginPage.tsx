@@ -36,9 +36,9 @@ export function LoginPage({ onSuccess }: { onSuccess?: () => void }) {
   return (
     <div className="flex min-h-screen flex-col justify-center bg-black px-4 py-8 text-white antialiased sm:px-6 md:px-8">
       <img
-        src="/images/logo_3.png"
-        alt="Sept Mizu"
-        className="mx-auto h-52 w-auto object-contain sm:h-64"
+        src="/images/logo.png"
+        alt="30 Fev"
+        className="mx-auto h-52 w-auto -translate-y-4 object-contain sm:h-64 sm:-translate-y-6"
       />
       <h2 className="mt-2 text-center text-2xl font-bold tracking-tight text-white md:text-5xl">
         {t.loginTitle}
