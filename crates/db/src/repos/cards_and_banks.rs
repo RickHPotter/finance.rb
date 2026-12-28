@@ -105,6 +105,18 @@ pub struct ReferenceRecord {
     pub reference_date: NaiveDate,
 }
 
+#[derive(Debug, Clone, FromRow)]
+pub struct ReferenceListItemRecord {
+    pub id: i64,
+    pub user_card_id: i64,
+    pub context_id: i64,
+    pub month: i32,
+    pub year: i32,
+    pub reference_closing_date: NaiveDate,
+    pub reference_date: NaiveDate,
+    pub has_unpaid_invoice: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CardOrBankError {
     BankNotFound,
@@ -1160,7 +1172,7 @@ pub async fn list_references_for_card(
     user_id: i64,
     context_id: i64,
     user_card_id: i64,
-) -> Result<Option<Vec<ReferenceRecord>>, DbError> {
+) -> Result<Option<Vec<ReferenceListItemRecord>>, DbError> {
     if find_owned_user_card(pool, user_id, user_card_id)
         .await?
         .is_none()
@@ -1168,11 +1180,27 @@ pub async fn list_references_for_card(
         return Ok(None);
     }
 
-    let rows = sqlx::query_as::<_, ReferenceRecord>(
-        r#"SELECT id, user_card_id, context_id, month, year, reference_closing_date, reference_date
-           FROM "references"
-           WHERE user_card_id = $1 AND context_id = $2
-           ORDER BY year DESC, month DESC, id DESC"#,
+    let rows = sqlx::query_as::<_, ReferenceListItemRecord>(
+        r#"SELECT r.id, r.user_card_id, r.context_id, r.month, r.year,
+                  r.reference_closing_date, r.reference_date,
+                  EXISTS (
+                      SELECT 1
+                      FROM cash_transactions ct
+                      JOIN category_transactions cat_t
+                        ON cat_t.transactable_type = 'CashTransaction'
+                       AND cat_t.transactable_id = ct.id
+                      JOIN categories c ON c.id = cat_t.category_id
+                      WHERE ct.context_id = r.context_id
+                        AND ct.user_card_id = r.user_card_id
+                        AND ct.month = r.month
+                        AND ct.year = r.year
+                        AND c.built_in = true
+                        AND UPPER(c.category_name) = 'CARD PAYMENT'
+                        AND COALESCE(ct.paid, false) = false
+                  ) AS has_unpaid_invoice
+           FROM "references" r
+           WHERE r.user_card_id = $1 AND r.context_id = $2
+           ORDER BY r.year DESC, r.month DESC, r.id DESC"#,
     )
     .bind(user_card_id)
     .bind(context_id)

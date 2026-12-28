@@ -105,6 +105,16 @@ describe("CardsAccountsPage (A1 Accounts & A2 Cards DataTable parity)", () => {
       }
       return jsonResp([
         {
+          id: 10,
+          user_card_id: 5,
+          context_id: 1,
+          month: 3,
+          year: 2027,
+          reference_closing_date: "2027-03-03",
+          reference_date: "2027-03-10",
+          has_unpaid_invoice: true,
+        },
+        {
           id: 9,
           user_card_id: 5,
           context_id: 1,
@@ -112,6 +122,17 @@ describe("CardsAccountsPage (A1 Accounts & A2 Cards DataTable parity)", () => {
           year: 2027,
           reference_closing_date: "2027-02-03",
           reference_date: "2027-02-10",
+          has_unpaid_invoice: true,
+        },
+        {
+          id: 2,
+          user_card_id: 5,
+          context_id: 1,
+          month: 5,
+          year: 2023,
+          reference_closing_date: "2023-05-03",
+          reference_date: "2023-05-10",
+          has_unpaid_invoice: false,
         },
       ]);
     });
@@ -202,9 +223,19 @@ describe("CardsAccountsPage (A1 Accounts & A2 Cards DataTable parity)", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Billing References & Merge")).toBeInTheDocument();
-      expect(document.getElementById("ref-src")).toBeInTheDocument();
-      expect(document.getElementById("ref-dst")).toBeInTheDocument();
+      expect(document.getElementById("ref-src")).toHaveValue("2027-02");
+      expect(document.getElementById("ref-dst")).toHaveValue("2027-03");
       expect(screen.getByText("02/2027")).toBeInTheDocument();
+      expect(screen.getByText("03/2027")).toBeInTheDocument();
+      expect(screen.queryByText("05/2023")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Edit reference 02/2027" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit reference 02/2027" }));
+    await waitFor(() => {
+      expect(screen.getByRole("dialog", { name: "Edit reference" })).toBeInTheDocument();
+      expect(document.getElementById("edit-ref-closing")).toHaveValue("2027-02-03");
+      expect(document.getElementById("edit-ref-due")).toHaveValue("2027-02-10");
     });
 
     unmountRefs();

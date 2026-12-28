@@ -56,7 +56,7 @@ pub use repos::card_transactions::{
 };
 pub use repos::cards_and_banks::{
     BankRecord, CardOrBankError, CardRecord, CreateBankAccountInput, CreateUserCardInput,
-    ReferenceRecord, UpdateBankAccountInput, UpdateUserCardInput, UserBankAccountDetailRecord,
+    ReferenceListItemRecord, ReferenceRecord, UpdateBankAccountInput, UpdateUserCardInput, UserBankAccountDetailRecord,
     UserBankAccountRecord, UserCardDetailRecord, UserCardRecord, create_user_bank_account,
     create_user_card, delete_user_bank_account, delete_user_card,
     find_or_create_reference_for_date, find_owned_user_bank_account_detailed,

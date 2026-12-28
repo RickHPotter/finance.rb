@@ -1117,6 +1117,75 @@ async fn sync_exchange_projection_cash_tx(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn find_or_create_card_bound_exchange_cash_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: i64,
+    context_id: i64,
+    user_card_id: i64,
+    card_name: &str,
+    entity_id: i64,
+    entity_name: &str,
+    due_date: NaiveDate,
+    month: i32,
+    year: i32,
+) -> Result<i64, DbError> {
+    if let Some(existing_id) = sqlx::query_scalar::<_, i64>(
+        "SELECT ct.id FROM cash_transactions ct \
+         JOIN exchanges e ON e.cash_transaction_id = ct.id \
+         JOIN entity_transactions et ON et.id = e.entity_transaction_id \
+         WHERE ct.user_id = $1 AND ct.context_id = $2 AND ct.cash_transaction_type = 'Exchange' \
+           AND ct.user_card_id = $3 AND ct.month = $4 AND ct.year = $5 \
+           AND et.entity_id = $6 \
+         ORDER BY ct.id ASC LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(context_id)
+    .bind(user_card_id)
+    .bind(month)
+    .bind(year)
+    .bind(entity_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    {
+        return Ok(existing_id);
+    }
+
+    let desc = format_card_bound_projection_description(month, year, entity_name, card_name);
+    insert_exchange_cash_tx(
+        tx,
+        user_id,
+        context_id,
+        &desc,
+        Some(user_card_id),
+        None,
+        None,
+        entity_id,
+        due_date,
+        month,
+        year,
+    )
+    .await
+}
+
+pub(crate) async fn resync_card_bound_exchange_projection_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    cash_tx_id: i64,
+    card_name: &str,
+    entity_name: &str,
+) -> Result<(), DbError> {
+    let parent = ParentInfo {
+        description: String::new(),
+        price: 0,
+        user_card_id: None,
+        card_kind: Some(CardKind::Credit),
+        card_name: Some(card_name.to_owned()),
+        line_item_kind: None,
+        friend_notification_intent: None,
+    };
+    sync_exchange_projection_cash_tx(tx, cash_tx_id, &parent, entity_name).await
+}
+
 async fn delete_empty_exchange_projection_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     cash_tx_id: i64,

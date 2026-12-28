@@ -43,12 +43,14 @@ import {
   listUserBankAccounts,
   listUserCards,
   mergeCardReferencesApi,
+  updateCardReferenceApi,
   updateUserCardApi,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateCategoryName, translateErrorKey } from "@/lib/i18n";
 import { formatCents, formatShorterDate, todayIsoDate } from "@/lib/money";
 import { useNotifications } from "@/lib/notifications";
+import type { ReferenceDto } from "@/types/generated/ReferenceDto";
 import type { ReferenceMergeMode } from "@/types/generated/ReferenceMergeMode";
 import type { UserCardDto } from "@/types/generated/UserCardDto";
 
@@ -117,6 +119,9 @@ export function UserCardsPage({
   const [srcMonthYear, setSrcMonthYear] = useState("2027-02");
   const [dstMonthYear, setDstMonthYear] = useState("2027-03");
   const [mergeMode, setMergeMode] = useState<ReferenceMergeMode>("combine_into_target");
+  const [editingRef, setEditingRef] = useState<ReferenceDto | null>(null);
+  const [editRefClosingDate, setEditRefClosingDate] = useState("");
+  const [editRefDueDate, setEditRefDueDate] = useState("");
 
   const cardsCatalogQuery = useQuery({ queryKey: ["cards"], queryFn: listCards });
   const accountsQuery = useQuery({ queryKey: ["user_bank_accounts"], queryFn: listUserBankAccounts });
@@ -152,6 +157,9 @@ export function UserCardsPage({
   const accounts = Array.isArray(accountsQuery.data) ? accountsQuery.data : [];
   const userCards = Array.isArray(userCardsQuery.data) ? userCardsQuery.data : [];
   const references = Array.isArray(referencesQuery.data) ? referencesQuery.data : [];
+  const unpaidReferences = references
+    .filter((r) => r.has_unpaid_invoice)
+    .sort((a, b) => a.year - b.year || a.month - b.month);
 
   useEffect(() => {
     if (view === "new") {
@@ -190,13 +198,18 @@ export function UserCardsPage({
   }, [view, detail]);
 
   useEffect(() => {
-    if (view === "references" && references.length > 0) {
-      const first = references[0];
+    if (view === "references" && unpaidReferences.length > 0) {
+      const first = unpaidReferences[0];
+      const second = unpaidReferences[1];
       const src = `${first.year}-${String(first.month).padStart(2, "0")}`;
+      const dst = second
+        ? `${second.year}-${String(second.month).padStart(2, "0")}`
+        : nextMonthYear(src);
       setSrcMonthYear(src);
-      setDstMonthYear(nextMonthYear(src));
+      setDstMonthYear(dst);
     }
-  }, [view, references]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, referencesQuery.data]);
 
   const handleApiError = (err: unknown) => {
     const msg =
@@ -290,6 +303,30 @@ export function UserCardsPage({
       setErrorText(null);
       notifySuccess(isPt ? "Referências mescladas." : "References merged.");
       await queryClient.invalidateQueries({ queryKey: ["card_references", userCardId] });
+      await queryClient.invalidateQueries({ queryKey: ["user_card", userCardId] });
+      if (userCardId !== undefined) {
+        navigate(`/cards/${userCardId}/edit`);
+      }
+    },
+    onError: handleApiError,
+  });
+
+  const updateReferenceMutation = useMutation({
+    mutationFn: () => {
+      if (!editingRef || userCardId === undefined) {
+        throw new Error("Missing reference to update");
+      }
+      return updateCardReferenceApi(userCardId, editingRef.id, {
+        reference_closing_date: editRefClosingDate,
+        reference_date: editRefDueDate,
+      });
+    },
+    onSuccess: async () => {
+      setErrorText(null);
+      setEditingRef(null);
+      notifySuccess(isPt ? "Referência atualizada." : "Reference updated.");
+      await queryClient.invalidateQueries({ queryKey: ["card_references", userCardId] });
+      await queryClient.invalidateQueries({ queryKey: ["user_card", userCardId] });
     },
     onError: handleApiError,
   });
@@ -606,9 +643,9 @@ export function UserCardsPage({
             <CardTitle className="text-base">{t.referencesTitle}</CardTitle>
           </CardHeader>
           <CardContent className="p-0">
-            {references.length === 0 ? (
+            {unpaidReferences.length === 0 ? (
               <p className="px-6 py-4 text-sm text-muted-foreground">
-                {isPt ? "Nenhuma referência encontrada." : "No billing references found."}
+                {isPt ? "Nenhuma referência em aberto encontrada." : "No unpaid billing references found."}
               </p>
             ) : (
               <div className="overflow-x-auto">
@@ -630,7 +667,7 @@ export function UserCardsPage({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/60">
-                    {references.map((r) => {
+                    {unpaidReferences.map((r) => {
                       const monthYear = `${r.year}-${String(r.month).padStart(2, "0")}`;
                       return (
                         <tr key={r.id} className="hover:bg-muted/30">
@@ -644,17 +681,37 @@ export function UserCardsPage({
                             {formatShorterDate(r.reference_date, locale)}
                           </td>
                           <td className="px-4 py-2.5 text-right">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                setSrcMonthYear(monthYear);
-                                setDstMonthYear(nextMonthYear(monthYear));
-                              }}
-                            >
-                              {isPt ? "Usar como origem" : "Use as source"}
-                            </Button>
+                            <div className="inline-flex items-center justify-end gap-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                aria-label={
+                                  isPt
+                                    ? `Editar referência ${String(r.month).padStart(2, "0")}/${r.year}`
+                                    : `Edit reference ${String(r.month).padStart(2, "0")}/${r.year}`
+                                }
+                                onClick={() => {
+                                  setEditingRef(r);
+                                  setEditRefClosingDate(r.reference_closing_date);
+                                  setEditRefDueDate(r.reference_date);
+                                }}
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                <span>{isPt ? "Editar" : "Edit"}</span>
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setSrcMonthYear(monthYear);
+                                  setDstMonthYear(nextMonthYear(monthYear));
+                                }}
+                              >
+                                {isPt ? "Usar como origem" : "Use as source"}
+                              </Button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -665,6 +722,81 @@ export function UserCardsPage({
             )}
           </CardContent>
         </Card>
+
+        {editingRef && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={isPt ? "Editar referência" : "Edit reference"}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+            onClick={() => setEditingRef(null)}
+          >
+            <div
+              className="w-full max-w-md rounded-xl border border-border bg-card p-5 shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <form
+                className="space-y-4"
+                onSubmit={(e: FormEvent) => {
+                  e.preventDefault();
+                  updateReferenceMutation.mutate();
+                }}
+              >
+                <div className="flex items-center justify-between border-b border-border/60 pb-2.5">
+                  <h3 className="text-base font-bold text-foreground">
+                    {isPt ? "Editar referência" : "Edit reference"} —{" "}
+                    <span className="font-mono">
+                      {String(editingRef.month).padStart(2, "0")}/{editingRef.year}
+                    </span>
+                  </h3>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-ref-closing">
+                      {isPt ? "Data de fechamento" : "Closing date"}
+                    </Label>
+                    <Input
+                      id="edit-ref-closing"
+                      type="date"
+                      value={editRefClosingDate}
+                      onChange={(e) => setEditRefClosingDate(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-ref-due">
+                      {isPt ? "Data de vencimento" : "Due date"}
+                    </Label>
+                    <Input
+                      id="edit-ref-due"
+                      type="date"
+                      value={editRefDueDate}
+                      onChange={(e) => setEditRefDueDate(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setEditingRef(null)}
+                  >
+                    {isPt ? "Cancelar" : "Cancel"}
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={updateReferenceMutation.isPending}
+                  >
+                    {isPt ? "Salvar" : "Save"}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
       </div>
     );
   }

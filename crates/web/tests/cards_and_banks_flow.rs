@@ -368,6 +368,7 @@ async fn billing_reference_resolution_and_used_card_kind_lock() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn credit_card_eagerly_creates_reference_and_update_syncs_unpaid_invoice() {
     let config = test_config();
     let secret = config.jwt_secret.clone();
@@ -453,6 +454,49 @@ async fn credit_card_eagerly_creates_reference_and_update_syncs_unpaid_invoice()
     .unwrap();
     assert_eq!(ref_due.to_string(), "2027-02-15");
     assert_eq!(inv_date_utc.format("%Y-%m-%d %H:%M:%S").to_string(), "2027-02-16 02:59:59");
+
+    // GET /user_cards/{id}/references marks 02/2027 as has_unpaid_invoice=true until paid
+    let refs_before = send_authed(
+        &app,
+        "GET",
+        &format!("/api/v1/user_cards/{card_id}/references"),
+        &seeded.token,
+        None,
+    )
+    .await;
+    assert_eq!(refs_before.status(), StatusCode::OK);
+    let refs_before_json = json_body(refs_before).await;
+    let feb_before = refs_before_json
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["year"] == 2027 && r["month"] == 2)
+        .unwrap();
+    assert_eq!(feb_before["has_unpaid_invoice"], true);
+
+    sqlx::query("UPDATE cash_transactions SET paid = true WHERE id = $1")
+        .bind(inv_cash_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let refs_after = send_authed(
+        &app,
+        "GET",
+        &format!("/api/v1/user_cards/{card_id}/references"),
+        &seeded.token,
+        None,
+    )
+    .await;
+    assert_eq!(refs_after.status(), StatusCode::OK);
+    let refs_after_json = json_body(refs_after).await;
+    let feb_after = refs_after_json
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["year"] == 2027 && r["month"] == 2)
+        .unwrap();
+    assert_eq!(feb_after["has_unpaid_invoice"], false);
 
     cleanup(&pool, &seeded).await;
 }

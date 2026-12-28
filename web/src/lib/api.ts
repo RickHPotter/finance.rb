@@ -116,6 +116,7 @@ import type { UpdateFriendshipRequest } from "@/types/generated/UpdateFriendship
 import type { UpdateInvestmentRequest } from "@/types/generated/UpdateInvestmentRequest";
 import type { UpdatePiggyBankRequest } from "@/types/generated/UpdatePiggyBankRequest";
 import type { UpdateProfileRequest } from "@/types/generated/UpdateProfileRequest";
+import type { UpdateReferenceRequest } from "@/types/generated/UpdateReferenceRequest";
 import type { UpdateSubscriptionRequest } from "@/types/generated/UpdateSubscriptionRequest";
 import type { UpdateUserBankAccountRequest } from "@/types/generated/UpdateUserBankAccountRequest";
 import type { UpdateUserCardRequest } from "@/types/generated/UpdateUserCardRequest";
@@ -679,6 +680,17 @@ export function mergeCardReferencesApi(
 ): Promise<MergeReferencesResponse> {
   return apiFetch<MergeReferencesResponse>(`/api/v1/user_cards/${cardId}/references/merge`, {
     method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateCardReferenceApi(
+  cardId: number,
+  refId: number,
+  payload: UpdateReferenceRequest,
+): Promise<ReferenceDto> {
+  return apiFetch<ReferenceDto>(`/api/v1/user_cards/${cardId}/references/${refId}`, {
+    method: "PATCH",
     body: JSON.stringify(payload),
   });
 }

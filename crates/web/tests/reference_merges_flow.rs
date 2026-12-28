@@ -418,3 +418,249 @@ async fn reallocate_installments_cascades_forward_and_guards_paid_history() {
 
     cleanup(&pool, seeded.user_id).await;
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn reference_merge_and_update_shift_card_bound_exchanges_and_record_full_audits() {
+    let config = test_config();
+    let pool = connect_pool(&config, PoolSettings::default())
+        .await
+        .expect("connect test postgres");
+    let seeded = seed_user(&pool, &config.jwt_secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+
+    let ex_cat_id: i64 = sqlx::query_scalar(
+        "INSERT INTO categories (user_id, category_name, built_in, active, created_at, updated_at) \
+         VALUES ($1, 'EXCHANGE', true, true, NOW(), NOW()) RETURNING id",
+    )
+    .bind(seeded.user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let ent_id: i64 = sqlx::query_scalar(
+        "INSERT INTO entities (user_id, entity_name, built_in, created_at, updated_at) \
+         VALUES ($1, 'LALA', false, NOW(), NOW()) RETURNING id",
+    )
+    .bind(seeded.user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    // Create 2-installment card tx in Feb & Mar 2027 with card_bound exchanges for LALA
+    let (s1, card_tx) = post_json(
+        &app,
+        "/api/v1/card_transactions",
+        &seeded.token,
+        serde_json::json!({
+            "user_card_id": seeded.credit_card_id,
+            "description": "Shared Purchase",
+            "date": "2027-02-01",
+            "price": -1000,
+            "installments_count": 2,
+            "paid": false,
+            "category_ids": [ex_cat_id],
+            "entity_ids": [ent_id]
+        }),
+    )
+    .await;
+    assert_eq!(s1, StatusCode::CREATED);
+    let card_tx_id = card_tx["transaction"]["id"].as_i64().unwrap();
+
+    let (ex_status, _) = post_json(
+        &app,
+        "/api/v1/entity_transactions",
+        &seeded.token,
+        serde_json::json!({
+            "transactable_type": "CardTransaction",
+            "transactable_id": card_tx_id,
+            "entity_id": ent_id,
+            "price": -1000,
+            "price_to_be_returned": 1000,
+            "exchanges": [
+                {
+                    "bound_type": "card_bound",
+                    "exchange_type": "monetary",
+                    "price": 500,
+                    "date": "2027-02-10",
+                    "month": 2,
+                    "year": 2027
+                },
+                {
+                    "bound_type": "card_bound",
+                    "exchange_type": "monetary",
+                    "price": 500,
+                    "date": "2027-03-10",
+                    "month": 3,
+                    "year": 2027
+                }
+            ]
+        }),
+    )
+    .await;
+    assert!(ex_status.is_success(), "expected exchange upsert success, got {ex_status}");
+
+    // Also add a standalone exchange in Feb 2027 on a separate card tx — must NOT move on merge
+    let (s_st, st_tx) = post_json(
+        &app,
+        "/api/v1/card_transactions",
+        &seeded.token,
+        serde_json::json!({
+            "user_card_id": seeded.credit_card_id,
+            "description": "Standalone Exchange",
+            "date": "2027-02-02",
+            "price": -300,
+            "installments_count": 1,
+            "paid": false,
+            "category_ids": [ex_cat_id],
+            "entity_ids": [ent_id]
+        }),
+    )
+    .await;
+    assert_eq!(s_st, StatusCode::CREATED);
+    let st_tx_id = st_tx["transaction"]["id"].as_i64().unwrap();
+    let (standalone_ex_status, _) = post_json(
+        &app,
+        "/api/v1/entity_transactions",
+        &seeded.token,
+        serde_json::json!({
+            "transactable_type": "CardTransaction",
+            "transactable_id": st_tx_id,
+            "entity_id": ent_id,
+            "price": -300,
+            "price_to_be_returned": 300,
+            "exchanges": [
+                {
+                    "bound_type": "standalone",
+                    "exchange_type": "monetary",
+                    "price": 300,
+                    "date": "2027-02-15",
+                    "month": 2,
+                    "year": 2027
+                }
+            ]
+        }),
+    )
+    .await;
+    assert!(standalone_ex_status.is_success(), "expected standalone exchange upsert success, got {standalone_ex_status}");
+
+    // Reallocate Feb -> Mar: cascades Feb->Mar and Mar->Apr for BOTH CardInstallment and card_bound Exchanges
+    let (ok_status, merged) = post_json(
+        &app,
+        &format!("/api/v1/user_cards/{}/references/merge", seeded.credit_card_id),
+        &seeded.token,
+        serde_json::json!({
+            "source_month": 2,
+            "source_year": 2027,
+            "target_month": 3,
+            "target_year": 2027,
+            "merge_mode": "reallocate_installments"
+        }),
+    )
+    .await;
+    assert_eq!(ok_status, StatusCode::OK);
+    let mar_ref_id = merged["target_reference"]["id"].as_i64().unwrap();
+
+    // Verify card_bound exchanges shifted to Mar & Apr while standalone stayed in Feb
+    let ex_months: Vec<(String, i32, i32)> = sqlx::query_as(
+        "SELECT e.bound_type, e.year, e.month \
+         FROM exchanges e \
+         JOIN entity_transactions et ON et.id = e.entity_transaction_id \
+         JOIN card_transactions ct ON et.transactable_type = 'CardTransaction' AND et.transactable_id = ct.id \
+         WHERE ct.user_card_id = $1 \
+         ORDER BY e.bound_type ASC, e.year ASC, e.month ASC",
+    )
+    .bind(seeded.credit_card_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        ex_months,
+        vec![
+            ("card_bound".to_owned(), 2027, 3),
+            ("card_bound".to_owned(), 2027, 4),
+            ("standalone".to_owned(), 2027, 2),
+        ]
+    );
+
+    // Verify full graph audit with reference_merge_mode metadata
+    let (op_id, op_meta): (uuid::Uuid, serde_json::Value) = sqlx::query_as(
+        "SELECT id, metadata FROM audit_operations \
+         WHERE actor_id = $1 AND metadata->>'reference_merge_mode' = 'reallocate_installments' \
+         ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(seeded.user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(op_meta["user_card_id"], seeded.credit_card_id);
+    assert_eq!(op_meta["source_reference"], "2027-02-01");
+    assert_eq!(op_meta["target_reference"], "2027-03-01");
+
+    let item_types: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT item_type FROM audit_versions WHERE operation_id = $1",
+    )
+    .bind(op_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    for expected in ["Reference", "Installment", "Exchange", "CashTransaction"] {
+        assert!(
+            item_types.iter().any(|t| t == expected),
+            "expected {expected} in merge audit_versions, got {item_types:?}"
+        );
+    }
+
+    // PATCH Mar reference due date to 2027-03-18 -> updates BOTH CARD PAYMENT and EXCHANGE RETURN dates + audits diff
+    let patch_res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!(
+                    "/api/v1/user_cards/{}/references/{mar_ref_id}",
+                    seeded.credit_card_id
+                ))
+                .header(AUTHORIZATION, format!("Bearer {}", seeded.token))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "reference_closing_date": "2027-02-12",
+                        "reference_date": "2027-03-18"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(patch_res.status(), StatusCode::OK);
+
+    let updated_dates: Vec<(String, chrono::NaiveDateTime)> = sqlx::query_as(
+        "SELECT cash_transaction_type, date FROM cash_transactions \
+         WHERE user_id = $1 AND user_card_id = $2 AND year = 2027 AND month = 3 \
+         ORDER BY cash_transaction_type ASC",
+    )
+    .bind(seeded.user_id)
+    .bind(seeded.credit_card_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(updated_dates.len(), 2);
+    for (_, dt) in updated_dates {
+        assert_eq!(dt.format("%Y-%m-%d %H:%M:%S").to_string(), "2027-03-19 02:59:59");
+    }
+
+    let ref_chg: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT object_changes FROM audit_versions \
+         WHERE owner_id = $1 AND item_type = 'Reference' AND item_id = $2 AND event = 'update' \
+         ORDER BY id DESC LIMIT 1",
+    )
+    .bind(seeded.user_id)
+    .bind(mar_ref_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(ref_chg.is_some_and(|c| c["reference_date"].is_array()));
+
+    cleanup(&pool, seeded.user_id).await;
+}

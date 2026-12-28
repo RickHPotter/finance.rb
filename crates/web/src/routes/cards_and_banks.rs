@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use chrono::{Days, Local, NaiveDate};
 use finance_db::{
     BankRecord, CardOrBankError, CardRecord, CreateBankAccountInput, CreateUserCardInput,
-    ReferenceRecord, UpdateBankAccountInput, UpdateUserCardInput, UserBankAccountDetailRecord,
+    ReferenceListItemRecord, ReferenceRecord, UpdateBankAccountInput, UpdateUserCardInput, UserBankAccountDetailRecord,
     UserCardDetailRecord, create_user_bank_account, create_user_card, delete_user_bank_account,
     delete_user_card, find_or_create_reference_for_date, find_owned_user_bank_account_detailed,
     find_owned_user_card_detailed, list_banks, list_cards, list_references_for_card,
@@ -96,6 +96,7 @@ pub struct ReferenceDto {
     pub year: i32,
     pub reference_closing_date: String,
     pub reference_date: String,
+    pub has_unpaid_invoice: bool,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -279,6 +280,22 @@ impl From<&ReferenceRecord> for ReferenceDto {
             year: r.year,
             reference_closing_date: r.reference_closing_date.to_string(),
             reference_date: r.reference_date.to_string(),
+            has_unpaid_invoice: false,
+        }
+    }
+}
+
+impl From<&ReferenceListItemRecord> for ReferenceDto {
+    fn from(r: &ReferenceListItemRecord) -> Self {
+        Self {
+            id: r.id,
+            user_card_id: r.user_card_id,
+            context_id: r.context_id,
+            month: r.month,
+            year: r.year,
+            reference_closing_date: r.reference_closing_date.to_string(),
+            reference_date: r.reference_date.to_string(),
+            has_unpaid_invoice: r.has_unpaid_invoice,
         }
     }
 }

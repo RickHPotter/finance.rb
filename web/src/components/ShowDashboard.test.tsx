@@ -112,6 +112,7 @@ function mockShowFetch() {
           year: 2026,
           reference_closing_date: "2026-12-03",
           reference_date: "2026-12-10",
+          has_unpaid_invoice: true,
         },
         {
           id: 12,
@@ -121,6 +122,7 @@ function mockShowFetch() {
           year: 2027,
           reference_closing_date: "2027-01-03",
           reference_date: "2027-01-10",
+          has_unpaid_invoice: true,
         },
       ]);
     }
@@ -307,6 +309,7 @@ describe("Group A (#show) Dashboard Parity", () => {
               year: 2026,
               reference_closing_date: "2026-12-03",
               reference_date: "2026-12-10",
+              has_unpaid_invoice: true,
             },
             {
               id: 2,
@@ -316,6 +319,7 @@ describe("Group A (#show) Dashboard Parity", () => {
               year: 2027,
               reference_closing_date: "2027-01-03",
               reference_date: "2027-01-10",
+              has_unpaid_invoice: true,
             },
           ]}
           locale="en"
