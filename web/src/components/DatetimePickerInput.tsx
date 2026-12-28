@@ -164,6 +164,7 @@ export function DatetimePickerInput({
           <Label htmlFor={id}>{label}</Label>
           <button
             type="button"
+            tabIndex={-1}
             onClick={() =>
               onChange(showTime ? `${todayIsoDate()}T${currentLocalTimeHHMM()}` : todayIsoDate())
             }
@@ -177,6 +178,7 @@ export function DatetimePickerInput({
         <div className="relative flex min-w-0 flex-1 items-center">
           <button
             type="button"
+            tabIndex={-1}
             onClick={() => openPicker("calendar")}
             aria-label={isPt ? "Abrir calendário" : "Open calendar"}
             title={isPt ? "Abrir calendário" : "Open calendar"}
@@ -189,18 +191,25 @@ export function DatetimePickerInput({
             aria-label={hideLabel ? label : undefined}
             type="date"
             value={datePart}
+            onKeyDown={(e) => {
+              if (e.key === " ") {
+                e.preventDefault();
+                openPicker("calendar");
+              }
+            }}
             onChange={(e) => {
               const nextDate = e.target.value;
               onChange(showTime ? `${nextDate}T${timePart}` : nextDate);
             }}
             required={required}
-            className="min-w-0 pl-8 pr-2"
+            className="min-w-0 pl-8 pr-2 [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-inner-spin-button]:hidden"
           />
         </div>
         {showTime && (
           <div className="relative flex w-[5.5rem] shrink-0 items-center">
             <button
               type="button"
+              tabIndex={-1}
               onClick={() => openPicker("clock")}
               aria-label={isPt ? "Abrir relógio" : "Open time picker"}
               title={isPt ? "Abrir relógio" : "Open time picker"}

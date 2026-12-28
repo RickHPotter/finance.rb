@@ -353,6 +353,7 @@ export function CashTransactionsPage({
   >({});
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [continueChain, setContinueChain] = useState(false);
+  const [chainRecordIds, setChainRecordIds] = useState<number[]>([]);
   const [editDeleteOpen, setEditDeleteOpen] = useState(false);
   const [deletingAttachmentId, setDeletingAttachmentId] = useState<number | null>(null);
   const [appliedFiscalDraftId, setAppliedFiscalDraftId] = useState<number | null>(null);
@@ -1027,7 +1028,10 @@ export function CashTransactionsPage({
         queryKey: ["cash_transaction", res.transaction.id],
       });
 
+      const nextChainIds = Array.from(new Set([...chainRecordIds, res.transaction.id]));
+
       if (view === "new" && continueChain && !finishChain) {
+        setChainRecordIds(nextChainIds);
         setPriceCents(0);
         setPendingFiles([]);
         setInstallmentPriceOverrides({});
@@ -1047,6 +1051,7 @@ export function CashTransactionsPage({
         return;
       }
 
+      setChainRecordIds([]);
       navigate(formAccountId ? `/cash?user_bank_account_id=${formAccountId}` : "/cash");
     },
     onError: handleApiError,
@@ -1279,56 +1284,61 @@ export function CashTransactionsPage({
       locked: isEdit ? inst.locked : false,
     }));
 
+    const focusSelectTrigger = (id: string) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (document.activeElement === el) {
+        el.click();
+      } else {
+        el.focus();
+      }
+    };
+
     const quickJumpFields: QuickJumpField[] = [
       {
         key: "description",
         label: t.descriptionLabel,
+        targetId: "cash-tx-desc",
         focus: () => document.getElementById("cash-tx-desc")?.focus(),
       },
       {
         key: "comment",
         label: isPt ? "Comentário" : "Comment",
+        targetId: "cash-tx-comment",
         focus: () => document.getElementById("cash-tx-comment")?.focus(),
       },
       {
         key: "bank_account",
         label: t.bankAccountLabel,
-        focus: () => {
-          const el = document.getElementById("cash-tx-bank");
-          el?.focus();
-          el?.click();
-        },
+        targetId: "cash-tx-bank",
+        focus: () => focusSelectTrigger("cash-tx-bank"),
       },
       ...(!allocationsDisabled
         ? [
             {
               key: "category",
               label: t.subCategories,
-              focus: () => {
-                const el = document.getElementById("cash-tx-category-add");
-                el?.focus();
-                el?.click();
-              },
+              targetId: "cash-tx-category-add",
+              focus: () => focusSelectTrigger("cash-tx-category-add"),
             },
             {
               key: "entity",
               label: t.subEntities,
-              focus: () => {
-                const el = document.getElementById("cash-tx-entity-add");
-                el?.focus();
-                el?.click();
-              },
+              targetId: "cash-tx-entity-add",
+              focus: () => focusSelectTrigger("cash-tx-entity-add"),
             },
           ]
         : []),
       {
         key: "date",
         label: t.dateLabel,
+        targetId: "cash-tx-date",
         focus: () => document.getElementById("cash-tx-date")?.focus(),
       },
       {
         key: "time",
         label: isPt ? "Hora" : "Time",
+        targetId: "cash-tx-date-time",
         focus: () => document.getElementById("cash-tx-date-time")?.focus(),
       },
       ...(!priceAndInstDisabled
@@ -1336,11 +1346,13 @@ export function CashTransactionsPage({
             {
               key: "price",
               label: t.amountLabel,
+              targetId: "cash-tx-price",
               focus: () => document.getElementById("cash-tx-price")?.focus(),
             },
             {
               key: "installments",
               label: t.installmentsLabel,
+              targetId: "cash-tx-inst",
               focus: () => document.getElementById("cash-tx-inst")?.focus(),
             },
           ]
@@ -1355,8 +1367,28 @@ export function CashTransactionsPage({
         ? "Criar mais"
         : "Create more";
 
+    const isChainProduct = !isEdit && chainRecordIds.length > 0;
+    const handleFinishChainWithoutSaving = () => {
+      if (!isChainProduct) return;
+      setChainRecordIds([]);
+      navigate(backHref);
+    };
+
+    const focusInstallmentCard = (num: number) => {
+      const cardEl = document.querySelector<HTMLElement>(`[data-installment-number="${num}"]`);
+      if (typeof cardEl?.scrollIntoView === "function") {
+        cardEl.scrollIntoView({ behavior: "smooth", inline: "center", block: "center" });
+      }
+      const target =
+        document.getElementById(`tx-inst-${num}-date`) ??
+        document.getElementById(`tx-inst-${num}-price`) ??
+        document.getElementById(`tx-inst-${num}-lock`);
+      target?.focus();
+    };
+
     const attachmentsTrigger = (
       <TransactionAttachmentsModal
+        buttonId="cash-tx-attachments-btn"
         showLabel
         buttonClassName="h-10 w-auto min-w-44 justify-center gap-2 px-4 sm:min-w-48"
         existingAttachments={isEdit ? (showAttachmentsQuery.data?.attachments ?? []) : []}
@@ -1743,18 +1775,12 @@ export function CashTransactionsPage({
                     <Button
                       type="button"
                       variant="outline"
-                      className="min-w-44 sm:min-w-52"
-                      disabled={!description.trim() || saveMutation.isPending}
-                      onClick={() => saveMutation.mutate({ finishChain: true })}
-                    >
-                      {isPt ? "Finalizar cadeia" : "Finish Chain"}
-                    </Button>
-                    <SafeLink
-                      to={backHref}
-                      className="inline-flex h-10 min-w-44 items-center justify-center rounded-sm border border-slate-300/90 bg-white px-4 py-2 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground sm:min-w-56 dark:border-slate-700/90 dark:bg-slate-900/60 dark:shadow-none dark:hover:border-slate-600 dark:hover:bg-slate-800"
+                      className="min-w-44 sm:min-w-56"
+                      disabled={!isChainProduct}
+                      onClick={handleFinishChainWithoutSaving}
                     >
                       {isPt ? "Finalizar sem salvar" : "Finish Chain without Saving"}
-                    </SafeLink>
+                    </Button>
                     {attachmentsTrigger}
                   </>
                 ) : (
@@ -1789,8 +1815,41 @@ export function CashTransactionsPage({
           <TransactionQuickJump
             formRef={formRef}
             fields={quickJumpFields}
+            onFinishChainWithoutSaving={!isEdit ? handleFinishChainWithoutSaving : undefined}
+            canFinishChainWithoutSaving={isChainProduct}
             onToggleChain={!isEdit ? () => setContinueChain((prev) => !prev) : undefined}
             chainLabel={!isEdit ? chainLabel : undefined}
+            onOpenAttachments={() => document.getElementById("cash-tx-attachments-btn")?.click()}
+            attachmentsTargetId="cash-tx-attachments-btn"
+            singleQuickJump={
+              !splitMode && !allocationsDisabled
+                ? {
+                    onFocusCategoriesStack: () =>
+                      document.getElementById("single-categories-stack")?.focus(),
+                    onFocusEntitiesStack: () =>
+                      document.getElementById("single-entities-stack")?.focus(),
+                  }
+                : undefined
+            }
+            installmentCount={installmentDrafts.length}
+            onFocusInstallment={focusInstallmentCard}
+            splitQuickJump={
+              splitMode && !allocationsDisabled
+                ? {
+                    lineItemCount: draftLineItems.length,
+                    onAddItem: () => document.getElementById("split-add-item-btn")?.click(),
+                    onOpenDefaults: () => document.getElementById("split-defaults-btn")?.click(),
+                    onAddDiscount: () => document.getElementById("split-add-discount-btn")?.click(),
+                    onFocusLineItem: (num) => {
+                      const idx = num - 1;
+                      const item = draftLineItems[idx];
+                      const targetId =
+                        item?.item_kind === "discount" ? `li-price-${idx}` : `li-desc-${idx}`;
+                      document.getElementById(targetId)?.focus();
+                    },
+                  }
+                : undefined
+            }
           />
         </FormScreenShell>
 

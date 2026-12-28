@@ -436,8 +436,11 @@ export function BudgetsPage({
     const focusTriggerButton = (id: string) => {
       const el = document.getElementById(id);
       if (el instanceof HTMLElement) {
-        el.focus();
-        el.click();
+        if (document.activeElement === el) {
+          el.click();
+        } else {
+          el.focus();
+        }
       }
     };
 
@@ -445,6 +448,7 @@ export function BudgetsPage({
       {
         key: "1",
         label: isPt ? "Período" : "Period",
+        targetId: isEdit ? "b-month-year" : "b-month-years",
         focus: () => {
           if (isEdit) document.getElementById("b-month-year")?.focus();
           else focusTriggerButton("b-month-years");
@@ -453,16 +457,19 @@ export function BudgetsPage({
       {
         key: "2",
         label: t.amountLabel,
+        targetId: "b-value",
         focus: () => setValueFocusTrigger((n) => n + 1),
       },
       {
         key: "3",
         label: t.subCategories,
+        targetId: "b-categories",
         focus: () => focusTriggerButton("b-categories"),
       },
       {
         key: "4",
         label: t.subEntities,
+        targetId: "b-entities",
         focus: () => focusTriggerButton("b-entities"),
       },
     ];

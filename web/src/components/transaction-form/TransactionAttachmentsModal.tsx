@@ -24,6 +24,7 @@ export function TransactionAttachmentsModal({
   deletingId,
   showLabel = false,
   buttonClassName,
+  buttonId,
 }: {
   existingAttachments: AttachmentDto[];
   pendingFiles: File[];
@@ -32,6 +33,7 @@ export function TransactionAttachmentsModal({
   deletingId?: number | null;
   showLabel?: boolean;
   buttonClassName?: string;
+  buttonId?: string;
 }) {
   const { locale } = useAuth();
   const isPt = locale === "pt-BR";
@@ -83,6 +85,7 @@ export function TransactionAttachmentsModal({
   return (
     <>
       <Button
+        id={buttonId}
         type="button"
         variant="outline"
         onClick={() => setOpen(true)}

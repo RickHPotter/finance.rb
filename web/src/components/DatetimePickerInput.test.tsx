@@ -51,4 +51,22 @@ describe("DatetimePickerInput", () => {
 
     expect(screen.getByTestId("dt-value")).toHaveTextContent("2026-12-15T10:16");
   });
+
+  it("marks icons and Today button untabbable and opens calendar via Space", () => {
+    render(<Harness initial="2026-12-15T10:15" />);
+
+    expect(screen.getByRole("button", { name: /Today|Hoje/i })).toHaveAttribute("tabindex", "-1");
+    expect(screen.getByRole("button", { name: /Open calendar|Abrir calendário/i })).toHaveAttribute(
+      "tabindex",
+      "-1",
+    );
+    expect(screen.getByRole("button", { name: /Open time picker|Abrir relógio/i })).toHaveAttribute(
+      "tabindex",
+      "-1",
+    );
+
+    const dateInput = screen.getByLabelText("Date");
+    fireEvent.keyDown(dateInput, { key: " " });
+    expect(screen.getByRole("dialog", { name: "Date" })).toBeInTheDocument();
+  });
 });

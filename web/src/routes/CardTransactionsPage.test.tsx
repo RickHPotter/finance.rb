@@ -689,8 +689,10 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
       expect(screen.getByText("Installments (1)")).toBeInTheDocument();
       expect(screen.getByLabelText("Create more")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Finish Chain" })).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "Finish Chain without Saving" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Finish Chain" })).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Finish Chain without Saving" }),
+      ).toBeDisabled();
     });
 
     // Price input formats large numbers with thousands separators
@@ -803,7 +805,7 @@ describe("CardTransactionsPage (BX & BY parity)", () => {
 
     const createMoreCheckbox = screen.getByLabelText("Create more") as HTMLInputElement;
     expect(createMoreCheckbox.checked).toBe(false);
-    fireEvent.keyDown(document, { key: "d" });
+    fireEvent.keyDown(document, { key: "o" });
     expect(createMoreCheckbox.checked).toBe(true);
   });
 });

@@ -111,4 +111,38 @@ describe("Select & MultiSelect UI parity", () => {
     expect(onValueChange).toHaveBeenCalledWith("2");
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
+
+  it("auto-opens on keyboard focus without double-toggling on mouse click and closes on Tab", () => {
+    const onValueChange = vi.fn();
+    render(
+      <div>
+        <Select
+          ariaLabel="Card"
+          searchable
+          value=""
+          onValueChange={onValueChange}
+          options={[
+            { value: "1", label: "Visa" },
+            { value: "2", label: "Mastercard" },
+          ]}
+        />
+        <input aria-label="Next field" />
+      </div>,
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "Card" });
+    // Keyboard focus (no mousedown) auto-opens so the user can type immediately
+    fireEvent.focus(trigger);
+    expect(screen.getByRole("listbox", { name: "Card" })).toBeInTheDocument();
+
+    const searchInput = screen.getByPlaceholderText("Search...");
+    fireEvent.keyDown(searchInput, { key: "Tab" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+
+    // Mouse down + focus + click opens cleanly once (does not immediately close)
+    fireEvent.mouseDown(trigger);
+    fireEvent.focus(trigger);
+    fireEvent.click(trigger);
+    expect(screen.getByRole("listbox", { name: "Card" })).toBeInTheDocument();
+  });
 });

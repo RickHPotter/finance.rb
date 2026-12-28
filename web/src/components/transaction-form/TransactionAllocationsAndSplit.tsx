@@ -122,6 +122,7 @@ export function TransactionAllocationsAndSplit({
   };
 
   const addLineItem = (kind: LineItemKind) => {
+    const nextIdx = draftLineItems.length;
     const nextItem: DraftLineItem = {
       key: `li-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       description: kind === "discount" ? (isPt ? "Desconto" : "Discount") : "",
@@ -131,6 +132,12 @@ export function TransactionAllocationsAndSplit({
       entity_id: bulkEntId,
     };
     onChangeDraftLineItems([...draftLineItems, nextItem]);
+    if (typeof window !== "undefined") {
+      window.requestAnimationFrame(() => {
+        const targetId = kind === "discount" ? `li-price-${nextIdx}` : `li-desc-${nextIdx}`;
+        document.getElementById(targetId)?.focus();
+      });
+    }
   };
 
   const applyBulkDefaults = () => {
@@ -245,7 +252,11 @@ export function TransactionAllocationsAndSplit({
             <div className="border-l border-border pl-3">{isPt ? "Entidades" : "Entities"}</div>
           </div>
           <div className="grid grid-cols-1 divide-y divide-border md:grid-cols-2 md:divide-x md:divide-y-0">
-            <div className="flex min-h-14 flex-wrap items-center gap-2 p-3">
+            <div
+              id="single-categories-stack"
+              tabIndex={-1}
+              className="flex min-h-14 flex-wrap items-center gap-2 p-3 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-sky-500/40"
+            >
               {selectedCategoryIds.length === 0 ? (
                 <span className="text-xs text-muted-foreground">
                   {isPt ? "Nenhuma categoria selecionada." : "No categories selected."}
@@ -280,7 +291,11 @@ export function TransactionAllocationsAndSplit({
               )}
             </div>
 
-            <div className="flex min-h-14 flex-wrap items-center gap-2 p-3">
+            <div
+              id="single-entities-stack"
+              tabIndex={-1}
+              className="flex min-h-14 flex-wrap items-center gap-2 p-3 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-sky-500/40"
+            >
               {selectedEntityIds.length === 0 ? (
                 <span className="text-xs text-muted-foreground">
                   {isPt ? "Nenhuma entidade selecionada." : "No entities selected."}
@@ -385,15 +400,17 @@ export function TransactionAllocationsAndSplit({
             </span>
             <div className="ml-auto flex flex-wrap items-center gap-1.5">
               <Button
+                id="split-add-item-btn"
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => addLineItem("discount")}
+                onClick={() => addLineItem("product")}
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>{isPt ? "Adicionar Desconto" : "Add Discount"}</span>
+                <span>{isPt ? "Adicionar Item" : "Add Item"}</span>
               </Button>
               <Button
+                id="split-defaults-btn"
                 type="button"
                 variant="outline"
                 size="sm"
@@ -403,13 +420,14 @@ export function TransactionAllocationsAndSplit({
                 <span>{isPt ? "Padrões" : "Defaults"}</span>
               </Button>
               <Button
+                id="split-add-discount-btn"
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => addLineItem("product")}
+                onClick={() => addLineItem("discount")}
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>{isPt ? "Adicionar Item" : "Add Item"}</span>
+                <span>{isPt ? "Adicionar Desconto" : "Add Discount"}</span>
               </Button>
             </div>
           </div>
@@ -421,6 +439,7 @@ export function TransactionAllocationsAndSplit({
               return (
                 <div
                   key={item.key}
+                  data-line-item-number={idx + 1}
                   className="grid gap-2 py-2.5 first:pt-0 last:pb-0 md:grid-cols-12 md:items-center"
                 >
                   <div className="md:col-span-3">

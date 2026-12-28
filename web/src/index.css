@@ -81,3 +81,17 @@ button,
 a {
   touch-action: manipulation;
 }
+
+[data-quick-jump-target="true"] {
+  outline: 2px solid rgb(251 146 60 / 0.85);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgb(251 146 60 / 0.18);
+  border-radius: 0.375rem;
+}
+
+[data-quick-jump-selected="true"] {
+  outline: 2.5px solid rgb(249 115 22 / 0.98);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px rgb(249 115 22 / 0.3);
+  border-radius: 0.375rem;
+}

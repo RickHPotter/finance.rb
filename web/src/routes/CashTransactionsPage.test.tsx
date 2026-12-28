@@ -505,7 +505,10 @@ describe("CashTransactionsPage", () => {
     expect(screen.getByRole("button", { name: "Split Purchase" })).toBeInTheDocument();
     expect(screen.getByText("Installments (1)")).toBeInTheDocument();
     expect(screen.getByLabelText("Create more")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Finish Chain" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Finish Chain" })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Finish Chain without Saving" }),
+    ).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => {

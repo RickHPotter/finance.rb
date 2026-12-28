@@ -1054,61 +1054,67 @@ export function CardTransactionsPage({
       };
     });
 
+    const focusSelectTrigger = (id: string) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (document.activeElement === el) {
+        el.click();
+      } else {
+        el.focus();
+      }
+    };
+
     const quickJumpFields: QuickJumpField[] = [
       {
         key: "description",
         label: t.descriptionLabel,
+        targetId: "card-tx-desc",
         focus: () => document.getElementById("card-tx-desc")?.focus(),
       },
       {
         key: "comment",
         label: isPt ? "Comentário" : "Comment",
+        targetId: "card-tx-comment",
         focus: () => document.getElementById("card-tx-comment")?.focus(),
       },
       {
         key: "card",
         label: t.cardLabel,
-        focus: () => {
-          const el = document.getElementById("card-tx-card");
-          el?.focus();
-          el?.click();
-        },
+        targetId: "card-tx-card",
+        focus: () => focusSelectTrigger("card-tx-card"),
       },
       ...(!splitMode
         ? [
             {
               key: "category",
               label: t.subCategories,
-              focus: () => {
-                const el = document.getElementById("card-tx-category-add");
-                el?.focus();
-                el?.click();
-              },
+              targetId: "card-tx-category-add",
+              focus: () => focusSelectTrigger("card-tx-category-add"),
             },
             {
               key: "entity",
               label: t.subEntities,
-              focus: () => {
-                const el = document.getElementById("card-tx-entity-add");
-                el?.focus();
-                el?.click();
-              },
+              targetId: "card-tx-entity-add",
+              focus: () => focusSelectTrigger("card-tx-entity-add"),
             },
           ]
         : []),
       {
         key: "date",
         label: t.dateLabel,
+        targetId: "card-tx-date",
         focus: () => document.getElementById("card-tx-date")?.focus(),
       },
       {
         key: "time",
         label: isPt ? "Hora" : "Time",
+        targetId: "card-tx-date-time",
         focus: () => document.getElementById("card-tx-date-time")?.focus(),
       },
       {
         key: "price",
         label: t.amountLabel,
+        targetId: "card-tx-price",
         focus: () => document.getElementById("card-tx-price")?.focus(),
       },
       ...(!isFormNonCredit
@@ -1116,6 +1122,7 @@ export function CardTransactionsPage({
             {
               key: "installments",
               label: t.installmentsLabel,
+              targetId: "card-tx-inst",
               focus: () => document.getElementById("card-tx-inst")?.focus(),
             },
           ]
@@ -1130,8 +1137,32 @@ export function CardTransactionsPage({
         ? "Criar mais"
         : "Create more";
 
+    const isChainProduct = !isEdit && chainRecordIds.length > 0;
+    const handleFinishChainWithoutSaving = () => {
+      if (!isChainProduct) return;
+      const params = new URLSearchParams();
+      if (formCardId) params.set("user_card_id", formCardId);
+      params.set("card_transaction_ids", chainRecordIds.join(","));
+      setChainRecordIds([]);
+      const qs = params.toString();
+      navigate(qs ? `/card-transactions?${qs}` : "/card-transactions");
+    };
+
+    const focusInstallmentCard = (num: number) => {
+      const cardEl = document.querySelector<HTMLElement>(`[data-installment-number="${num}"]`);
+      if (typeof cardEl?.scrollIntoView === "function") {
+        cardEl.scrollIntoView({ behavior: "smooth", inline: "center", block: "center" });
+      }
+      const target =
+        document.getElementById(`tx-inst-${num}-date`) ??
+        document.getElementById(`tx-inst-${num}-price`) ??
+        document.getElementById(`tx-inst-${num}-lock`);
+      target?.focus();
+    };
+
     const attachmentsTrigger = (
       <TransactionAttachmentsModal
+        buttonId="card-tx-attachments-btn"
         showLabel
         buttonClassName="h-10 w-auto min-w-44 justify-center gap-2 px-4 sm:min-w-48"
         existingAttachments={isEdit ? (showAttachmentsQuery.data?.attachments ?? []) : []}
@@ -1473,18 +1504,12 @@ export function CardTransactionsPage({
                     <Button
                       type="button"
                       variant="outline"
-                      className="min-w-44 sm:min-w-52"
-                      disabled={!description.trim() || !activeFormCardId || saveMutation.isPending}
-                      onClick={() => saveMutation.mutate({ finishChain: true })}
-                    >
-                      {isPt ? "Finalizar cadeia" : "Finish Chain"}
-                    </Button>
-                    <SafeLink
-                      to={backHref}
-                      className="inline-flex h-10 min-w-44 items-center justify-center rounded-sm border border-slate-300/90 bg-white px-4 py-2 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground sm:min-w-56 dark:border-slate-700/90 dark:bg-slate-900/60 dark:shadow-none dark:hover:border-slate-600 dark:hover:bg-slate-800"
+                      className="min-w-44 sm:min-w-56"
+                      disabled={!isChainProduct}
+                      onClick={handleFinishChainWithoutSaving}
                     >
                       {isPt ? "Finalizar sem salvar" : "Finish Chain without Saving"}
-                    </SafeLink>
+                    </Button>
                     {attachmentsTrigger}
                   </>
                 ) : (
@@ -1509,8 +1534,41 @@ export function CardTransactionsPage({
           <TransactionQuickJump
             formRef={formRef}
             fields={quickJumpFields}
+            onFinishChainWithoutSaving={!isEdit ? handleFinishChainWithoutSaving : undefined}
+            canFinishChainWithoutSaving={isChainProduct}
             onToggleChain={!isEdit ? () => setContinueChain((prev) => !prev) : undefined}
             chainLabel={!isEdit ? chainLabel : undefined}
+            onOpenAttachments={() => document.getElementById("card-tx-attachments-btn")?.click()}
+            attachmentsTargetId="card-tx-attachments-btn"
+            singleQuickJump={
+              !splitMode
+                ? {
+                    onFocusCategoriesStack: () =>
+                      document.getElementById("single-categories-stack")?.focus(),
+                    onFocusEntitiesStack: () =>
+                      document.getElementById("single-entities-stack")?.focus(),
+                  }
+                : undefined
+            }
+            installmentCount={installmentDrafts.length}
+            onFocusInstallment={focusInstallmentCard}
+            splitQuickJump={
+              splitMode
+                ? {
+                    lineItemCount: draftLineItems.length,
+                    onAddItem: () => document.getElementById("split-add-item-btn")?.click(),
+                    onOpenDefaults: () => document.getElementById("split-defaults-btn")?.click(),
+                    onAddDiscount: () => document.getElementById("split-add-discount-btn")?.click(),
+                    onFocusLineItem: (num) => {
+                      const idx = num - 1;
+                      const item = draftLineItems[idx];
+                      const targetId =
+                        item?.item_kind === "discount" ? `li-price-${idx}` : `li-desc-${idx}`;
+                      document.getElementById(targetId)?.focus();
+                    },
+                  }
+                : undefined
+            }
           />
         </FormScreenShell>
 

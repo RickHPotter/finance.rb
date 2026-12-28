@@ -169,6 +169,23 @@ function useFilteredOptions(options: SelectOption[], query: string): SelectOptio
   }, [options, query]);
 }
 
+function focusAdjacentTabbable(origin: HTMLElement | null, reverse: boolean): void {
+  if (!origin || typeof document === "undefined") return;
+  const selector =
+    'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
+  const candidates = Array.from(document.querySelectorAll<HTMLElement>(selector)).filter((el) => {
+    if (el.tabIndex < 0) return false;
+    if (el.hasAttribute("disabled")) return false;
+    if ((el as HTMLInputElement).disabled) return false;
+    if (el.getAttribute("aria-hidden") === "true") return false;
+    return el.getClientRects().length > 0 || el === origin;
+  });
+  const idx = candidates.indexOf(origin);
+  if (idx === -1) return;
+  const target = candidates[reverse ? idx - 1 : idx + 1];
+  target?.focus();
+}
+
 export interface SelectProps {
   value: string;
   onValueChange: (value: string) => void;
@@ -207,6 +224,8 @@ export function Select({
   const [activeIndex, setActiveIndex] = useState(0);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const pointerDownRef = useRef(false);
+  const suppressFocusOpenRef = useRef(false);
   const containerRef = useDismissableMenu(
     open,
     () => {
@@ -228,13 +247,32 @@ export function Select({
     setActiveIndex(firstEnabled >= 0 ? firstEnabled : 0);
   }, [open, query, filteredOptions]);
 
-  const selectOption = (optValue: string) => {
-    onValueChange(optValue);
+  const closeAndFocusTrigger = () => {
     setOpen(false);
     setQuery("");
     if (typeof window !== "undefined") {
-      window.requestAnimationFrame(() => triggerRef.current?.focus());
+      window.requestAnimationFrame(() => {
+        suppressFocusOpenRef.current = true;
+        triggerRef.current?.focus();
+        suppressFocusOpenRef.current = false;
+      });
     }
+  };
+
+  const moveHighlight = (delta: 1 | -1) => {
+    if (filteredOptions.length === 0) return;
+    for (let step = 1; step <= filteredOptions.length; step++) {
+      const next = (activeIndex + step * delta + filteredOptions.length) % filteredOptions.length;
+      if (!filteredOptions[next]?.disabled) {
+        setActiveIndex(next);
+        break;
+      }
+    }
+  };
+
+  const selectOption = (optValue: string) => {
+    onValueChange(optValue);
+    closeAndFocusTrigger();
   };
 
   const toggleOpen = () => {
@@ -256,7 +294,45 @@ export function Select({
         aria-expanded={open}
         aria-haspopup="listbox"
         disabled={disabled}
+        onMouseDown={() => {
+          pointerDownRef.current = true;
+        }}
+        onFocus={() => {
+          if (pointerDownRef.current) {
+            pointerDownRef.current = false;
+            return;
+          }
+          if (suppressFocusOpenRef.current) {
+            suppressFocusOpenRef.current = false;
+            return;
+          }
+          if (!disabled && !open) {
+            setOpen(true);
+          }
+        }}
         onClick={toggleOpen}
+        onKeyDown={(e) => {
+          if (!open || showSearch) return;
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            moveHighlight(1);
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            moveHighlight(-1);
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            const candidate =
+              (filteredOptions[activeIndex] && !filteredOptions[activeIndex].disabled
+                ? filteredOptions[activeIndex]
+                : filteredOptions.find((opt) => !opt.disabled)) ?? null;
+            if (candidate) {
+              selectOption(candidate.value);
+            }
+          } else if (e.key === "Tab") {
+            setOpen(false);
+            setQuery("");
+          }
+        }}
         className={cn(TRIGGER_BASE_CLASS, open && TRIGGER_OPEN_CLASS, triggerClassName)}
       >
         <span className={cn("truncate", !selectedOption && "text-muted-foreground")}>
@@ -281,25 +357,10 @@ export function Select({
                   onKeyDown={(e) => {
                     if (e.key === "ArrowDown") {
                       e.preventDefault();
-                      if (filteredOptions.length === 0) return;
-                      for (let step = 1; step <= filteredOptions.length; step++) {
-                        const next = (activeIndex + step) % filteredOptions.length;
-                        if (!filteredOptions[next]?.disabled) {
-                          setActiveIndex(next);
-                          break;
-                        }
-                      }
+                      moveHighlight(1);
                     } else if (e.key === "ArrowUp") {
                       e.preventDefault();
-                      if (filteredOptions.length === 0) return;
-                      for (let step = 1; step <= filteredOptions.length; step++) {
-                        const next =
-                          (activeIndex - step + filteredOptions.length) % filteredOptions.length;
-                        if (!filteredOptions[next]?.disabled) {
-                          setActiveIndex(next);
-                          break;
-                        }
-                      }
+                      moveHighlight(-1);
                     } else if (e.key === "Enter") {
                       e.preventDefault();
                       const candidate =
@@ -309,6 +370,15 @@ export function Select({
                       if (candidate) {
                         selectOption(candidate.value);
                       }
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      closeAndFocusTrigger();
+                    } else if (e.key === "Tab") {
+                      e.preventDefault();
+                      setOpen(false);
+                      setQuery("");
+                      focusAdjacentTabbable(triggerRef.current, e.shiftKey);
                     }
                   }}
                   placeholder={searchPlaceholder}
@@ -323,12 +393,13 @@ export function Select({
               ) : (
                 filteredOptions.map((opt, idx) => {
                   const selected = opt.value === value;
-                  const keyboardHighlighted = showSearch && idx === activeIndex && !opt.disabled;
+                  const keyboardHighlighted = idx === activeIndex && !opt.disabled;
                   return (
                     <button
                       key={opt.value}
                       type="button"
                       role="option"
+                      tabIndex={-1}
                       aria-selected={selected}
                       disabled={opt.disabled}
                       onClick={() => selectOption(opt.value)}
@@ -406,6 +477,10 @@ export function MultiSelect({
 }: MultiSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const pointerDownRef = useRef(false);
+  const suppressFocusOpenRef = useRef(false);
   const containerRef = useDismissableMenu(open, () => {
     setOpen(false);
     setQuery("");
@@ -417,6 +492,35 @@ export function MultiSelect({
   const enabledOptions = options.filter((opt) => !opt.disabled);
   const allSelected =
     enabledOptions.length > 0 && enabledOptions.every((opt) => selectedSet.has(opt.value));
+
+  useEffect(() => {
+    if (!open) return;
+    const firstEnabled = filteredOptions.findIndex((opt) => !opt.disabled);
+    setActiveIndex(firstEnabled >= 0 ? firstEnabled : 0);
+  }, [open, query, filteredOptions]);
+
+  const closeAndFocusTrigger = () => {
+    setOpen(false);
+    setQuery("");
+    if (typeof window !== "undefined") {
+      window.requestAnimationFrame(() => {
+        suppressFocusOpenRef.current = true;
+        triggerRef.current?.focus();
+        suppressFocusOpenRef.current = false;
+      });
+    }
+  };
+
+  const moveHighlight = (delta: 1 | -1) => {
+    if (filteredOptions.length === 0) return;
+    for (let step = 1; step <= filteredOptions.length; step++) {
+      const next = (activeIndex + step * delta + filteredOptions.length) % filteredOptions.length;
+      if (!filteredOptions[next]?.disabled) {
+        setActiveIndex(next);
+        break;
+      }
+    }
+  };
 
   const selectedLabels = useMemo(
     () => options.filter((opt) => selectedSet.has(opt.value)).map((opt) => opt.label),
@@ -458,6 +562,7 @@ export function MultiSelect({
   return (
     <div ref={containerRef} className={cn("relative", className)}>
       <button
+        ref={triggerRef}
         id={id}
         type="button"
         role="combobox"
@@ -465,12 +570,50 @@ export function MultiSelect({
         aria-expanded={open}
         aria-haspopup="listbox"
         disabled={disabled}
+        onMouseDown={() => {
+          pointerDownRef.current = true;
+        }}
+        onFocus={() => {
+          if (pointerDownRef.current) {
+            pointerDownRef.current = false;
+            return;
+          }
+          if (suppressFocusOpenRef.current) {
+            suppressFocusOpenRef.current = false;
+            return;
+          }
+          if (!disabled && !open) {
+            setOpen(true);
+          }
+        }}
         onClick={() => {
           if (disabled) return;
           setOpen((prev) => {
             if (prev) setQuery("");
             return !prev;
           });
+        }}
+        onKeyDown={(e) => {
+          if (!open || showSearch) return;
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            moveHighlight(1);
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            moveHighlight(-1);
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            const candidate =
+              (filteredOptions[activeIndex] && !filteredOptions[activeIndex].disabled
+                ? filteredOptions[activeIndex]
+                : filteredOptions.find((opt) => !opt.disabled)) ?? null;
+            if (candidate) {
+              toggleValue(candidate.value);
+            }
+          } else if (e.key === "Tab") {
+            setOpen(false);
+            setQuery("");
+          }
         }}
         className={cn(TRIGGER_BASE_CLASS, open && TRIGGER_OPEN_CLASS, triggerClassName)}
       >
@@ -497,6 +640,33 @@ export function MultiSelect({
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    moveHighlight(1);
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    moveHighlight(-1);
+                  } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    const candidate =
+                      (filteredOptions[activeIndex] && !filteredOptions[activeIndex].disabled
+                        ? filteredOptions[activeIndex]
+                        : filteredOptions.find((opt) => !opt.disabled)) ?? null;
+                    if (candidate) {
+                      toggleValue(candidate.value);
+                    }
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    closeAndFocusTrigger();
+                  } else if (e.key === "Tab") {
+                    e.preventDefault();
+                    setOpen(false);
+                    setQuery("");
+                    focusAdjacentTabbable(triggerRef.current, e.shiftKey);
+                  }
+                }}
                 placeholder={searchPlaceholder}
                 className="h-8 text-xs"
                 autoFocus
@@ -512,6 +682,7 @@ export function MultiSelect({
             {enabledOptions.length > 1 && !query.trim() && (
               <button
                 type="button"
+                tabIndex={-1}
                 onClick={toggleAll}
                 className={cn(
                   OPTION_ROW_CLASS,
@@ -532,19 +703,22 @@ export function MultiSelect({
             {filteredOptions.length === 0 ? (
               <div className="px-2.5 py-2 text-xs text-muted-foreground">{emptyText}</div>
             ) : (
-              filteredOptions.map((opt) => {
+              filteredOptions.map((opt, idx) => {
                 const selected = selectedSet.has(opt.value);
+                const keyboardHighlighted = idx === activeIndex && !opt.disabled;
                 return (
                   <button
                     key={opt.value}
                     type="button"
                     role="option"
+                    tabIndex={-1}
                     aria-selected={selected}
                     disabled={opt.disabled}
                     onClick={() => toggleValue(opt.value)}
                     className={cn(
                       OPTION_ROW_CLASS,
                       opt.indent && "pl-5",
+                      keyboardHighlighted && "bg-accent text-accent-foreground",
                       selected && "bg-sky-500/12 font-medium text-sky-700 dark:bg-sky-500/15 dark:text-sky-300",
                     )}
                   >

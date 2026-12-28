@@ -520,34 +520,42 @@ export function PiggyBanksPage({
     const focusTriggerButton = (id: string) => {
       const el = document.getElementById(id);
       if (el instanceof HTMLElement) {
-        el.focus();
-        el.click();
+        if (document.activeElement === el) {
+          el.click();
+        } else {
+          el.focus();
+        }
       }
     };
     const quickJumpFields: QuickJumpField[] = [
       {
         key: "1",
         label: t.descriptionLabel,
+        targetId: "inv-desc",
         focus: () => document.getElementById("inv-desc")?.focus(),
       },
       {
         key: "2",
         label: t.bankAccountLabel,
+        targetId: "inv-bank",
         focus: () => focusTriggerButton("inv-bank"),
       },
       {
         key: "3",
         label: isPt ? "Tipo de Investimento" : "Investment Type",
+        targetId: "inv-type",
         focus: () => focusTriggerButton("inv-type"),
       },
       {
         key: "4",
         label: t.dateLabel,
+        targetId: "inv-date",
         focus: () => document.getElementById("inv-date")?.focus(),
       },
       {
         key: "5",
         label: t.amountLabel,
+        targetId: "inv-amount",
         focus: () => setFocusTrigger((n) => n + 1),
       },
     ];

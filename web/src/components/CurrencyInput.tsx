@@ -98,6 +98,7 @@ export function CurrencyInput({
         {!signLocked && (
           <button
             type="button"
+            tabIndex={-1}
             disabled={disabled}
             aria-label={isExpense ? t.expenseSign : t.incomeSign}
             title={isExpense ? t.expenseSign : t.incomeSign}

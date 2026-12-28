@@ -323,6 +323,7 @@ export function TransactionInstallmentsSection({
           {resolvedItems.map((inst) => (
             <div
               key={inst.key}
+              data-installment-number={inst.number}
               className={cn(
                 "shrink-0 space-y-1 rounded-md border bg-card p-1 shadow-xs transition-shadow hover:shadow-sm",
                 !expanded && "w-56",
@@ -397,6 +398,7 @@ export function TransactionInstallmentsSection({
                       return (
                         <>
                           <input
+                            id={`tx-inst-${inst.number}-date`}
                             type="date"
                             aria-label={`Installment ${inst.number} date`}
                             disabled={inst.locked}
@@ -405,7 +407,7 @@ export function TransactionInstallmentsSection({
                               if (!e.target.value) return;
                               onChangeItemDate(inst.key, `${e.target.value}T${timePart}`);
                             }}
-                            className="h-8 min-w-0 flex-1 rounded-sm border border-border/80 bg-background px-1.5 font-mono text-[11px] text-foreground focus-visible:border-sky-500/80 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-muted/40 disabled:text-muted-foreground"
+                            className="h-8 min-w-0 flex-1 rounded-sm border border-border/80 bg-background px-1.5 font-mono text-[11px] text-foreground focus-visible:border-sky-500/80 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-muted/40 disabled:text-muted-foreground [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-inner-spin-button]:hidden"
                           />
                           <input
                             type="time"
@@ -416,7 +418,7 @@ export function TransactionInstallmentsSection({
                               if (!e.target.value) return;
                               onChangeItemDate(inst.key, `${datePart}T${e.target.value}`);
                             }}
-                            className="h-8 w-[4.8rem] shrink-0 rounded-sm border border-border/80 bg-background px-1 font-mono text-[11px] text-foreground focus-visible:border-sky-500/80 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-muted/40 disabled:text-muted-foreground"
+                            className="h-8 w-[4.8rem] shrink-0 rounded-sm border border-border/80 bg-background px-1 font-mono text-[11px] text-foreground focus-visible:border-sky-500/80 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-muted/40 disabled:text-muted-foreground [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-inner-spin-button]:hidden"
                           />
                         </>
                       );
@@ -430,6 +432,7 @@ export function TransactionInstallmentsSection({
                 <div className="flex items-center gap-1">
                   {onChangeItemPrice && !inst.locked ? (
                     <input
+                      id={`tx-inst-${inst.number}-price`}
                       type="text"
                       inputMode="numeric"
                       aria-label={`Installment ${inst.number} price`}
@@ -454,6 +457,7 @@ export function TransactionInstallmentsSection({
                     </div>
                   )}
                   <button
+                    id={`tx-inst-${inst.number}-lock`}
                     type="button"
                     aria-label={inst.locked ? "Unlock installment" : "Lock installment"}
                     onClick={() =>

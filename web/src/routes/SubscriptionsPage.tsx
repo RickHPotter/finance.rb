@@ -642,8 +642,11 @@ export function SubscriptionsPage({
     const focusTriggerButton = (id: string) => {
       const el = document.getElementById(id);
       if (el instanceof HTMLElement) {
-        el.focus();
-        el.click();
+        if (document.activeElement === el) {
+          el.click();
+        } else {
+          el.focus();
+        }
       }
     };
 
@@ -651,31 +654,37 @@ export function SubscriptionsPage({
       {
         key: "1",
         label: t.descriptionLabel,
+        targetId: "sub-desc",
         focus: () => document.getElementById("sub-desc")?.focus(),
       },
       {
         key: "2",
         label: isPt ? "Comentário" : "Comment",
+        targetId: "sub-comment",
         focus: () => document.getElementById("sub-comment")?.focus(),
       },
       {
         key: "3",
         label: isPt ? "Categoria Principal" : "Main Category",
+        targetId: "sub-main-cat",
         focus: () => focusTriggerButton("sub-main-cat"),
       },
       {
         key: "4",
         label: t.subCategories,
+        targetId: "sub-categories",
         focus: () => focusTriggerButton("sub-categories"),
       },
       {
         key: "5",
         label: t.subEntities,
+        targetId: "sub-entities",
         focus: () => focusTriggerButton("sub-entities"),
       },
       {
         key: "6",
         label: "Status",
+        targetId: "sub-status",
         focus: () => focusTriggerButton("sub-status"),
       },
     ];
