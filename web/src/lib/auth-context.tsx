@@ -6,10 +6,10 @@ import {
   fetchMe,
   getAccessToken,
   getRefreshToken,
+  isAuthPersistent,
   loginApi,
-  setAccessToken,
-  setRefreshToken,
-  setStoredContextId,
+  registerApi,
+  setAuthTokens,
   subscribeAuthExpired,
   switchContextApi,
   updateLocaleApi,
@@ -44,7 +44,19 @@ interface AuthContextValue {
   locale: Locale;
   themeMode: ThemeMode;
   isDark: boolean;
-  login: (email: string, password: string) => Promise<AuthTokensResponse>;
+  login: (
+    email: string,
+    password: string,
+    rememberMe?: boolean,
+  ) => Promise<AuthTokensResponse>;
+  register: (payload: {
+    first_name: string;
+    last_name: string;
+    email: string;
+    password: string;
+    password_confirmation: string;
+    locale?: string;
+  }) => Promise<AuthTokensResponse>;
   logout: () => void;
   switchContext: (contextId: number) => Promise<void>;
   refreshMe: () => Promise<void>;
@@ -95,16 +107,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     applyThemeToDocument(themeMode);
   }, [themeMode]);
 
-  const applyTokens = (res: AuthTokensResponse) => {
-    setAccessToken(res.access_token);
-    setRefreshToken(res.refresh_token);
-    setStoredContextId(res.active_context?.id ?? null);
+  const applyTokens = (res: AuthTokensResponse, rememberMe = isAuthPersistent()) => {
+    setAuthTokens(
+      res.access_token,
+      res.refresh_token,
+      res.active_context?.id ?? null,
+      rememberMe,
+    );
     setHasToken(true);
   };
 
-  const login = async (email: string, password: string) => {
-    const res = await loginApi({ email, password });
-    applyTokens(res);
+  const login = async (email: string, password: string, rememberMe = true) => {
+    const res = await loginApi({ email, password, remember_me: rememberMe });
+    applyTokens(res, rememberMe);
+    await queryClient.invalidateQueries({ queryKey: ["auth", "me"] });
+    return res;
+  };
+
+  const register = async (payload: {
+    first_name: string;
+    last_name: string;
+    email: string;
+    password: string;
+    password_confirmation: string;
+    locale?: string;
+  }) => {
+    const res = await registerApi(payload);
+    applyTokens(res, true);
     await queryClient.invalidateQueries({ queryKey: ["auth", "me"] });
     return res;
   };
@@ -183,6 +212,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         themeMode,
         isDark,
         login,
+        register,
         logout,
         switchContext,
         refreshMe,

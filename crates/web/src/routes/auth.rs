@@ -3,27 +3,66 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::Duration;
 use finance_db::{
-    ContextRecord, UserPreferenceRecord, UserProfileRecord, UserRecord,
-    find_preference_by_user_id, find_profile_by_user_id, find_user_by_email, find_user_by_id,
-    resolve_login_context,
+    ContextRecord, RegisterError, UserPreferenceRecord, UserProfileRecord, UserRecord,
+    consume_reset_password_token, create_registered_user, find_preference_by_user_id,
+    find_profile_by_user_id, find_user_by_email, find_user_by_id, hash_reset_token,
+    resolve_login_context, set_reset_password_token,
 };
 use finance_domain::ErrorCode;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+use uuid::Uuid;
 
 use crate::auth::{BearerAuth, TokenKind, issue_token, verify_token};
 use crate::error::ApiError;
-use crate::password::verify_devise_bcrypt_async;
+use crate::password::{hash_password, verify_devise_bcrypt_async};
 use crate::state::AppState;
 
 const ACCESS_TOKEN_TTL_SECS: i64 = 15 * 60;
 const REFRESH_TOKEN_TTL_DAYS: i64 = 30;
+const SESSION_REFRESH_TOKEN_TTL_DAYS: i64 = 1;
+const MIN_PASSWORD_LEN: usize = 6;
+const REGISTER_BCRYPT_COST: u32 = 12;
 
 #[derive(Debug, Deserialize, TS)]
 #[ts(export)]
 pub struct LoginRequest {
     pub email: String,
     pub password: String,
+    #[ts(optional)]
+    pub remember_me: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[ts(export)]
+pub struct RegisterRequest {
+    pub first_name: String,
+    pub last_name: String,
+    pub email: String,
+    pub password: String,
+    pub password_confirmation: String,
+    #[ts(optional)]
+    pub locale: Option<String>,
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[ts(export)]
+pub struct ForgotPasswordRequest {
+    pub email: String,
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[ts(export)]
+pub struct ResetPasswordRequest {
+    pub token: String,
+    pub password: String,
+    pub password_confirmation: String,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct AuthStatusResponse {
+    pub status: &'static str,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -200,13 +239,208 @@ pub async fn login(
     let active_context =
         resolve_login_context(&state.db, user.id, preference.as_ref(), None).await?;
 
-    let response = build_tokens_response(
+    let refresh_ttl_days = if payload.remember_me.unwrap_or(true) {
+        REFRESH_TOKEN_TTL_DAYS
+    } else {
+        SESSION_REFRESH_TOKEN_TTL_DAYS
+    };
+    let response = build_tokens_response_with_ttl(
         &state.config.jwt_secret,
         &user,
         active_context.as_ref(),
+        refresh_ttl_days,
     )?;
 
     Ok(Json(response))
+}
+
+pub async fn register(
+    State(state): State<AppState>,
+    Json(payload): Json<RegisterRequest>,
+) -> Result<(StatusCode, Json<AuthTokensResponse>), ApiError> {
+    let first_name = payload.first_name.trim();
+    let last_name = payload.last_name.trim();
+    let email = payload.email.trim();
+    if first_name.is_empty() || last_name.is_empty() || email.is_empty() || !email.contains('@') {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::Validation,
+            "invalid_registration",
+        ));
+    }
+    if payload.password.len() < MIN_PASSWORD_LEN {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::Validation,
+            "password_too_short",
+        ));
+    }
+    if payload.password != payload.password_confirmation {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::Validation,
+            "password_mismatch",
+        ));
+    }
+
+    let raw_password = payload.password;
+    let encrypted_password =
+        tokio::task::spawn_blocking(move || hash_password(&raw_password, REGISTER_BCRYPT_COST))
+            .await
+            .map_err(|_| {
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    ErrorCode::Internal,
+                    "password_hash_failed",
+                )
+            })?
+            .map_err(|_| {
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    ErrorCode::Internal,
+                    "password_hash_failed",
+                )
+            })?;
+
+    let locale = payload.locale.as_deref().unwrap_or("en");
+    let (user, context) = create_registered_user(
+        &state.db,
+        email,
+        &encrypted_password,
+        first_name,
+        last_name,
+        locale,
+    )
+    .await?
+    .map_err(|err| match err {
+        RegisterError::DuplicateEmail => {
+            ApiError::new(StatusCode::CONFLICT, ErrorCode::Conflict, "email_taken")
+        }
+    })?;
+
+    let response = build_tokens_response_with_ttl(
+        &state.config.jwt_secret,
+        &user,
+        Some(&context),
+        REFRESH_TOKEN_TTL_DAYS,
+    )?;
+
+    Ok((StatusCode::CREATED, Json(response)))
+}
+
+pub async fn forgot_password(
+    State(state): State<AppState>,
+    Json(payload): Json<ForgotPasswordRequest>,
+) -> Result<Json<AuthStatusResponse>, ApiError> {
+    let email = payload.email.trim();
+    if email.is_empty() || !email.contains('@') {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::Validation,
+            "invalid_email",
+        ));
+    }
+
+    if let Some(user) = find_user_by_email(&state.db, email).await? {
+        let raw_token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        let token_digest = hash_reset_token(&raw_token);
+        set_reset_password_token(&state.db, user.id, &token_digest).await?;
+        if let Some(smtp) = state.config.smtp.as_ref() {
+            match crate::mailer::send_password_reset_email(
+                smtp,
+                &user.email,
+                state.config.app_host.as_deref(),
+                &raw_token,
+            )
+            .await
+            {
+                Ok(()) => {
+                    tracing::info!(
+                        user_id = user.id,
+                        email = %user.email,
+                        "password reset email sent"
+                    );
+                }
+                Err(err) => {
+                    tracing::error!(
+                        user_id = user.id,
+                        email = %user.email,
+                        error = %err,
+                        "failed to send password reset email"
+                    );
+                }
+            }
+        } else {
+            tracing::info!(
+                user_id = user.id,
+                email = %user.email,
+                reset_token = %raw_token,
+                "password reset token generated"
+            );
+        }
+    }
+
+    Ok(Json(AuthStatusResponse { status: "ok" }))
+}
+
+pub async fn reset_password(
+    State(state): State<AppState>,
+    Json(payload): Json<ResetPasswordRequest>,
+) -> Result<Json<AuthStatusResponse>, ApiError> {
+    let raw_token = payload.token.trim();
+    if raw_token.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::Validation,
+            "invalid_reset_token",
+        ));
+    }
+    if payload.password.len() < MIN_PASSWORD_LEN {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::Validation,
+            "password_too_short",
+        ));
+    }
+    if payload.password != payload.password_confirmation {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::Validation,
+            "password_mismatch",
+        ));
+    }
+
+    let raw_password = payload.password;
+    let encrypted_password =
+        tokio::task::spawn_blocking(move || hash_password(&raw_password, REGISTER_BCRYPT_COST))
+            .await
+            .map_err(|_| {
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    ErrorCode::Internal,
+                    "password_hash_failed",
+                )
+            })?
+            .map_err(|_| {
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    ErrorCode::Internal,
+                    "password_hash_failed",
+                )
+            })?;
+
+    let token_digest = hash_reset_token(raw_token);
+    let updated =
+        consume_reset_password_token(&state.db, &token_digest, &encrypted_password).await?;
+    if updated.is_none() {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::Validation,
+            "invalid_reset_token",
+        ));
+    }
+
+    Ok(Json(AuthStatusResponse { status: "ok" }))
 }
 
 pub async fn refresh(
@@ -271,6 +505,15 @@ pub(crate) fn build_tokens_response(
     user: &UserRecord,
     active_context: Option<&ContextRecord>,
 ) -> Result<AuthTokensResponse, ApiError> {
+    build_tokens_response_with_ttl(secret, user, active_context, REFRESH_TOKEN_TTL_DAYS)
+}
+
+pub(crate) fn build_tokens_response_with_ttl(
+    secret: &str,
+    user: &UserRecord,
+    active_context: Option<&ContextRecord>,
+    refresh_ttl_days: i64,
+) -> Result<AuthTokensResponse, ApiError> {
     let context_id = active_context.map(|c| c.id);
 
     let access_token = issue_token(
@@ -293,7 +536,7 @@ pub(crate) fn build_tokens_response(
         user.id,
         context_id,
         TokenKind::Refresh,
-        Duration::days(REFRESH_TOKEN_TTL_DAYS),
+        Duration::days(refresh_ttl_days),
     )
     .map_err(|_| {
         ApiError::new(

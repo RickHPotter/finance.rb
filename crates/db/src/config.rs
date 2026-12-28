@@ -69,6 +69,27 @@ pub enum ConfigError {
 }
 
 #[derive(Clone)]
+pub struct SmtpConfig {
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub password: String,
+    pub from: String,
+}
+
+impl fmt::Debug for SmtpConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SmtpConfig")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("username", &self.username)
+            .field("password", &"[REDACTED]")
+            .field("from", &self.from)
+            .finish()
+    }
+}
+
+#[derive(Clone)]
 pub struct AppConfig {
     pub env: AppEnv,
     pub host: String,
@@ -79,6 +100,7 @@ pub struct AppConfig {
     pub storage_root: PathBuf,
     pub app_host: Option<String>,
     pub cors_allowed_origins: Vec<String>,
+    pub smtp: Option<SmtpConfig>,
 }
 
 impl fmt::Debug for AppConfig {
@@ -93,6 +115,7 @@ impl fmt::Debug for AppConfig {
             .field("storage_root", &self.storage_root)
             .field("app_host", &self.app_host)
             .field("cors_allowed_origins", &self.cors_allowed_origins)
+            .field("smtp", &self.smtp)
             .finish()
     }
 }
@@ -179,6 +202,8 @@ impl AppConfig {
                 .collect()
         });
 
+        let smtp = build_smtp_config(env, &lookup)?;
+
         Ok(Self {
             env,
             host,
@@ -189,8 +214,61 @@ impl AppConfig {
             storage_root,
             app_host,
             cors_allowed_origins,
+            smtp,
         })
     }
+}
+
+fn build_smtp_config<F>(env: AppEnv, lookup: &F) -> Result<Option<SmtpConfig>, ConfigError>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    let port = match lookup("SMTP_PORT") {
+        Some(raw) if !raw.trim().is_empty() => {
+            raw.trim()
+                .parse::<u16>()
+                .map_err(|_| ConfigError::InvalidEnvValue {
+                    key: "SMTP_PORT",
+                    value: raw,
+                })?
+        }
+        _ => 587,
+    };
+
+    if env == AppEnv::Test {
+        return Ok(None);
+    }
+
+    let Some(username) = lookup("SMTP_USERNAME")
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+    else {
+        return Ok(None);
+    };
+    let Some(password) = lookup("SMTP_PASSWORD")
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+    else {
+        return Ok(None);
+    };
+
+    let host = lookup("SMTP_HOST")
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "smtp.gmail.com".to_owned());
+
+    let from = lookup("SMTP_FROM")
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| username.clone());
+
+    Ok(Some(SmtpConfig {
+        host,
+        port,
+        username,
+        password,
+        from,
+    }))
 }
 
 fn build_postgres_url<F>(env: AppEnv, lookup: &F) -> Result<String, ConfigError>
@@ -406,5 +484,59 @@ mod tests {
             cfg.cors_allowed_origins,
             vec!["https://a.example.com", "https://b.example.com"]
         );
+    }
+
+    #[test]
+    fn smtp_config_defaults_overrides_test_suppression_and_redaction() {
+        let missing = AppConfig::from_lookup(lookup_from(&[
+            ("POSTGRES_DATABASE", "finance"),
+            ("POSTGRES_USERNAME", "postgres"),
+        ]))
+        .unwrap();
+        assert!(missing.smtp.is_none());
+
+        let suppressed_in_test = AppConfig::from_lookup(lookup_from(&[
+            ("APP_ENV", "test"),
+            ("POSTGRES_DATABASE", "finance"),
+            ("POSTGRES_USERNAME", "postgres"),
+            ("SMTP_USERNAME", "sender@gmail.com"),
+            ("SMTP_PASSWORD", "super-secret-app-pw"),
+        ]))
+        .unwrap();
+        assert!(suppressed_in_test.smtp.is_none());
+
+        let defaults = AppConfig::from_lookup(lookup_from(&[
+            ("APP_ENV", "development"),
+            ("POSTGRES_DATABASE", "finance"),
+            ("POSTGRES_USERNAME", "postgres"),
+            ("SMTP_USERNAME", "sender@gmail.com"),
+            ("SMTP_PASSWORD", "super-secret-app-pw"),
+        ]))
+        .unwrap();
+        let smtp = defaults.smtp.as_ref().expect("expected smtp config");
+        assert_eq!(smtp.host, "smtp.gmail.com");
+        assert_eq!(smtp.port, 587);
+        assert_eq!(smtp.username, "sender@gmail.com");
+        assert_eq!(smtp.from, "sender@gmail.com");
+        let debug_str = format!("{defaults:?}");
+        assert!(!debug_str.contains("super-secret-app-pw"));
+        assert!(debug_str.contains("[REDACTED]"));
+
+        let custom = AppConfig::from_lookup(lookup_from(&[
+            ("APP_ENV", "production"),
+            ("SECRET_KEY_BASE", "prod-secret"),
+            ("POSTGRES_DATABASE", "finance"),
+            ("POSTGRES_USERNAME", "postgres"),
+            ("SMTP_HOST", "smtp.example.com"),
+            ("SMTP_PORT", "2525"),
+            ("SMTP_USERNAME", "mailer-user"),
+            ("SMTP_PASSWORD", "mailer-pass"),
+            ("SMTP_FROM", "30 Fev <no-reply@30fev.com>"),
+        ]))
+        .unwrap();
+        let custom_smtp = custom.smtp.as_ref().expect("expected custom smtp config");
+        assert_eq!(custom_smtp.host, "smtp.example.com");
+        assert_eq!(custom_smtp.port, 2525);
+        assert_eq!(custom_smtp.from, "30 Fev <no-reply@30fev.com>");
     }
 }

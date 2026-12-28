@@ -306,3 +306,150 @@ async fn login_rejects_unconfirmed_users() {
 
     cleanup_user(&pool, seeded.user_id).await;
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn register_remember_me_and_password_reset_flow() {
+    let config = test_config();
+    let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
+    let app = build_router(AppState::new(config.clone(), pool.clone()));
+
+    let email = format!("signup-{}@example.com", Uuid::new_v4());
+    let reg_resp = post_json(
+        &app,
+        "/api/v1/auth/register",
+        serde_json::json!({
+            "first_name": "Jane",
+            "last_name": "Doe",
+            "email": email,
+            "password": "InitialPassword1",
+            "password_confirmation": "InitialPassword1",
+            "locale": "pt-BR"
+        }),
+    )
+    .await;
+    assert_eq!(reg_resp.status(), StatusCode::CREATED);
+    let reg_json = json_body(reg_resp).await;
+    let user_id = reg_json["user"]["id"].as_i64().unwrap();
+    assert!(reg_json["active_context"]["id"].as_i64().is_some());
+
+    // Duplicate email rejected with 409
+    let dup_resp = post_json(
+        &app,
+        "/api/v1/auth/register",
+        serde_json::json!({
+            "first_name": "Jane",
+            "last_name": "Doe",
+            "email": email,
+            "password": "InitialPassword1",
+            "password_confirmation": "InitialPassword1"
+        }),
+    )
+    .await;
+    assert_eq!(dup_resp.status(), StatusCode::CONFLICT);
+    assert_eq!(json_body(dup_resp).await["error_key"], "email_taken");
+
+    // remember_me: false issues a shorter (1 day) refresh token than true (30 days)
+    let short_login = post_json(
+        &app,
+        "/api/v1/auth/login",
+        serde_json::json!({
+            "email": email,
+            "password": "InitialPassword1",
+            "remember_me": false
+        }),
+    )
+    .await;
+    assert_eq!(short_login.status(), StatusCode::OK);
+    let short_rt = json_body(short_login).await["refresh_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let long_login = post_json(
+        &app,
+        "/api/v1/auth/login",
+        serde_json::json!({
+            "email": email,
+            "password": "InitialPassword1",
+            "remember_me": true
+        }),
+    )
+    .await;
+    assert_eq!(long_login.status(), StatusCode::OK);
+    let long_rt = json_body(long_login).await["refresh_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let short_claims = finance_web::auth::verify_token(
+        &config.jwt_secret,
+        &short_rt,
+        finance_web::auth::TokenKind::Refresh,
+    )
+    .unwrap();
+    let long_claims = finance_web::auth::verify_token(
+        &config.jwt_secret,
+        &long_rt,
+        finance_web::auth::TokenKind::Refresh,
+    )
+    .unwrap();
+    assert!(long_claims.exp - short_claims.exp > 20 * 86_400);
+
+    // Forgot password always returns 200 (even for unknown email)
+    let unknown_forgot = post_json(
+        &app,
+        "/api/v1/auth/password/forgot",
+        serde_json::json!({ "email": "nobody@example.com" }),
+    )
+    .await;
+    assert_eq!(unknown_forgot.status(), StatusCode::OK);
+
+    // Reset password using SHA-256 digest stored in DB
+    let raw_token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    let digest = finance_db::hash_reset_token(&raw_token);
+    finance_db::set_reset_password_token(&pool, user_id, &digest)
+        .await
+        .unwrap();
+
+    let reset_ok = post_json(
+        &app,
+        "/api/v1/auth/password/reset",
+        serde_json::json!({
+            "token": raw_token,
+            "password": "NewPassword456",
+            "password_confirmation": "NewPassword456"
+        }),
+    )
+    .await;
+    assert_eq!(reset_ok.status(), StatusCode::OK);
+
+    // Reusing consumed token fails
+    let reset_reuse = post_json(
+        &app,
+        "/api/v1/auth/password/reset",
+        serde_json::json!({
+            "token": raw_token,
+            "password": "AnotherPassword789",
+            "password_confirmation": "AnotherPassword789"
+        }),
+    )
+    .await;
+    assert_eq!(reset_reuse.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        json_body(reset_reuse).await["error_key"],
+        "invalid_reset_token"
+    );
+
+    // Login succeeds with the new password
+    let login_new = post_json(
+        &app,
+        "/api/v1/auth/login",
+        serde_json::json!({
+            "email": email,
+            "password": "NewPassword456"
+        }),
+    )
+    .await;
+    assert_eq!(login_new.status(), StatusCode::OK);
+
+    cleanup_user(&pool, user_id).await;
+}

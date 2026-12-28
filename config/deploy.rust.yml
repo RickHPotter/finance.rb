@@ -37,3 +37,5 @@ env:
   secret:
     - SECRET_KEY_BASE
     - POSTGRES_PASSWORD
+    - SMTP_USERNAME
+    - SMTP_PASSWORD

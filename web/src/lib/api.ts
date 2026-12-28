@@ -142,23 +142,47 @@ const CONTEXT_STORAGE_KEY = "finance.active_context_id";
 
 function readStorage(key: string): string | null {
   try {
-    return typeof window !== "undefined" && typeof window.localStorage?.getItem === "function"
-      ? window.localStorage.getItem(key)
-      : null;
+    if (typeof window === "undefined") return null;
+    if (typeof window.localStorage?.getItem === "function") {
+      const val = window.localStorage.getItem(key);
+      if (val !== null) return val;
+    }
+    if (typeof window.sessionStorage?.getItem === "function") {
+      return window.sessionStorage.getItem(key);
+    }
+    return null;
   } catch {
     return null;
   }
 }
 
-function writeStorage(key: string, value: string | null): void {
+function isPersistentStorage(key: string): boolean {
   try {
-    if (typeof window === "undefined" || typeof window.localStorage?.setItem !== "function") {
+    return (
+      typeof window !== "undefined" &&
+      typeof window.localStorage?.getItem === "function" &&
+      window.localStorage.getItem(key) !== null
+    );
+  } catch {
+    return true;
+  }
+}
+
+function writeStorage(key: string, value: string | null, persistent?: boolean): void {
+  try {
+    if (typeof window === "undefined") return;
+    if (value === null) {
+      window.localStorage?.removeItem?.(key);
+      window.sessionStorage?.removeItem?.(key);
       return;
     }
-    if (value !== null) {
-      window.localStorage.setItem(key, value);
+    const useLocal = persistent ?? (isPersistentStorage(TOKEN_STORAGE_KEY) || isPersistentStorage(REFRESH_STORAGE_KEY));
+    if (useLocal) {
+      window.localStorage?.setItem?.(key, value);
+      window.sessionStorage?.removeItem?.(key);
     } else {
-      window.localStorage.removeItem(key);
+      window.sessionStorage?.setItem?.(key, value);
+      window.localStorage?.removeItem?.(key);
     }
   } catch {
     // Ignore storage unavailability in non-browser/restricted contexts.
@@ -169,16 +193,16 @@ export function getAccessToken(): string | null {
   return readStorage(TOKEN_STORAGE_KEY);
 }
 
-export function setAccessToken(token: string | null): void {
-  writeStorage(TOKEN_STORAGE_KEY, token);
+export function setAccessToken(token: string | null, rememberMe?: boolean): void {
+  writeStorage(TOKEN_STORAGE_KEY, token, rememberMe);
 }
 
 export function getRefreshToken(): string | null {
   return readStorage(REFRESH_STORAGE_KEY);
 }
 
-export function setRefreshToken(token: string | null): void {
-  writeStorage(REFRESH_STORAGE_KEY, token);
+export function setRefreshToken(token: string | null, rememberMe?: boolean): void {
+  writeStorage(REFRESH_STORAGE_KEY, token, rememberMe);
 }
 
 export function getStoredContextId(): number | null {
@@ -188,8 +212,23 @@ export function getStoredContextId(): number | null {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
-export function setStoredContextId(contextId: number | null): void {
-  writeStorage(CONTEXT_STORAGE_KEY, contextId !== null ? String(contextId) : null);
+export function setStoredContextId(contextId: number | null, rememberMe?: boolean): void {
+  writeStorage(CONTEXT_STORAGE_KEY, contextId !== null ? String(contextId) : null, rememberMe);
+}
+
+export function setAuthTokens(
+  accessToken: string,
+  refreshToken: string,
+  contextId: number | null,
+  rememberMe: boolean,
+): void {
+  writeStorage(TOKEN_STORAGE_KEY, accessToken, rememberMe);
+  writeStorage(REFRESH_STORAGE_KEY, refreshToken, rememberMe);
+  writeStorage(CONTEXT_STORAGE_KEY, contextId !== null ? String(contextId) : null, rememberMe);
+}
+
+export function isAuthPersistent(): boolean {
+  return isPersistentStorage(REFRESH_STORAGE_KEY) || isPersistentStorage(TOKEN_STORAGE_KEY);
 }
 
 export function clearAuthStorage(): void {
@@ -268,9 +307,13 @@ async function refreshAccessTokenSingleFlight(): Promise<string | null> {
       }
 
       const data = (await response.json()) as AuthTokensResponse;
-      setAccessToken(data.access_token);
-      setRefreshToken(data.refresh_token);
-      setStoredContextId(data.active_context?.id ?? getStoredContextId());
+      const keepPersistent = isAuthPersistent();
+      setAuthTokens(
+        data.access_token,
+        data.refresh_token,
+        data.active_context?.id ?? getStoredContextId(),
+        keepPersistent,
+      );
       return data.access_token;
     } catch {
       // Do not clear auth storage on transient network errors.
@@ -347,6 +390,38 @@ export function repairAllHealthChecksApi(): Promise<HealthCheckRepairResponse> {
 
 export function loginApi(payload: LoginRequest): Promise<AuthTokensResponse> {
   return apiFetch<AuthTokensResponse>("/api/v1/auth/login", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function registerApi(payload: {
+  first_name: string;
+  last_name: string;
+  email: string;
+  password: string;
+  password_confirmation: string;
+  locale?: string;
+}): Promise<AuthTokensResponse> {
+  return apiFetch<AuthTokensResponse>("/api/v1/auth/register", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function forgotPasswordApi(email: string): Promise<{ status: string }> {
+  return apiFetch<{ status: string }>("/api/v1/auth/password/forgot", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+export function resetPasswordApi(payload: {
+  token: string;
+  password: string;
+  password_confirmation: string;
+}): Promise<{ status: string }> {
+  return apiFetch<{ status: string }>("/api/v1/auth/password/reset", {
     method: "POST",
     body: JSON.stringify(payload),
   });

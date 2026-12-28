@@ -1,7 +1,14 @@
 use chrono::NaiveDateTime;
+use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgPool};
+use uuid::Uuid;
 
 use crate::pool::DbError;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegisterError {
+    DuplicateEmail,
+}
 
 #[derive(Debug, Clone, FromRow)]
 pub struct UserRecord {
@@ -185,6 +192,125 @@ pub async fn resolve_login_context(
     }
 
     find_main_context_by_user_id(pool, user_id).await
+}
+
+pub async fn create_registered_user(
+    pool: &PgPool,
+    email: &str,
+    encrypted_password: &str,
+    first_name: &str,
+    last_name: &str,
+    locale: &str,
+) -> Result<Result<(UserRecord, ContextRecord), RegisterError>, DbError> {
+    let normalized = normalize_email(email);
+    let trimmed_first = first_name.trim();
+    let trimmed_last = last_name.trim();
+    let display_name = format!("{trimmed_first} {trimmed_last}").trim().to_owned();
+    let stored_locale = match locale.trim() {
+        "pt-BR" | "pt" => "pt-BR",
+        _ => "en",
+    };
+    let public_id = Uuid::new_v4().to_string();
+
+    let mut tx = pool.begin().await?;
+    let user_row = sqlx::query_as::<_, UserRecord>(
+        "INSERT INTO users \
+            (email, encrypted_password, confirmed_at, admin, public_id, created_at, updated_at) \
+         VALUES ($1, $2, NOW(), false, $3, NOW(), NOW()) \
+         RETURNING id, email, encrypted_password, confirmed_at, admin, public_id",
+    )
+    .bind(&normalized)
+    .bind(encrypted_password)
+    .bind(&public_id)
+    .fetch_one(&mut *tx)
+    .await;
+
+    let user = match user_row {
+        Ok(u) => u,
+        Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => {
+            return Ok(Err(RegisterError::DuplicateEmail));
+        }
+        Err(e) => return Err(DbError::Sqlx(e)),
+    };
+
+    sqlx::query(
+        "INSERT INTO user_profiles \
+            (user_id, display_name, first_name, last_name, locale, timezone, sex, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, 'UTC', 'not_specified', NOW(), NOW())",
+    )
+    .bind(user.id)
+    .bind(&display_name)
+    .bind(trimmed_first)
+    .bind(trimmed_last)
+    .bind(stored_locale)
+    .execute(&mut *tx)
+    .await?;
+
+    let context = sqlx::query_as::<_, ContextRecord>(
+        "INSERT INTO contexts (user_id, name, main, created_at, updated_at) \
+         VALUES ($1, 'Main', true, NOW(), NOW()) \
+         RETURNING id, user_id, source_context_id, name, description, main, \
+                   cloned_at, archived_at, scenario_key",
+    )
+    .bind(user.id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    let active_ctx_i32 = i32::try_from(context.id).ok();
+    sqlx::query(
+        "INSERT INTO user_preferences (user_id, active_context_id, created_at, updated_at) \
+         VALUES ($1, $2, NOW(), NOW())",
+    )
+    .bind(user.id)
+    .bind(active_ctx_i32)
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+    Ok(Ok((user, context)))
+}
+
+#[must_use]
+pub fn hash_reset_token(raw_token: &str) -> String {
+    let digest = Sha256::digest(raw_token.trim().as_bytes());
+    hex::encode(digest)
+}
+
+pub async fn set_reset_password_token(
+    pool: &PgPool,
+    user_id: i64,
+    token_digest: &str,
+) -> Result<(), DbError> {
+    sqlx::query(
+        "UPDATE users \
+         SET reset_password_token = $1, reset_password_sent_at = NOW(), updated_at = NOW() \
+         WHERE id = $2",
+    )
+    .bind(token_digest)
+    .bind(user_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn consume_reset_password_token(
+    pool: &PgPool,
+    token_digest: &str,
+    new_encrypted_password: &str,
+) -> Result<Option<i64>, DbError> {
+    let user_id: Option<i64> = sqlx::query_scalar(
+        "UPDATE users \
+         SET encrypted_password = $2, reset_password_token = NULL, reset_password_sent_at = NULL, updated_at = NOW() \
+         WHERE reset_password_token = $1 \
+           AND reset_password_sent_at IS NOT NULL \
+           AND reset_password_sent_at >= NOW() - INTERVAL '6 hours' \
+         RETURNING id",
+    )
+    .bind(token_digest)
+    .bind(new_encrypted_password)
+    .fetch_optional(pool)
+    .await?;
+    Ok(user_id)
 }
 
 #[cfg(test)]
