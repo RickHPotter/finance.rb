@@ -755,7 +755,7 @@ async fn attach_card_allocations_tx(
         sqlx::query(
             "INSERT INTO category_transactions \
                 (category_id, transactable_type, transactable_id, created_at, updated_at) \
-             VALUES ($1, 'CardTransaction', $2, NOW(), NOW())",
+             VALUES ($1, 'CardTransaction', $2, NOW(), NOW()) ON CONFLICT DO NOTHING",
         )
         .bind(cat_id)
         .bind(card_transaction_id)
@@ -768,7 +768,7 @@ async fn attach_card_allocations_tx(
             "INSERT INTO entity_transactions \
                 (entity_id, transactable_type, transactable_id, is_payer, status, price, \
                  price_to_be_returned, exchanges_count, loan_return_percentage, created_at, updated_at) \
-             VALUES ($1, 'CardTransaction', $2, false, 'pending', 0, 0, 0, 100.0, NOW(), NOW())",
+             VALUES ($1, 'CardTransaction', $2, false, 'pending', 0, 0, 0, 100.0, NOW(), NOW()) ON CONFLICT DO NOTHING",
         )
         .bind(entity_id)
         .bind(card_transaction_id)
