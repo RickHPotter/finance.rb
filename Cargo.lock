@@ -612,6 +612,8 @@ dependencies = [
  "finance-db",
  "finance-domain",
  "finance-fiscal",
+ "flate2",
+ "lettre",
  "serde_json",
  "sqlx",
  "tokio",

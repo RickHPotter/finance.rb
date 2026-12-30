@@ -1,13 +1,13 @@
 use bytes::Bytes;
-use chrono::{Duration, Utc};
+use chrono::{Datelike, Duration, NaiveDate, Utc};
 use finance_db::{
     AppConfig, AttachmentRecordType, CreateAttachmentInput, PoolSettings, connect_pool,
     create_blob_and_attach, create_ocr_draft_with_status, find_fiscal_draft,
 };
 use finance_fiscal::{LocalBlobStore, compute_md5_base64, generate_blob_key, sharded_blob_path};
 use finance_jobs::{
-    run_due_payments_scan, run_ocr_extraction_pass, run_purge_unattached_blobs_pass,
-    run_recalculate_balances_for_user,
+    run_due_payments_notifications, run_due_payments_scan, run_ocr_extraction_pass,
+    run_purge_unattached_blobs_pass, run_recalculate_balances_for_user,
 };
 use sqlx::PgPool;
 use std::collections::HashMap;
@@ -208,8 +208,11 @@ async fn seed_overdue_installment(pool: &PgPool, user_id: i64, context_id: i64) 
     .expect("insert overdue installment");
 }
 
+static TEST_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[tokio::test]
 async fn worker_processes_ocr_queue_purges_orphan_blobs_and_scans_due_payments() {
+    let _guard = TEST_MUTEX.lock().await;
     let storage_root: PathBuf =
         std::env::temp_dir().join(format!("finance_jobs_test_{}", Uuid::new_v4()));
     let cfg = test_config(&storage_root);
@@ -282,4 +285,95 @@ async fn worker_processes_ocr_queue_purges_orphan_blobs_and_scans_due_payments()
     .execute(&pool)
     .await;
     let _ = std::fs::remove_dir_all(&storage_root);
+}
+
+async fn seed_cash_installment_on(
+    pool: &PgPool,
+    user_id: i64,
+    context_id: i64,
+    description: &str,
+    due_date: NaiveDate,
+) {
+    let ts = due_date.and_hms_opt(9, 0, 0).unwrap();
+    let month = i32::try_from(due_date.month()).unwrap_or(1);
+    let year = due_date.year();
+    let cash_id: i64 = sqlx::query_scalar(
+        "INSERT INTO cash_transactions \
+         (user_id, context_id, description, date, month, year, starting_price, price, paid, cash_installments_count, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, -5000, -5000, false, 1, NOW(), NOW()) \
+         RETURNING id",
+    )
+    .bind(user_id)
+    .bind(context_id)
+    .bind(description)
+    .bind(ts)
+    .bind(month)
+    .bind(year)
+    .fetch_one(pool)
+    .await
+    .expect("insert cash tx");
+    sqlx::query(
+        "INSERT INTO installments \
+         (installment_type, cash_transaction_id, number, date, month, year, starting_price, price, paid, cash_installments_count, created_at, updated_at) \
+         VALUES ('CashInstallment', $1, 1, $2, $3, $4, -5000, -5000, false, 1, NOW(), NOW())",
+    )
+    .bind(cash_id)
+    .bind(ts)
+    .bind(month)
+    .bind(year)
+    .execute(pool)
+    .await
+    .expect("insert installment");
+}
+
+#[tokio::test]
+async fn due_payments_notifications_skips_tomorrow_only_and_counts_overdue_or_today() {
+    let _guard = TEST_MUTEX.lock().await;
+    let storage_root: PathBuf =
+        std::env::temp_dir().join(format!("finance_jobs_due_test_{}", Uuid::new_v4()));
+    let cfg = test_config(&storage_root);
+    assert!(cfg.smtp.is_none(), "SMTP must be disabled in test env");
+    let pool = connect_pool(&cfg, PoolSettings::default())
+        .await
+        .expect("connect test postgres");
+
+    let today = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+    let baseline = run_due_payments_notifications(&pool, &cfg, today)
+        .await
+        .expect("baseline due payments run");
+
+    let (tomorrow_user, tomorrow_ctx) = seed_user_and_context(&pool).await;
+    seed_cash_installment_on(
+        &pool,
+        tomorrow_user,
+        tomorrow_ctx,
+        "Tomorrow Only",
+        today + Duration::days(1),
+    )
+    .await;
+
+    let (today_user, today_ctx) = seed_user_and_context(&pool).await;
+    seed_cash_installment_on(&pool, today_user, today_ctx, "Due Today", today).await;
+
+    let (overdue_user, overdue_ctx) = seed_user_and_context(&pool).await;
+    seed_cash_installment_on(
+        &pool,
+        overdue_user,
+        overdue_ctx,
+        "Overdue Bill",
+        today - Duration::days(2),
+    )
+    .await;
+
+    let stats = run_due_payments_notifications(&pool, &cfg, today)
+        .await
+        .expect("due payments run");
+    assert_eq!(stats.users_checked, baseline.users_checked + 3);
+    assert_eq!(stats.users_with_due, baseline.users_with_due + 2);
+    assert_eq!(stats.emails_sent, 0);
+    assert_eq!(stats.emails_failed, 0);
+
+    cleanup_user(&pool, tomorrow_user, tomorrow_ctx).await;
+    cleanup_user(&pool, today_user, today_ctx).await;
+    cleanup_user(&pool, overdue_user, overdue_ctx).await;
 }

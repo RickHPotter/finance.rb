@@ -20,6 +20,8 @@ aliases:
   shell: app exec --interactive --reuse "bash"
   logs: app logs -f
   worker-once: app exec --reuse "finance-jobs --once"
+  daily-backup: app exec --reuse "finance-jobs --daily-backup"
+  due-payments: app exec --reuse "finance-jobs --due-payments"
 
 env:
   clear:

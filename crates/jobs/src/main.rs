@@ -1,5 +1,8 @@
 use finance_db::{AppConfig, PoolSettings, connect_pool, verify_schema_contract};
-use finance_jobs::{WorkerOptions, run_worker_pass};
+use finance_jobs::{
+    WorkerOptions, run_daily_backup, run_due_payments_notifications, run_worker_pass,
+    sao_paulo_today,
+};
 use std::time::Duration;
 use tokio::signal;
 use tracing_subscriber::EnvFilter;
@@ -10,11 +13,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let filter = EnvFilter::try_new(&config.rust_log).unwrap_or_else(|_| EnvFilter::new("info"));
     tracing_subscriber::fmt().with_env_filter(filter).init();
 
+    let args: Vec<String> = std::env::args().collect();
+
+    if args.iter().any(|arg| arg == "--daily-backup") {
+        let report = run_daily_backup(&config).await?;
+        tracing::info!(?report, "finance-jobs completed daily backup");
+        return Ok(());
+    }
+
     let pool = connect_pool(&config, PoolSettings::default()).await?;
     verify_schema_contract(&pool).await?;
 
+    if args.iter().any(|arg| arg == "--due-payments") {
+        let stats = run_due_payments_notifications(&pool, &config, sao_paulo_today()).await?;
+        tracing::info!(?stats, "finance-jobs completed due payments notifications");
+        return Ok(());
+    }
+
     let options = WorkerOptions::default();
-    let run_once = std::env::args().any(|arg| arg == "--once");
+    let run_once = args.iter().any(|arg| arg == "--once");
 
     if run_once {
         let stats = run_worker_pass(&pool, &config, options).await?;
