@@ -6,12 +6,14 @@ use finance_db::{FiscalLinkError, create_fiscal_document_link, find_duplicate_fi
 use finance_domain::ErrorCode;
 use finance_fiscal::{
     AccessKey, FiscalDetails, FiscalDraft, FiscalDraftItem, MAX_XML_BYTES, OcrEngine,
-    OcrExtractError, OcrFieldConfidences, ParsedSource, PreprocessError, SourceKeyError,
-    SystemTesseractEngine, XmlParseError, extract_pdf_source_text, issue_identity_token,
-    parse_fiscal_source, parse_fiscal_xml, parse_ocr_receipt, preprocess_ocr_file,
+    OcrExtractError, OcrFieldConfidences, ParsedSource, PreprocessError, SefazParseError,
+    SourceKeyError, SystemTesseractEngine, XmlParseError, decode_sefaz_bytes,
+    extract_pdf_source_text, is_valid_goias_landing, issue_identity_token, parse_fiscal_source,
+    parse_fiscal_xml, parse_goias_danfe_html, parse_ocr_receipt, preprocess_ocr_file,
 };
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use tokio::process::Command;
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -227,6 +229,114 @@ async fn extract_parse_input(state: &AppState, req: Request) -> Result<ParseInpu
     Ok(ParseInput::Source(payload.source.unwrap_or_default()))
 }
 
+fn map_sefaz_err(err: &SefazParseError) -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        ErrorCode::Validation,
+        err.error_key(),
+    )
+}
+
+async fn fetch_goias_danfe_html(url: &str, access_key: &AccessKey) -> Result<String, ApiError> {
+    let cookie_jar =
+        std::env::temp_dir().join(format!("finance_sefaz_go_{}.cookies", Uuid::new_v4().simple()));
+
+    let result = async {
+        let landing_out = Command::new("curl")
+            .args([
+                "--silent",
+                "--show-error",
+                "--fail",
+                "--location",
+                "--connect-timeout",
+                "6",
+                "--max-time",
+                "12",
+                "--max-filesize",
+                "1048576",
+                "-H",
+                "Accept: text/html",
+                "-c",
+            ])
+            .arg(&cookie_jar)
+            .arg("--")
+            .arg(url)
+            .output()
+            .await
+            .map_err(|_| {
+                ApiError::new(
+                    StatusCode::BAD_GATEWAY,
+                    ErrorCode::Internal,
+                    "consultation_unavailable",
+                )
+            })?;
+
+        if !landing_out.status.success() {
+            return Err(ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                ErrorCode::Internal,
+                "consultation_unavailable",
+            ));
+        }
+
+        let landing_html = decode_sefaz_bytes(&landing_out.stdout);
+        if !is_valid_goias_landing(&landing_html, access_key) {
+            return Err(ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                ErrorCode::Validation,
+                "goias_rejected",
+            ));
+        }
+
+        let detail_url = format!(
+            "https://nfeweb.sefaz.go.gov.br/nfeweb/sites/nfce/render/danfeNFCe?chNFe={}",
+            access_key.as_str()
+        );
+        let danfe_out = Command::new("curl")
+            .args([
+                "--silent",
+                "--show-error",
+                "--fail",
+                "--location",
+                "--connect-timeout",
+                "6",
+                "--max-time",
+                "12",
+                "--max-filesize",
+                "1048576",
+                "-H",
+                "Accept: text/html",
+                "-b",
+            ])
+            .arg(&cookie_jar)
+            .arg("--")
+            .arg(&detail_url)
+            .output()
+            .await
+            .map_err(|_| {
+                ApiError::new(
+                    StatusCode::BAD_GATEWAY,
+                    ErrorCode::Internal,
+                    "consultation_unavailable",
+                )
+            })?;
+
+        if !danfe_out.status.success() {
+            return Err(ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                ErrorCode::Internal,
+                "consultation_unavailable",
+            ));
+        }
+
+        Ok(decode_sefaz_bytes(&danfe_out.stdout))
+    }
+    .await;
+
+    let _ = std::fs::remove_file(&cookie_jar);
+    result
+}
+
 async fn handle_source_parse(
     state: &AppState,
     user_id: i64,
@@ -243,34 +353,66 @@ async fn handle_source_parse(
     }
 
     let parsed = parse_fiscal_source(trimmed).map_err(|err| map_source_err(&err))?;
-    let (normalized, key): (String, AccessKey) = match parsed {
-        ParsedSource::AccessKey(k) => (k.as_str().to_owned(), k),
-        ParsedSource::GoiasUrl { url, access_key } => (url, access_key),
-    };
+    match parsed {
+        ParsedSource::AccessKey(key) => {
+            if key.model() == "55" {
+                return Err(ApiError::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    ErrorCode::Validation,
+                    "nfe_xml_required",
+                ));
+            }
 
-    if key.model() == "55" {
-        return Err(ApiError::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            ErrorCode::Validation,
-            "nfe_xml_required",
-        ));
+            let duplicates =
+                find_duplicate_fiscal_links(&state.db, user_id, context_id, key.as_str())
+                    .await
+                    .map_err(map_link_err)?;
+
+            Ok((
+                StatusCode::OK,
+                Json(FiscalParseResponse {
+                    draft: None,
+                    normalized_source: Some(key.as_str().to_owned()),
+                    resolved_access_key: Some(key.as_str().to_owned()),
+                    duplicate_transaction: !duplicates.is_empty(),
+                    lookup_required: true,
+                    ocr_review: None,
+                }),
+            ))
+        }
+        ParsedSource::GoiasUrl { url, access_key } => {
+            if access_key.model() != "65" || access_key.state_code() != "52" {
+                return Err(ApiError::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    ErrorCode::Validation,
+                    "goias_url_required",
+                ));
+            }
+
+            let duplicates =
+                find_duplicate_fiscal_links(&state.db, user_id, context_id, access_key.as_str())
+                    .await
+                    .map_err(map_link_err)?;
+            let danfe_html = fetch_goias_danfe_html(&url, &access_key).await?;
+            let draft = parse_goias_danfe_html(&access_key, &danfe_html)
+                .map_err(|err| map_sefaz_err(&err))?;
+            let identity_token =
+                issue_identity_token(&state.config.jwt_secret, user_id, access_key.as_str())
+                    .unwrap_or_default();
+
+            Ok((
+                StatusCode::OK,
+                Json(FiscalParseResponse {
+                    draft: Some(dto_from_draft(draft, identity_token)),
+                    normalized_source: Some(url),
+                    resolved_access_key: Some(access_key.as_str().to_owned()),
+                    duplicate_transaction: !duplicates.is_empty(),
+                    lookup_required: false,
+                    ocr_review: None,
+                }),
+            ))
+        }
     }
-
-    let duplicates = find_duplicate_fiscal_links(&state.db, user_id, context_id, key.as_str())
-        .await
-        .map_err(map_link_err)?;
-
-    Ok((
-        StatusCode::OK,
-        Json(FiscalParseResponse {
-            draft: None,
-            normalized_source: Some(normalized),
-            resolved_access_key: Some(key.as_str().to_owned()),
-            duplicate_transaction: !duplicates.is_empty(),
-            lookup_required: true,
-            ocr_review: None,
-        }),
-    ))
 }
 
 async fn handle_binary_file_parse(

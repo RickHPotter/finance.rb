@@ -77,8 +77,86 @@ fn collapse_ws(raw: &str) -> String {
     raw.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+fn decode_html_entities(input: &str) -> String {
+    if !input.contains('&') {
+        return input.to_owned();
+    }
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(amp_idx) = rest.find('&') {
+        out.push_str(&rest[..amp_idx]);
+        let after_amp = &rest[amp_idx + 1..];
+        let Some(semi_idx) = after_amp.find(';') else {
+            out.push('&');
+            rest = after_amp;
+            continue;
+        };
+        let entity = &after_amp[..semi_idx];
+        let replacement = match entity {
+            "amp" => Some("&"),
+            "lt" => Some("<"),
+            "gt" => Some(">"),
+            "quot" => Some("\""),
+            "apos" | "#39" => Some("'"),
+            "nbsp" => Some(" "),
+            "atilde" => Some("ã"),
+            "Atilde" => Some("Ã"),
+            "otilde" => Some("õ"),
+            "Otilde" => Some("Õ"),
+            "ccedil" => Some("ç"),
+            "Ccedil" => Some("Ç"),
+            "aacute" => Some("á"),
+            "Aacute" => Some("Á"),
+            "eacute" => Some("é"),
+            "Eacute" => Some("É"),
+            "iacute" => Some("í"),
+            "Iacute" => Some("Í"),
+            "oacute" => Some("ó"),
+            "Oacute" => Some("Ó"),
+            "uacute" => Some("ú"),
+            "Uacute" => Some("Ú"),
+            "acirc" => Some("â"),
+            "Acirc" => Some("Â"),
+            "ecirc" => Some("ê"),
+            "Ecirc" => Some("Ê"),
+            "ocirc" => Some("ô"),
+            "Ocirc" => Some("Ô"),
+            "agrave" => Some("à"),
+            "Agrave" => Some("À"),
+            _ => None,
+        };
+        if let Some(decoded) = replacement {
+            out.push_str(decoded);
+            rest = &after_amp[semi_idx + 1..];
+        } else {
+            out.push('&');
+            rest = after_amp;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+#[must_use]
+pub fn decode_sefaz_bytes(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(s) => s.to_owned(),
+        Err(_) => bytes.iter().map(|&b| char::from(b)).collect(),
+    }
+}
+
+#[must_use]
+pub fn is_valid_goias_landing(raw_html: &str, access_key: &AccessKey) -> bool {
+    let expected = format!(
+        "/nfeweb/sites/nfce/render/danfeNFCe?chNFe={}",
+        access_key.as_str()
+    );
+    raw_html.contains(&expected)
+}
+
 fn strip_tags(html: &str) -> String {
-    collapse_ws(&tag_strip_regex().replace_all(html, " "))
+    let stripped = tag_strip_regex().replace_all(html, " ");
+    collapse_ws(&decode_html_entities(&stripped))
 }
 
 fn capture_class_text(fragment: &str, class_name: &str) -> Option<String> {
@@ -335,5 +413,44 @@ mod tests {
         let snap = build_goias_detail_snapshot(&key_go, &wrapper).expect("detail snapshot");
         assert_eq!(snap["format"], "goias-nfce-detailed-page-v1");
         assert_eq!(snap["access_key"], key_go.as_str());
+    }
+
+    #[test]
+    fn parses_super_raio_goias_danfe_html_with_entities() {
+        let key_str = "52261243017973000146650070004347911208707182";
+        let key = AccessKey::parse(key_str).expect("valid key");
+        let landing = format!(
+            r#"<iframe class="iframe-danfe-nfce" src="/nfeweb/sites/nfce/render/danfeNFCe?chNFe={key_str}"></iframe>"#
+        );
+        assert!(is_valid_goias_landing(&landing, &key));
+        assert!(!is_valid_goias_landing("<html>error</html>", &key));
+
+        let inner = r#"<div id="u20">SUPER RAIO SUPERMERCADO LTDA</div>
+               <table id="tabResult">
+                 <tr><td><span class="txtTit">LEITE COMPLEITE 1LT INTEGRAL</span></td><td class="txtTit noWrap"><span class="valor">4,38</span></td></tr>
+                 <tr><td><span class="txtTit">BATATA INGLESA KG</span></td><td class="txtTit noWrap"><span class="valor">2,96</span></td></tr>
+                 <tr><td><span class="txtTit">MILHO PIPOCA KICALDO 500G</span></td><td class="txtTit noWrap"><span class="valor">2,98</span></td></tr>
+               </table>
+               <div id="linhaTotal"><label>Valor a pagar R$:</label><span class="totalNumb txtMax">10,32</span></div>
+               <div><strong>Emiss&atilde;o: </strong>27/12/2026 17:48:12</div>
+               <span class="chave">5226 1243 0179 7300 0146 6500 7000 4347 9112 0870 7182</span>"#;
+        let json_escaped = serde_json::to_string(inner).expect("json escape");
+        let trimmed = &json_escaped[1..json_escaped.len() - 1];
+        let wrapper = format!("<script>new DanfeNFCe('a','b','{trimmed}')</script>");
+
+        let draft = parse_goias_danfe_html(&key, &wrapper).expect("parse super raio");
+        assert_eq!(draft.issuer.as_deref(), Some("SUPER RAIO SUPERMERCADO LTDA"));
+        assert_eq!(draft.issued_at.as_deref(), Some("2026-12-27T17:48:12"));
+        assert_eq!(draft.total_cents, 1_032);
+        assert_eq!(draft.items.len(), 3);
+        assert_eq!(draft.items[0].description, "LEITE COMPLEITE 1LT INTEGRAL");
+        assert_eq!(draft.items[0].price_cents, 438);
+        assert_eq!(draft.items[1].price_cents, 296);
+        assert_eq!(draft.items[2].price_cents, 298);
+        assert_eq!(draft.difference_cents(), 0);
+        assert_eq!(
+            decode_sefaz_bytes(&[b'C', b'a', b'f', 0xE9]),
+            "Café"
+        );
     }
 }

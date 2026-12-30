@@ -19,8 +19,8 @@ pub use ocr::{
     preprocess_ocr_file,
 };
 pub use sefaz::{
-    MAX_SEFAZ_ITEMS, SefazParseError, build_goias_detail_snapshot, extract_goias_embedded_html,
-    parse_goias_danfe_html, parse_parana_html,
+    MAX_SEFAZ_ITEMS, SefazParseError, build_goias_detail_snapshot, decode_sefaz_bytes,
+    extract_goias_embedded_html, is_valid_goias_landing, parse_goias_danfe_html, parse_parana_html,
 };
 pub use source_key::{ParsedSource, SourceKeyError, parse_fiscal_source};
 pub use storage::{
