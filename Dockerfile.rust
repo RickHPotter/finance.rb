@@ -34,16 +34,14 @@ RUN apt-get update -qq && \
       ca-certificates \
       curl \
       gnupg \
-      lsb-release \
       poppler-utils \
       tesseract-ocr \
       tesseract-ocr-por \
-      tesseract-ocr-eng \
-      wget && \
-    mkdir -p /etc/apt/keyrings && \
-    wget --quiet -O /etc/apt/keyrings/pgdg.gpg https://www.postgresql.org/media/keys/ACCC4CF8.asc && \
+      tesseract-ocr-eng && \
+    install -d -m 0755 /etc/apt/keyrings && \
+    curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /etc/apt/keyrings/pgdg.gpg && \
     chmod 644 /etc/apt/keyrings/pgdg.gpg && \
-    echo "deb [signed-by=/etc/apt/keyrings/pgdg.gpg] http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+    echo "deb [signed-by=/etc/apt/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" \
       > /etc/apt/sources.list.d/pgdg.list && \
     apt-get update -qq && \
     apt-get install --no-install-recommends -y postgresql-client-16 libpq5 && \
