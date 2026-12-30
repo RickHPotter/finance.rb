@@ -10,6 +10,7 @@ pub use migrations::run_migrations;
 pub use pool::{DbError, PoolSettings, connect_pool, health_check};
 pub use repos::actionable_messages::{
     ActionableMessageOutcome, MessageActionError, perform_message_action,
+    perform_message_action_with_initiator,
 };
 pub use repos::allocation_mutations::{
     AllocationApplyInput, AllocationApplyMode, AllocationMutationApplyOutcome,

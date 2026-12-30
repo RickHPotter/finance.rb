@@ -1,6 +1,8 @@
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use finance_db::repos::cash_transactions::recalculate_context_balances_tx;
-use finance_db::{AppConfig, DbError, parse_auto_accept_policy, perform_message_action};
+use finance_db::{
+    AppConfig, DbError, parse_auto_accept_policy, perform_message_action_with_initiator,
+};
 use finance_domain::MessageActionKind;
 use finance_fiscal::{
     LocalBlobStore, OcrEngine, SystemTesseractEngine, issue_identity_token, parse_ocr_receipt,
@@ -295,19 +297,20 @@ pub async fn run_actionable_message_auto_apply_pass(
         if !parse_auto_accept_policy(&row.policies) {
             continue;
         }
-        let Ok(Ok(outcome)) = perform_message_action(
+        let Ok(Ok(outcome)) = perform_message_action_with_initiator(
             pool,
             row.recipient_user_id,
             row.main_context_id,
             row.conversation_public_id,
             row.message_id,
             MessageActionKind::Apply,
+            "automatic",
         )
         .await
         else {
             continue;
         };
-        if outcome.outcome == "applied" {
+        if outcome.outcome == "succeeded" {
             applied += 1;
         }
     }

@@ -610,6 +610,7 @@ pub async fn convert_draft_to_cash_transaction(
             entity_ids: input.entity_id.into_iter().collect(),
             reference_month_year: None,
             custom_installments: None,
+            friend_notification_intent: None,
         },
     )
     .await?

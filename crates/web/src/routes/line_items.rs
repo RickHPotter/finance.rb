@@ -11,7 +11,7 @@ use ts_rs::TS;
 
 use crate::context::ActiveContext;
 use crate::error::ApiError;
-use crate::routes::exchanges::{ExchangeInputDto, parse_date};
+use crate::routes::exchanges::{ExchangeInputDto, parse_date_with_time};
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -172,11 +172,13 @@ pub async fn replace(
     for i in payload.items {
         let mut exchanges = Vec::new();
         for ex in i.exchanges.unwrap_or_default() {
+            let (date, time) = parse_date_with_time(&ex.date)?;
             exchanges.push(ExchangeItemInput {
                 bound_type: ex.bound_type,
                 exchange_type: ex.exchange_type,
                 price: ex.price,
-                date: parse_date(&ex.date)?,
+                date,
+                time,
                 month: ex.month,
                 year: ex.year,
             });

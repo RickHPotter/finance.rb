@@ -85,6 +85,7 @@ pub struct MessageDto {
     pub kind: String,
     pub action_state: Option<String>,
     pub auto_applied: bool,
+    pub acknowledged: bool,
     pub applied_at: Option<String>,
     pub reverted_at: Option<String>,
     #[ts(type = "number | null")]
@@ -136,6 +137,7 @@ impl From<&MessageRow> for MessageDto {
             kind: row.kind.clone(),
             action_state: row.action_state.clone(),
             auto_applied: row.auto_applied,
+            acknowledged: row.acknowledged,
             applied_at: row.applied_at.map(|ts| ts.and_utc().to_rfc3339()),
             reverted_at: row.reverted_at.map(|ts| ts.and_utc().to_rfc3339()),
             superseded_by_id: row.superseded_by_id,
@@ -525,6 +527,7 @@ mod tests {
             kind: "transaction_notification".to_owned(),
             action_state: Some("accepted".to_owned()),
             auto_applied: true,
+            acknowledged: false,
             applied_at: Some(now),
             reverted_at: None,
             superseded_by_id: None,

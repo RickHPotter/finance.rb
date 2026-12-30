@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
 
-use chrono::{Datelike, NaiveDate, NaiveDateTime};
+use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime};
 use finance_domain::{
     AuditEventKind, AuditSource, CardKind, Cents, EntityTxStatus, ExchangeBoundType, ExchangeType,
-    MutationSource, compute_loan_return_percentage, format_card_bound_projection_description,
+    MutationSource, brasilia_naive_to_utc_naive, compute_loan_return_percentage,
+    format_card_bound_projection_description,
 };
 use serde_json::json;
 use sqlx::{FromRow, PgConnection, PgPool};
@@ -59,6 +60,7 @@ pub struct ExchangeItemInput {
     pub exchange_type: ExchangeType,
     pub price: Cents,
     pub date: NaiveDate,
+    pub time: Option<NaiveTime>,
     pub month: Option<i32>,
     pub year: Option<i32>,
 }
@@ -72,6 +74,7 @@ pub struct UpsertEntityTransactionInput {
     pub price_to_be_returned: Cents,
     pub exchanges: Vec<ExchangeItemInput>,
     pub historical_correction_confirmation: bool,
+    pub friend_notification_intent: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -96,6 +99,9 @@ pub enum ExchangeError {
 struct ParentInfo {
     description: String,
     price: i32,
+    date: Option<NaiveDateTime>,
+    paid: bool,
+    user_bank_account_id: Option<i64>,
     user_card_id: Option<i64>,
     card_kind: Option<CardKind>,
     card_name: Option<String>,
@@ -199,7 +205,9 @@ pub(crate) async fn upsert_entity_transaction_in_tx(
         Err(err) => return Ok(Err(err)),
     };
 
-    let was_update = existing_et.is_some();
+    let was_update = existing_et
+        .as_ref()
+        .is_some_and(|et| et.exchanges_count > 0 || et.price_to_be_returned != 0);
     let et_record = upsert_entity_transaction_row_tx(
         tx,
         existing_et,
@@ -230,8 +238,29 @@ pub(crate) async fn upsert_entity_transaction_in_tx(
         sync_exchange_projection_cash_tx(tx, cid, &parent, &entity_name).await?;
     }
 
+    let normalized_intent = input
+        .friend_notification_intent
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| matches!(*s, "loan" | "reimbursement"));
+    if input.transactable_type == "CashTransaction"
+        && let Some(intent_val) = normalized_intent
+    {
+        sqlx::query(
+            "UPDATE cash_transactions SET friend_notification_intent = $1, updated_at = NOW() \
+             WHERE id = $2 AND user_id = $3 AND context_id = $4",
+        )
+        .bind(intent_val)
+        .bind(input.transactable_id)
+        .bind(user_id)
+        .bind(context_id)
+        .execute(&mut **tx)
+        .await?;
+    }
+
+    let effective_intent = normalized_intent.or(parent.friend_notification_intent.as_deref());
     let created_exchanges = fetch_exchanges_for_et_tx(tx, et_record.id).await?;
-    if !created_exchanges.is_empty() || parent.friend_notification_intent.is_some() {
+    if !created_exchanges.is_empty() || effective_intent.is_some() {
         let action_str = if was_update { "update" } else { "create" };
         emit_friend_exchange_notification_tx(
             tx,
@@ -245,7 +274,9 @@ pub(crate) async fn upsert_entity_transaction_in_tx(
                 exchanges: &created_exchanges,
                 action: action_str,
                 op_id,
-                intent: parent.friend_notification_intent.as_deref(),
+                intent: effective_intent,
+                parent_date: parent.date,
+                parent_paid: parent.paid,
             },
         )
         .await?;
@@ -469,10 +500,10 @@ async fn insert_exchange_rows_and_projections_tx(
     for (idx, item) in input.exchanges.iter().enumerate() {
         let num = i32::try_from(idx + 1).unwrap_or(1);
         let p_i32 = cents_to_pg(item.price).expect("pre-validated");
-        let ts = item
-            .date
-            .and_hms_opt(12, 0, 0)
-            .unwrap_or_else(|| item.date.and_hms_opt(0, 0, 0).unwrap_or_default());
+        let local_time = item
+            .time
+            .unwrap_or_else(|| NaiveTime::from_hms_opt(9, 0, 0).unwrap_or_default());
+        let ts = brasilia_naive_to_utc_naive(item.date.and_time(local_time));
         let ex_month = item
             .month
             .unwrap_or_else(|| i32::try_from(item.date.month()).unwrap_or(1));
@@ -490,6 +521,7 @@ async fn insert_exchange_rows_and_projections_tx(
                 item.bound_type,
                 parent,
                 item.date,
+                item.time,
                 ex_month,
                 ex_year,
             )
@@ -667,6 +699,8 @@ pub(crate) async fn delete_entity_transaction_by_id_tx(
                 action: "destroy",
                 op_id,
                 intent: parent.friend_notification_intent.as_deref(),
+                parent_date: parent.date,
+                parent_paid: parent.paid,
             },
         )
         .await?;
@@ -702,8 +736,10 @@ async fn load_parent_info_conn(
     transactable_id: i64,
 ) -> Result<Option<ParentInfo>, DbError> {
     if transactable_type == "CashTransaction" {
-        let row: Option<(String, i32)> = sqlx::query_as(
-            "SELECT description, price FROM cash_transactions \
+        type CashParentRow = (String, i32, NaiveDateTime, bool, Option<i64>, Option<String>);
+        let row: Option<CashParentRow> = sqlx::query_as(
+            "SELECT description, price, date, COALESCE(paid, false), user_bank_account_id, friend_notification_intent \
+             FROM cash_transactions \
              WHERE id = $1 AND user_id = $2 AND context_id = $3 LIMIT 1",
         )
         .bind(transactable_id)
@@ -711,15 +747,22 @@ async fn load_parent_info_conn(
         .bind(context_id)
         .fetch_optional(&mut *conn)
         .await?;
-        return Ok(row.map(|(description, price)| ParentInfo {
-            description,
-            price,
-            user_card_id: None,
-            card_kind: None,
-            card_name: None,
-            line_item_kind: None,
-            friend_notification_intent: None,
-        }));
+        return Ok(row.map(
+            |(description, price, date, paid, user_bank_account_id, friend_notification_intent)| {
+                ParentInfo {
+                    description,
+                    price,
+                    date: Some(date),
+                    paid,
+                    user_bank_account_id,
+                    user_card_id: None,
+                    card_kind: None,
+                    card_name: None,
+                    line_item_kind: None,
+                    friend_notification_intent,
+                }
+            },
+        ));
     }
 
     if transactable_type == "CardTransaction" {
@@ -737,6 +780,9 @@ async fn load_parent_info_conn(
         return Ok(row.map(|(description, price, uc_id, kind, cname)| ParentInfo {
             description,
             price,
+            date: None,
+            paid: false,
+            user_bank_account_id: None,
             user_card_id: Some(uc_id),
             card_kind: CardKind::parse(&kind),
             card_name: Some(cname),
@@ -833,6 +879,7 @@ async fn find_or_create_exchange_projection_tx(
     bound_type: ExchangeBoundType,
     parent: &ParentInfo,
     ex_date: NaiveDate,
+    ex_time: Option<NaiveTime>,
     ex_month: i32,
     ex_year: i32,
 ) -> Result<i64, DbError> {
@@ -865,11 +912,13 @@ async fn find_or_create_exchange_projection_tx(
             user_id,
             context_id,
             &desc,
+            None,
             parent.user_card_id,
             None,
             None,
             entity_id,
             ex_date,
+            ex_time,
             ex_month,
             ex_year,
         )
@@ -897,11 +946,13 @@ async fn find_or_create_exchange_projection_tx(
         user_id,
         context_id,
         &parent.description,
+        parent.user_bank_account_id,
         parent.user_card_id,
         Some(transactable_type),
         Some(transactable_id),
         entity_id,
         ex_date,
+        ex_time,
         ex_month,
         ex_year,
     )
@@ -914,29 +965,31 @@ async fn insert_exchange_cash_tx(
     user_id: i64,
     context_id: i64,
     description: &str,
+    user_bank_account_id: Option<i64>,
     user_card_id: Option<i64>,
     ref_type: Option<&str>,
     ref_id: Option<i64>,
     entity_id: i64,
     date: NaiveDate,
+    time: Option<NaiveTime>,
     month: i32,
     year: i32,
 ) -> Result<i64, DbError> {
-    let ts = date
-        .and_hms_opt(12, 0, 0)
-        .unwrap_or_else(|| date.and_hms_opt(0, 0, 0).unwrap_or_default());
+    let local_time = time.unwrap_or_else(|| NaiveTime::from_hms_opt(9, 0, 0).unwrap_or_default());
+    let ts = brasilia_naive_to_utc_naive(date.and_time(local_time));
 
     let cash_id: i64 = sqlx::query_scalar(
         "INSERT INTO cash_transactions \
-            (user_id, context_id, user_card_id, reference_transactable_type, reference_transactable_id, \
+            (user_id, context_id, user_bank_account_id, user_card_id, reference_transactable_type, reference_transactable_id, \
              description, date, month, year, starting_price, price, paid, imported, \
              cash_transaction_type, cash_installments_count, created_at, updated_at) \
          VALUES \
-            ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, 0, false, false, 'Exchange', 0, NOW(), NOW()) \
+            ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0, 0, false, false, 'Exchange', 0, NOW(), NOW()) \
          RETURNING id",
     )
     .bind(user_id)
     .bind(context_id)
+    .bind(user_bank_account_id)
     .bind(user_card_id)
     .bind(ref_type)
     .bind(ref_id)
@@ -1041,6 +1094,16 @@ async fn sync_exchange_projection_cash_tx(
         detail: "exchange projection total overflow",
     })?;
 
+    let existing_paid_rows: Vec<(i32, bool)> = sqlx::query_as(
+        "SELECT number, COALESCE(paid, false) FROM installments \
+         WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $1",
+    )
+    .bind(cash_tx_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let existing_paid_by_number: std::collections::HashMap<i32, bool> =
+        existing_paid_rows.into_iter().collect();
+
     sqlx::query(
         "DELETE FROM installments WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $1",
     )
@@ -1054,45 +1117,57 @@ async fn sync_exchange_projection_cash_tx(
         i32::try_from(linked.len()).unwrap_or(1)
     };
 
-    if is_card_bound {
+    let all_paid = if is_card_bound {
+        let inst_paid = existing_paid_by_number.get(&1).copied().unwrap_or(false);
         sqlx::query(
             "INSERT INTO installments \
                 (installment_type, cash_transaction_id, number, date, month, year, \
                  starting_price, price, paid, cash_installments_count, created_at, updated_at) \
-             VALUES ('CashInstallment', $1, 1, $2, $3, $4, $5, $5, false, 1, NOW(), NOW())",
+             VALUES ('CashInstallment', $1, 1, $2, $3, $4, $5, $5, $6, 1, NOW(), NOW())",
         )
         .bind(cash_tx_id)
         .bind(first.date)
         .bind(first.month)
         .bind(first.year)
         .bind(sum_i32)
+        .bind(inst_paid)
         .execute(&mut **tx)
         .await?;
+        inst_paid
     } else {
+        let mut all_p = true;
         for (idx, ex) in linked.iter().enumerate() {
+            let num = i32::try_from(idx + 1).unwrap_or(1);
+            let inst_paid = existing_paid_by_number.get(&num).copied().unwrap_or(false);
+            if !inst_paid {
+                all_p = false;
+            }
             sqlx::query(
                 "INSERT INTO installments \
                     (installment_type, cash_transaction_id, number, date, month, year, \
                      starting_price, price, paid, cash_installments_count, created_at, updated_at) \
-                 VALUES ('CashInstallment', $1, $2, $3, $4, $5, $6, $6, false, $7, NOW(), NOW())",
+                 VALUES ('CashInstallment', $1, $2, $3, $4, $5, $6, $6, $7, $8, NOW(), NOW())",
             )
             .bind(cash_tx_id)
-            .bind(i32::try_from(idx + 1).unwrap_or(1))
+            .bind(num)
             .bind(ex.date)
             .bind(ex.month)
             .bind(ex.year)
             .bind(ex.price)
+            .bind(inst_paid)
             .bind(inst_count)
             .execute(&mut **tx)
             .await?;
         }
-    }
+        all_p
+    };
 
     sqlx::query(
         "UPDATE cash_transactions \
          SET description = $1, starting_price = $2, price = $2, date = $3, month = $4, \
-             year = $5, cash_installments_count = $6, paid = false, updated_at = NOW() \
-         WHERE id = $7",
+             year = $5, cash_installments_count = $6, paid = $7, \
+             user_bank_account_id = COALESCE($8, user_bank_account_id), updated_at = NOW() \
+         WHERE id = $9",
     )
     .bind(desc)
     .bind(sum_i32)
@@ -1100,18 +1175,21 @@ async fn sync_exchange_projection_cash_tx(
     .bind(first.month)
     .bind(first.year)
     .bind(inst_count)
+    .bind(all_paid)
+    .bind(parent.user_bank_account_id)
     .bind(cash_tx_id)
     .execute(&mut **tx)
     .await?;
 
-    if let Some(uid) = sqlx::query_scalar::<_, i64>(
-        "SELECT user_id FROM cash_transactions WHERE id = $1 LIMIT 1",
+    if let Some((uid, bank_id)) = sqlx::query_as::<_, (i64, Option<i64>)>(
+        "SELECT user_id, user_bank_account_id FROM cash_transactions WHERE id = $1 LIMIT 1",
     )
     .bind(cash_tx_id)
     .fetch_optional(&mut **tx)
     .await?
     {
-        sync_cash_tx_rollups_tx(tx, uid, cash_tx_id, &[], &[], &[]).await?;
+        let bank_ids: Vec<i64> = bank_id.into_iter().collect();
+        sync_cash_tx_rollups_tx(tx, uid, cash_tx_id, &bank_ids, &[], &[]).await?;
     }
 
     Ok(())
@@ -1157,11 +1235,13 @@ pub(crate) async fn find_or_create_card_bound_exchange_cash_tx(
         user_id,
         context_id,
         &desc,
+        None,
         Some(user_card_id),
         None,
         None,
         entity_id,
         due_date,
+        None,
         month,
         year,
     )
@@ -1177,6 +1257,9 @@ pub(crate) async fn resync_card_bound_exchange_projection_tx(
     let parent = ParentInfo {
         description: String::new(),
         price: 0,
+        date: None,
+        paid: false,
+        user_bank_account_id: None,
         user_card_id: None,
         card_kind: Some(CardKind::Credit),
         card_name: Some(card_name.to_owned()),

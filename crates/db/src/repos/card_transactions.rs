@@ -1025,6 +1025,13 @@ async fn apply_custom_card_installments_tx(
 
         if is_paid && !historical_correction_confirmation {
             if let Some(existing_inst) = existing_match {
+                let changed = inst_price != existing_inst.price
+                    || inst_ts != existing_inst.date
+                    || item.month != existing_inst.month
+                    || item.year != existing_inst.year;
+                if changed {
+                    return Ok(Err(CardTxError::PaidHistoryLocked));
+                }
                 sqlx::query(
                     "UPDATE installments SET number = $1, card_installments_count = $2, updated_at = NOW() WHERE id = $3",
                 )
@@ -1204,8 +1211,13 @@ fn validate_card_update(
         None => existing.description.clone(),
     };
 
+    let has_custom_installments = input
+        .custom_installments
+        .as_deref()
+        .is_some_and(|items| !items.is_empty());
+
     if paid_history && !input.historical_correction_confirmation {
-        if let Some(price) = input.price {
+        if !has_custom_installments && let Some(price) = input.price {
             let Ok(new_price_i32) = cents_to_pg(price) else {
                 return Err(CardTxError::InvalidPrice);
             };
@@ -1724,6 +1736,8 @@ async fn emit_destroy_notifications_for_card_tx(
                 action: "destroy",
                 op_id: op.id,
                 intent: None,
+                parent_date: None,
+                parent_paid: false,
             },
         )
         .await?;
@@ -2493,9 +2507,13 @@ async fn replace_card_allocations_tx(
     }
     if let Some(next_ents) = entity_ids {
         sqlx::query(
-            "DELETE FROM entity_transactions WHERE transactable_type = 'CardTransaction' AND transactable_id = $1",
+            "DELETE FROM entity_transactions et \
+             WHERE et.transactable_type = 'CardTransaction' AND et.transactable_id = $1 \
+               AND NOT (et.entity_id = ANY($2)) \
+               AND NOT EXISTS (SELECT 1 FROM exchanges ex WHERE ex.entity_transaction_id = et.id)",
         )
         .bind(card_transaction_id)
+        .bind(next_ents)
         .execute(&mut **tx)
         .await?;
         attach_card_allocations_tx(tx, card_transaction_id, &[], next_ents).await?;

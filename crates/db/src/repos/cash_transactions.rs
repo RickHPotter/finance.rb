@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime};
 use finance_domain::{
-    APP_TIMEZONE, AuditEventKind, Cents, InstallmentSnapshot, add_months_clamped,
+    APP_TIMEZONE, AuditEventKind, AuditSource, Cents, InstallmentSnapshot, add_months_clamped,
     brasilia_naive_to_utc_naive, can_destroy_with_history, can_edit_unpaid_future_installments,
     has_paid_history, split_installments, to_brasilia, utc_from_naive,
 };
@@ -10,8 +10,13 @@ use serde_json::json;
 use sqlx::{FromRow, PgPool};
 
 use crate::pool::DbError;
+use crate::repos::actionable_messages::{
+    PaidStateSyncNotificationParams, SharedStructureUpdateParams,
+    emit_paid_state_sync_notification_tx, emit_shared_structure_update_notification_tx,
+};
 use crate::repos::audits::{
-    SimpleAuditEntry, record_graph_diff_audit_tx, record_simple_audit_tx, snapshot_cash_tx_graph_tx,
+    BeginAuditOperationInput, SimpleAuditEntry, begin_audit_operation_tx,
+    record_graph_diff_audit_tx, record_simple_audit_tx, snapshot_cash_tx_graph_tx,
 };
 use crate::repos::card_transactions::{
     MonthYearCount, TxCategoryChip, TxEntityChip, TxLineItemChip, fetch_allocations_for_tx_ids,
@@ -37,6 +42,7 @@ pub struct CashTransactionRecord {
     pub cash_installments_count: i32,
     pub user_card_id: Option<i64>,
     pub user_bank_account_id: Option<i64>,
+    pub friend_notification_intent: Option<String>,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -91,6 +97,7 @@ pub struct CreateCashTransactionInput {
     pub entity_ids: Vec<i64>,
     pub reference_month_year: Option<(i32, i32)>,
     pub custom_installments: Option<Vec<CashInstallmentOverrideInput>>,
+    pub friend_notification_intent: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -105,6 +112,7 @@ pub struct UpdateCashTransactionInput {
     pub entity_ids: Option<Vec<i64>>,
     pub historical_correction_confirmation: bool,
     pub custom_installments: Option<Vec<CashInstallmentOverrideInput>>,
+    pub friend_notification_intent: Option<Option<String>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -374,7 +382,8 @@ pub async fn list_cash_transactions(
     let rows = sqlx::query_as::<_, CashTransactionRecord>(
         "SELECT id, user_id, context_id, description, comment, date, month, year, \
                 starting_price, price, paid, imported, cash_transaction_type, \
-                cash_installments_count, user_card_id, user_bank_account_id \
+                cash_installments_count, user_card_id, user_bank_account_id, \
+                friend_notification_intent \
          FROM cash_transactions \
          WHERE user_id = $1 AND context_id = $2 \
            AND ($3::integer IS NULL OR year = $3) \
@@ -421,7 +430,8 @@ pub async fn find_cash_transaction_with_installments(
     let tx_row = sqlx::query_as::<_, CashTransactionRecord>(
         "SELECT id, user_id, context_id, description, comment, date, month, year, \
                 starting_price, price, paid, imported, cash_transaction_type, \
-                cash_installments_count, user_card_id, user_bank_account_id \
+                cash_installments_count, user_card_id, user_bank_account_id, \
+                friend_notification_intent \
          FROM cash_transactions \
          WHERE id = $1 AND user_id = $2 AND context_id = $3 \
          LIMIT 1",
@@ -532,12 +542,13 @@ pub async fn create_cash_transaction(
     let parent = sqlx::query_as::<_, CashTransactionRecord>(
         "INSERT INTO cash_transactions \
             (user_id, context_id, description, comment, date, month, year, starting_price, price, \
-             paid, imported, cash_installments_count, user_bank_account_id, created_at, updated_at) \
+             paid, imported, cash_installments_count, user_bank_account_id, friend_notification_intent, created_at, updated_at) \
          VALUES \
-            ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, false, $10, $11, NOW(), NOW()) \
+            ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, false, $10, $11, $12, NOW(), NOW()) \
          RETURNING id, user_id, context_id, description, comment, date, month, year, \
                    starting_price, price, paid, imported, cash_transaction_type, \
-                   cash_installments_count, user_card_id, user_bank_account_id",
+                   cash_installments_count, user_card_id, user_bank_account_id, \
+                   friend_notification_intent",
     )
     .bind(user_id)
     .bind(context_id)
@@ -550,6 +561,7 @@ pub async fn create_cash_transaction(
     .bind(all_paid)
     .bind(count_i32)
     .bind(input.user_bank_account_id)
+    .bind(input.friend_notification_intent)
     .fetch_one(&mut *tx)
     .await?;
 
@@ -816,7 +828,7 @@ pub async fn update_cash_transaction(
         collect_tx_allocation_ids_tx(&mut tx, "CashTransaction", existing.id).await?;
     let before_bank: Vec<i64> = existing.user_bank_account_id.into_iter().collect();
 
-    let mut custom_parent_override: Option<(NaiveDateTime, i32, i32, i32)> = None;
+    let mut custom_parent_override: Option<(NaiveDateTime, i32, i32, i32, i32)> = None;
     if let Some(custom_items) = input.custom_installments.as_deref()
         && !custom_items.is_empty()
     {
@@ -864,17 +876,24 @@ pub async fn update_cash_transaction(
         .await?;
     }
 
-    let (final_ts, final_month, final_year, final_price) = match custom_parent_override {
-        Some((ts, m, y, p)) => (ts, m, y, Some(p)),
-        None => (next_date_ts, next_month, next_year, None),
+    let (final_ts, final_month, final_year, final_price, final_count) = match custom_parent_override
+    {
+        Some((ts, m, y, p, c)) => (ts, m, y, Some(p), Some(c)),
+        None => (next_date_ts, next_month, next_year, None, None),
     };
 
-    if let Some(fp) = final_price {
+    let next_intent = match input.friend_notification_intent {
+        Some(v) => v,
+        None => existing.friend_notification_intent.clone(),
+    };
+
+    if let (Some(fp), Some(fc)) = (final_price, final_count) {
         sqlx::query(
             "UPDATE cash_transactions \
              SET description = $1, comment = $2, date = $3, month = $4, year = $5, \
-                 user_bank_account_id = $6, price = $7, starting_price = $7, updated_at = NOW() \
-             WHERE id = $8",
+                 user_bank_account_id = $6, price = $7, starting_price = $7, \
+                 cash_installments_count = $8, friend_notification_intent = $9, updated_at = NOW() \
+             WHERE id = $10",
         )
         .bind(&next_description)
         .bind(next_comment)
@@ -883,6 +902,8 @@ pub async fn update_cash_transaction(
         .bind(final_year)
         .bind(next_bank)
         .bind(fp)
+        .bind(fc)
+        .bind(&next_intent)
         .bind(existing.id)
         .execute(&mut *tx)
         .await?;
@@ -890,8 +911,8 @@ pub async fn update_cash_transaction(
         sqlx::query(
             "UPDATE cash_transactions \
              SET description = $1, comment = $2, date = $3, month = $4, year = $5, \
-                 user_bank_account_id = $6, updated_at = NOW() \
-             WHERE id = $7",
+                 user_bank_account_id = $6, friend_notification_intent = $7, updated_at = NOW() \
+             WHERE id = $8",
         )
         .bind(&next_description)
         .bind(next_comment)
@@ -899,6 +920,7 @@ pub async fn update_cash_transaction(
         .bind(final_month)
         .bind(final_year)
         .bind(next_bank)
+        .bind(&next_intent)
         .bind(existing.id)
         .execute(&mut *tx)
         .await?;
@@ -911,6 +933,45 @@ pub async fn update_cash_transaction(
         input.entity_ids.as_deref(),
     )
     .await?;
+
+    if custom_parent_override.is_some() {
+        sync_cash_tx_paid_state_tx(
+            &mut tx,
+            existing.id,
+            existing.cash_transaction_type.as_deref(),
+        )
+        .await?;
+        let sync_op = begin_audit_operation_tx(
+            &mut tx,
+            BeginAuditOperationInput {
+                actor_id: Some(user_id),
+                context_id: Some(context_id),
+                request_id: None,
+                source: AuditSource::Api,
+                parent_operation_id: None,
+                rollback_of_operation_id: None,
+                selected_version_id: None,
+                metadata: json!({
+                    "action": "sync_shared_cash_installments",
+                    "cash_transaction_id": existing.id,
+                }),
+            },
+        )
+        .await?
+        .map_err(|_| DbError::InvalidPoolSetting {
+            detail: "audit metadata overflow",
+        })?;
+        sync_shared_cash_installments_tx(
+            &mut tx,
+            user_id,
+            context_id,
+            existing.id,
+            &[],
+            sync_op.id,
+            true,
+        )
+        .await?;
+    }
 
     recalculate_context_balances_tx(&mut tx, context_id).await?;
     sync_cash_tx_rollups_tx(&mut tx, user_id, existing.id, &before_cats, &before_ents, &before_bank).await?;
@@ -948,7 +1009,16 @@ async fn validate_cash_update(
         None => existing.description.clone(),
     };
 
-    if paid_history && !input.historical_correction_confirmation && let Some(price) = input.price {
+    let has_custom_installments = input
+        .custom_installments
+        .as_deref()
+        .is_some_and(|items| !items.is_empty());
+
+    if paid_history
+        && !input.historical_correction_confirmation
+        && !has_custom_installments
+        && let Some(price) = input.price
+    {
         let Ok(new_price_i32) = cents_to_pg(price) else {
             return Ok(Err(CashTxError::InvalidPrice));
         };
@@ -974,7 +1044,11 @@ async fn validate_cash_update(
         .date
         .map_or_default(|new_date| compute_propagated_unpaid_dates(installments, new_date));
 
-    if paid_history && !input.historical_correction_confirmation && !propagated.is_empty() {
+    if paid_history
+        && !input.historical_correction_confirmation
+        && !has_custom_installments
+        && !propagated.is_empty()
+    {
         let proposed_dates: Vec<NaiveDate> = propagated.iter().map(|(_, d)| *d).collect();
         if !can_edit_unpaid_future_installments(snapshots, &proposed_dates) {
             return Ok(Err(CashTxError::PaidHistoryDateInvalid));
@@ -1037,9 +1111,13 @@ async fn replace_cash_allocations_tx(
     }
     if let Some(next_ents) = entity_ids {
         sqlx::query(
-            "DELETE FROM entity_transactions WHERE transactable_type = 'CashTransaction' AND transactable_id = $1",
+            "DELETE FROM entity_transactions et \
+             WHERE et.transactable_type = 'CashTransaction' AND et.transactable_id = $1 \
+               AND NOT (et.entity_id = ANY($2)) \
+               AND NOT EXISTS (SELECT 1 FROM exchanges ex WHERE ex.entity_transaction_id = et.id)",
         )
         .bind(cash_transaction_id)
+        .bind(next_ents)
         .execute(&mut **tx)
         .await?;
         for &eid in next_ents {
@@ -1056,6 +1134,7 @@ async fn replace_cash_allocations_tx(
     Ok(())
 }
 
+#[allow(clippy::too_many_lines)]
 async fn apply_custom_cash_installments_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     existing: &CashTransactionRecord,
@@ -1063,85 +1142,173 @@ async fn apply_custom_cash_installments_tx(
     items: &[CashInstallmentOverrideInput],
     fallback_time: NaiveTime,
     historical_correction_confirmation: bool,
-) -> Result<Result<(NaiveDateTime, i32, i32, i32), CashTxError>, DbError> {
+) -> Result<Result<(NaiveDateTime, i32, i32, i32, i32), CashTxError>, DbError> {
     let mut sum_price = 0_i64;
     let mut first_tuple: Option<(NaiveDateTime, i32, i32)> = None;
+    let mut kept_ids: HashSet<i64> = HashSet::new();
     let is_generated = matches!(
         existing.cash_transaction_type.as_deref(),
         Some("CardInstallment" | "CardAdvance" | "PiggyBank" | "piggy_bank_return")
     );
+    let next_count = i32::try_from(items.len()).unwrap_or(1);
 
-    for item in items {
+    for (idx, item) in items.iter().enumerate() {
+        let desired_number = i32::try_from(idx + 1).unwrap_or(1);
         let matched = item
             .id
-            .and_then(|id| persisted.iter().find(|p| p.id == id))
-            .or_else(|| persisted.iter().find(|p| p.number == item.number));
-        let Some(target) = matched else {
-            continue;
-        };
-        let target_brt = to_brasilia(utc_from_naive(target.date));
-        let eff_time = item.time.unwrap_or_else(|| {
-            if item.date == target_brt.date_naive() {
-                target_brt.time()
+            .and_then(|id| persisted.iter().find(|p| p.id == id && !kept_ids.contains(&p.id)))
+            .or_else(|| {
+                persisted
+                    .iter()
+                    .find(|p| p.number == item.number && !kept_ids.contains(&p.id))
+            });
+
+        if let Some(target) = matched {
+            kept_ids.insert(target.id);
+            let target_brt = to_brasilia(utc_from_naive(target.date));
+            let eff_time = item.time.unwrap_or_else(|| {
+                if item.date == target_brt.date_naive() {
+                    target_brt.time()
+                } else {
+                    fallback_time
+                }
+            });
+            let eff_ts = brasilia_naive_to_utc_naive(item.date.and_time(eff_time));
+            let eff_month = if (1..=12).contains(&item.month) {
+                item.month
             } else {
-                fallback_time
-            }
-        });
-        let eff_ts = brasilia_naive_to_utc_naive(item.date.and_time(eff_time));
-        let eff_month = if (1..=12).contains(&item.month) {
-            item.month
-        } else {
-            target.month
-        };
-        let eff_year = if item.year >= 1900 {
-            item.year
-        } else {
-            target.year
-        };
-        let eff_price_i32 = if is_generated {
-            target.price
-        } else {
-            match cents_to_pg(item.price) {
-                Ok(v) => v,
-                Err(_) => return Ok(Err(CashTxError::InvalidPrice)),
-            }
-        };
+                target.month
+            };
+            let eff_year = if item.year >= 1900 {
+                item.year
+            } else {
+                target.year
+            };
+            let eff_price_i32 = if is_generated {
+                target.price
+            } else {
+                match cents_to_pg(item.price) {
+                    Ok(v) => v,
+                    Err(_) => return Ok(Err(CashTxError::InvalidPrice)),
+                }
+            };
 
-        let changed = eff_ts != target.date
-            || eff_month != target.month
-            || eff_year != target.year
-            || eff_price_i32 != target.price;
-        if changed && target.paid.unwrap_or(false) && !historical_correction_confirmation {
-            return Ok(Err(CashTxError::PaidHistoryLocked));
-        }
+            let changed = eff_ts != target.date
+                || eff_month != target.month
+                || eff_year != target.year
+                || eff_price_i32 != target.price;
+            if changed && target.paid.unwrap_or(false) && !historical_correction_confirmation {
+                return Ok(Err(CashTxError::PaidHistoryLocked));
+            }
 
-        if changed {
+            if changed || target.number != desired_number {
+                sqlx::query(
+                    "UPDATE installments \
+                     SET number = $1, date = $2, month = $3, year = $4, price = $5, \
+                         starting_price = $5, cash_installments_count = $6, updated_at = NOW() \
+                     WHERE id = $7",
+                )
+                .bind(desired_number)
+                .bind(eff_ts)
+                .bind(eff_month)
+                .bind(eff_year)
+                .bind(eff_price_i32)
+                .bind(next_count)
+                .bind(target.id)
+                .execute(&mut **tx)
+                .await?;
+            }
+
+            if desired_number == 1 {
+                first_tuple = Some((eff_ts, eff_month, eff_year));
+            }
+            sum_price += i64::from(eff_price_i32);
+        } else {
+            if is_generated {
+                continue;
+            }
+            let Ok(eff_price_i32) = cents_to_pg(item.price) else {
+                return Ok(Err(CashTxError::InvalidPrice));
+            };
+            let eff_time = item.time.unwrap_or(fallback_time);
+            let eff_ts = brasilia_naive_to_utc_naive(item.date.and_time(eff_time));
+            let eff_month = if (1..=12).contains(&item.month) {
+                item.month
+            } else {
+                i32::try_from(item.date.month()).unwrap_or(1)
+            };
+            let eff_year = if item.year >= 1900 {
+                item.year
+            } else {
+                item.date.year()
+            };
+            let eff_paid = item.paid.unwrap_or(false);
+
             sqlx::query(
-                "UPDATE installments \
-                 SET date = $1, month = $2, year = $3, price = $4, starting_price = $4, updated_at = NOW() \
-                 WHERE id = $5",
+                "INSERT INTO installments \
+                    (installment_type, cash_transaction_id, number, date, month, year, \
+                     starting_price, price, paid, cash_installments_count, created_at, updated_at) \
+                 VALUES ('CashInstallment', $1, $2, $3, $4, $5, $6, $6, $7, $8, NOW(), NOW())",
             )
+            .bind(existing.id)
+            .bind(desired_number)
             .bind(eff_ts)
             .bind(eff_month)
             .bind(eff_year)
             .bind(eff_price_i32)
-            .bind(target.id)
+            .bind(eff_paid)
+            .bind(next_count)
             .execute(&mut **tx)
             .await?;
-        }
 
-        if target.number == 1 {
-            first_tuple = Some((eff_ts, eff_month, eff_year));
+            if desired_number == 1 {
+                first_tuple = Some((eff_ts, eff_month, eff_year));
+            }
+            sum_price += i64::from(eff_price_i32);
         }
-        sum_price += i64::from(eff_price_i32);
     }
+
+    if !is_generated {
+        for p in persisted {
+            if kept_ids.contains(&p.id) {
+                continue;
+            }
+            if p.paid.unwrap_or(false) && !historical_correction_confirmation {
+                return Ok(Err(CashTxError::PaidHistoryLocked));
+            }
+            sqlx::query("DELETE FROM installments WHERE id = $1")
+                .bind(p.id)
+                .execute(&mut **tx)
+                .await?;
+        }
+    }
+
+    let final_count = if is_generated {
+        i32::try_from(persisted.len()).unwrap_or(1)
+    } else {
+        sqlx::query(
+            "UPDATE installments SET cash_installments_count = $1, updated_at = NOW() \
+             WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $2",
+        )
+        .bind(next_count)
+        .bind(existing.id)
+        .execute(&mut **tx)
+        .await?;
+        next_count
+    };
 
     let final_price_i32 = i32::try_from(sum_price).map_err(|_| DbError::InvalidPoolSetting {
         detail: "cash transaction total overflow",
     })?;
     let (parent_ts, parent_month, parent_year) =
         first_tuple.unwrap_or((existing.date, existing.month, existing.year));
-    Ok(Ok((parent_ts, parent_month, parent_year, final_price_i32)))
+    Ok(Ok((
+        parent_ts,
+        parent_month,
+        parent_year,
+        final_price_i32,
+        final_count,
+    )))
 }
 
 async fn resplit_cash_installments_tx(
@@ -1318,6 +1485,45 @@ pub async fn toggle_cash_installment_paid(
         },
     )
     .await?;
+
+    if parent.cash_transaction_type.as_deref() == Some("Exchange") {
+        sync_exchange_projection_back_to_source_tx(&mut tx, parent.id).await?;
+    }
+
+    let op = begin_audit_operation_tx(
+        &mut tx,
+        BeginAuditOperationInput {
+            actor_id: Some(user_id),
+            context_id: Some(context_id),
+            request_id: None,
+            source: AuditSource::Web,
+            parent_operation_id: None,
+            rollback_of_operation_id: None,
+            selected_version_id: None,
+            metadata: json!({
+                "action": "toggle_cash_installment_paid",
+                "cash_transaction_id": parent.id,
+                "installment_id": installment_id,
+            }),
+        },
+    )
+    .await?
+    .map_err(|_| DbError::InvalidPoolSetting {
+        detail: "audit metadata overflow",
+    })?;
+
+    sync_shared_cash_installments_tx(
+        &mut tx,
+        user_id,
+        context_id,
+        parent.id,
+        &[target.number],
+        op.id,
+        false,
+    )
+    .await?;
+
+    recalculate_context_balances_tx(&mut tx, context_id).await?;
     tx.commit().await?;
 
     find_cash_transaction_with_installments(pool, user_id, context_id, cash_transaction_id).await
@@ -1363,7 +1569,473 @@ async fn sync_cash_tx_paid_state_tx(
         .bind(cash_transaction_id)
         .execute(&mut **tx)
         .await?;
+    } else if cash_transaction_type == Some("Exchange") {
+        sync_exchange_projection_back_to_source_tx(tx, cash_transaction_id).await?;
     }
+    Ok(())
+}
+
+#[allow(clippy::too_many_lines)]
+pub(crate) async fn sync_exchange_projection_back_to_source_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    return_cash_tx_id: i64,
+) -> Result<(), DbError> {
+    let tx_row: Option<(Option<String>, Option<i64>, i64)> = sqlx::query_as(
+        "SELECT cash_transaction_type, user_card_id, user_id FROM cash_transactions WHERE id = $1 LIMIT 1",
+    )
+    .bind(return_cash_tx_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((tx_type, user_card_id, owner_id)) = tx_row else {
+        return Ok(());
+    };
+    if tx_type.as_deref() != Some("Exchange") {
+        return Ok(());
+    }
+
+    let payer_ets: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT DISTINCT et.id, et.entity_id \
+         FROM entity_transactions et \
+         INNER JOIN exchanges ex ON ex.entity_transaction_id = et.id \
+         WHERE ex.cash_transaction_id = $1 AND et.is_payer = true",
+    )
+    .bind(return_cash_tx_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    if payer_ets.len() != 1 {
+        return Ok(());
+    }
+    let (payer_et_id, entity_id) = payer_ets[0];
+
+    let desired_rows: Vec<(i32, NaiveDateTime, i32, i32, i32, bool)> = sqlx::query_as(
+        "SELECT number, date, month, year, price, COALESCE(paid, false) \
+         FROM installments \
+         WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $1 \
+         ORDER BY number ASC, date ASC, id ASC",
+    )
+    .bind(return_cash_tx_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    if desired_rows.is_empty() {
+        return Ok(());
+    }
+
+    let existing_exchanges: Vec<(i64, i32, String)> = sqlx::query_as(
+        "SELECT id, number, bound_type FROM exchanges \
+         WHERE entity_transaction_id = $1 AND exchange_type = 'monetary' \
+         ORDER BY number ASC, date ASC, id ASC",
+    )
+    .bind(payer_et_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let bound_type = existing_exchanges.first().map_or_else(
+        || {
+            if user_card_id.is_some() {
+                "card_bound".to_owned()
+            } else {
+                "standalone".to_owned()
+            }
+        },
+        |(_, _, bt)| bt.clone(),
+    );
+    let mut existing_by_number: HashMap<i32, i64> = existing_exchanges
+        .into_iter()
+        .map(|(id, num, _)| (num, id))
+        .collect();
+
+    let exchanges_count = i32::try_from(desired_rows.len()).unwrap_or(1);
+    let total_price =
+        i32::try_from(desired_rows.iter().map(|r| i64::from(r.4)).sum::<i64>()).unwrap_or(0);
+    let all_paid = desired_rows.iter().all(|r| r.5);
+
+    for (number, dt, month, year, price, _) in &desired_rows {
+        if let Some(ex_id) = existing_by_number.remove(number) {
+            sqlx::query(
+                "UPDATE exchanges SET cash_transaction_id = $1, bound_type = $2, \
+                 exchange_type = 'monetary', date = $3, month = $4, year = $5, \
+                 price = $6, starting_price = $6, exchanges_count = $7, updated_at = NOW() \
+                 WHERE id = $8",
+            )
+            .bind(return_cash_tx_id)
+            .bind(&bound_type)
+            .bind(dt)
+            .bind(month)
+            .bind(year)
+            .bind(price)
+            .bind(exchanges_count)
+            .bind(ex_id)
+            .execute(&mut **tx)
+            .await?;
+        } else {
+            sqlx::query(
+                "INSERT INTO exchanges \
+                    (entity_transaction_id, cash_transaction_id, bound_type, exchange_type, \
+                     number, date, month, year, price, starting_price, exchanges_count, \
+                     created_at, updated_at) \
+                 VALUES ($1, $2, $3, 'monetary', $4, $5, $6, $7, $8, $8, $9, NOW(), NOW())",
+            )
+            .bind(payer_et_id)
+            .bind(return_cash_tx_id)
+            .bind(&bound_type)
+            .bind(number)
+            .bind(dt)
+            .bind(month)
+            .bind(year)
+            .bind(price)
+            .bind(exchanges_count)
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
+
+    let stale_ids: Vec<i64> = existing_by_number.into_values().collect();
+    if !stale_ids.is_empty() {
+        sqlx::query("DELETE FROM exchanges WHERE id = ANY($1)")
+            .bind(&stale_ids)
+            .execute(&mut **tx)
+            .await?;
+    }
+
+    let next_status = if all_paid { "finished" } else { "pending" };
+    sqlx::query(
+        "UPDATE entity_transactions SET price = $1, price_to_be_returned = $1, \
+         exchanges_count = $2, status = $3, updated_at = NOW() WHERE id = $4",
+    )
+    .bind(total_price)
+    .bind(exchanges_count)
+    .bind(next_status)
+    .bind(payer_et_id)
+    .execute(&mut **tx)
+    .await?;
+
+    crate::repos::entities::refresh_entity_aggregates_tx(tx.as_mut(), owner_id, entity_id).await?;
+    Ok(())
+}
+
+#[derive(Debug)]
+struct SharedCounterpartInfo {
+    counterpart_tx_id: i64,
+    counterpart_user_id: i64,
+    counterpart_context_id: i64,
+    counterpart_count: i32,
+    counterpart_price_sign: i32,
+    counterpart_type: Option<String>,
+    friendship_id: i64,
+    friendship_policies: serde_json::Value,
+    local_description: String,
+    local_count: i32,
+}
+
+#[allow(clippy::too_many_lines)]
+async fn resolve_shared_counterpart_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    local_tx_id: i64,
+    local_user_id: i64,
+) -> Result<Option<SharedCounterpartInfo>, DbError> {
+    type LocalMeta = (
+        i64,
+        String,
+        Option<String>,
+        i32,
+        Option<String>,
+        Option<i64>,
+    );
+    let local_meta: Option<LocalMeta> = sqlx::query_as(
+        "SELECT context_id, description, cash_transaction_type, cash_installments_count, \
+                reference_transactable_type, reference_transactable_id \
+         FROM cash_transactions WHERE id = $1 AND user_id = $2 LIMIT 1",
+    )
+    .bind(local_tx_id)
+    .bind(local_user_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((
+        local_context_id,
+        local_description,
+        local_type,
+        local_count,
+        ref_type,
+        ref_id,
+    )) = local_meta
+    else {
+        return Ok(None);
+    };
+
+    let scenario_key: Option<String> =
+        sqlx::query_scalar("SELECT scenario_key FROM contexts WHERE id = $1 LIMIT 1")
+            .bind(local_context_id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .flatten();
+
+    // Case A: sender's EXCHANGE RETURN -> friend's mirrored loan return (or reimbursement tx).
+    if local_type.as_deref() == Some("Exchange") {
+        let sender_source: Option<(i64, i64, i64, i64, serde_json::Value)> = sqlx::query_as(
+            "SELECT DISTINCT et.transactable_id, f.id, f.user_id, f.friend_id, f.policies \
+             FROM exchanges ex \
+             INNER JOIN entity_transactions et ON et.id = ex.entity_transaction_id \
+             INNER JOIN entities e ON e.id = et.entity_id \
+             INNER JOIN friendships f ON f.id = e.friendship_id \
+             WHERE ex.cash_transaction_id = $1 \
+               AND et.transactable_type = 'CashTransaction' \
+               AND et.is_payer = true \
+               AND f.state = 'accepted' \
+             LIMIT 1",
+        )
+        .bind(local_tx_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+
+        if let Some((source_tx_id, friendship_id, f_user_id, f_friend_id, policies)) = sender_source
+        {
+            let friend_id = if f_user_id == local_user_id {
+                f_friend_id
+            } else {
+                f_user_id
+            };
+            let friend_ctx_id: Option<i64> = if let Some(sk) = scenario_key.as_deref() {
+                sqlx::query_scalar(
+                    "SELECT id FROM contexts WHERE user_id = $1 AND scenario_key::text = $2 LIMIT 1",
+                )
+                .bind(friend_id)
+                .bind(sk)
+                .fetch_optional(&mut **tx)
+                .await?
+            } else {
+                sqlx::query_scalar(
+                    "SELECT id FROM contexts WHERE user_id = $1 AND main = true LIMIT 1",
+                )
+                .bind(friend_id)
+                .fetch_optional(&mut **tx)
+                .await?
+            };
+            if let Some(f_ctx) = friend_ctx_id {
+                let friend_root: Option<(i64, i32, i32, Option<String>)> = sqlx::query_as(
+                    "SELECT id, cash_installments_count, price, cash_transaction_type \
+                     FROM cash_transactions \
+                     WHERE user_id = $1 AND context_id = $2 \
+                       AND reference_transactable_type = 'CashTransaction' \
+                       AND reference_transactable_id = $3 \
+                     LIMIT 1",
+                )
+                .bind(friend_id)
+                .bind(f_ctx)
+                .bind(source_tx_id)
+                .fetch_optional(&mut **tx)
+                .await?;
+                if let Some((root_id, root_count, root_price, root_type)) = friend_root {
+                    let friend_child: Option<(i64, i32, i32, Option<String>)> = sqlx::query_as(
+                        "SELECT id, cash_installments_count, price, cash_transaction_type \
+                         FROM cash_transactions \
+                         WHERE user_id = $1 AND context_id = $2 \
+                           AND reference_transactable_type = 'CashTransaction' \
+                           AND reference_transactable_id = $3 \
+                           AND cash_transaction_type = 'Exchange' \
+                         LIMIT 1",
+                    )
+                    .bind(friend_id)
+                    .bind(f_ctx)
+                    .bind(root_id)
+                    .fetch_optional(&mut **tx)
+                    .await?;
+                    let (ct_id, ct_count, ct_price, ct_type) =
+                        friend_child.unwrap_or((root_id, root_count, root_price, root_type));
+                    return Ok(Some(SharedCounterpartInfo {
+                        counterpart_tx_id: ct_id,
+                        counterpart_user_id: friend_id,
+                        counterpart_context_id: f_ctx,
+                        counterpart_count: ct_count,
+                        counterpart_price_sign: if ct_price < 0 { -1 } else { 1 },
+                        counterpart_type: ct_type,
+                        friendship_id,
+                        friendship_policies: policies,
+                        local_description,
+                        local_count,
+                    }));
+                }
+            }
+        }
+    }
+
+    // Cases B & C: recipient's EXCHANGE RETURN (via local loan parent) or reimbursement EXCHANGE -> sender's EXCHANGE RETURN.
+    if ref_type.as_deref() == Some("CashTransaction")
+        && let Some(direct_ref_id) = ref_id
+    {
+        let direct_ref: Option<(i64, Option<String>, Option<i64>)> = sqlx::query_as(
+            "SELECT user_id, reference_transactable_type, reference_transactable_id \
+             FROM cash_transactions WHERE id = $1 LIMIT 1",
+        )
+        .bind(direct_ref_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+
+        let source_tx_info: Option<(i64, i64)> = match direct_ref {
+            Some((ref_owner, _, _)) if ref_owner != local_user_id => {
+                Some((direct_ref_id, ref_owner))
+            }
+            Some((ref_owner, Some(prt), Some(prid)))
+                if ref_owner == local_user_id && prt == "CashTransaction" =>
+            {
+                let parent_owner: Option<i64> =
+                    sqlx::query_scalar("SELECT user_id FROM cash_transactions WHERE id = $1 LIMIT 1")
+                        .bind(prid)
+                        .fetch_optional(&mut **tx)
+                        .await?;
+                parent_owner
+                    .filter(|&uid| uid != local_user_id)
+                    .map(|uid| (prid, uid))
+            }
+            _ => None,
+        };
+
+        if let Some((source_tx_id, source_owner_id)) = source_tx_info {
+            let friendship: Option<(i64, serde_json::Value)> = sqlx::query_as(
+                "SELECT id, policies FROM friendships \
+                 WHERE state = 'accepted' \
+                   AND ((user_id = $1 AND friend_id = $2) OR (user_id = $2 AND friend_id = $1)) \
+                 LIMIT 1",
+            )
+            .bind(local_user_id)
+            .bind(source_owner_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+            if let Some((friendship_id, policies)) = friendship {
+                let source_return: Option<(i64, i64, i64, i32, i32, Option<String>)> =
+                    sqlx::query_as(
+                        "SELECT ct.id, ct.user_id, ct.context_id, ct.cash_installments_count, \
+                                ct.price, ct.cash_transaction_type \
+                         FROM entity_transactions et \
+                         INNER JOIN entities e ON e.id = et.entity_id \
+                         INNER JOIN exchanges ex ON ex.entity_transaction_id = et.id \
+                         INNER JOIN cash_transactions ct ON ct.id = ex.cash_transaction_id \
+                         WHERE et.transactable_type = 'CashTransaction' \
+                           AND et.transactable_id = $1 \
+                           AND e.friendship_id = $2 \
+                           AND ct.cash_transaction_type = 'Exchange' \
+                         ORDER BY ct.id ASC LIMIT 1",
+                    )
+                    .bind(source_tx_id)
+                    .bind(friendship_id)
+                    .fetch_optional(&mut **tx)
+                    .await?;
+                if let Some((ct_id, ct_user, ct_ctx, ct_count, ct_price, ct_type)) = source_return {
+                    return Ok(Some(SharedCounterpartInfo {
+                        counterpart_tx_id: ct_id,
+                        counterpart_user_id: ct_user,
+                        counterpart_context_id: ct_ctx,
+                        counterpart_count: ct_count,
+                        counterpart_price_sign: if ct_price < 0 { -1 } else { 1 },
+                        counterpart_type: ct_type,
+                        friendship_id,
+                        friendship_policies: policies,
+                        local_description,
+                        local_count,
+                    }));
+                }
+            }
+        }
+    }
+
+    Ok(None)
+}
+
+async fn sync_shared_cash_installments_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    actor_id: i64,
+    actor_context_id: i64,
+    local_tx_id: i64,
+    changed_numbers: &[i32],
+    op_id: uuid::Uuid,
+    force_structure_update: bool,
+) -> Result<(), DbError> {
+    let Some(cp) = resolve_shared_counterpart_tx(tx, local_tx_id, actor_id).await? else {
+        return Ok(());
+    };
+
+    let local_rows: Vec<(i32, NaiveDateTime, i32, i32, i32, bool)> = sqlx::query_as(
+        "SELECT number, date, month, year, price, COALESCE(paid, false) \
+         FROM installments \
+         WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $1 \
+         ORDER BY number ASC, date ASC, id ASC",
+    )
+    .bind(local_tx_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let actual_local_count = i32::try_from(local_rows.len()).unwrap_or(cp.local_count);
+
+    if force_structure_update || actual_local_count != cp.counterpart_count {
+        let mirrored: Vec<(i32, NaiveDateTime, i32, i32, i32, bool)> = local_rows
+            .into_iter()
+            .map(|(num, dt, m, y, price, paid)| {
+                (num, dt, m, y, price.abs() * cp.counterpart_price_sign, paid)
+            })
+            .collect();
+        emit_shared_structure_update_notification_tx(
+            tx,
+            &SharedStructureUpdateParams {
+                sender_id: actor_id,
+                sender_context_id: actor_context_id,
+                receiver_id: cp.counterpart_user_id,
+                receiver_context_id: cp.counterpart_context_id,
+                friendship_id: cp.friendship_id,
+                friendship_policies: &cp.friendship_policies,
+                reference_transactable_type: "CashTransaction",
+                reference_transactable_id: local_tx_id,
+                target_cash_transaction_id: cp.counterpart_tx_id,
+                description: &cp.local_description,
+                installments: &mirrored,
+                op_id,
+            },
+        )
+        .await?;
+        return Ok(());
+    }
+
+    let mut updated_any = false;
+    for (num, dt, m, y, _, paid) in &local_rows {
+        if !changed_numbers.contains(num) {
+            continue;
+        }
+        let res = sqlx::query(
+            "UPDATE installments SET paid = $1, date = $2, month = $3, year = $4, updated_at = NOW() \
+             WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $5 AND number = $6",
+        )
+        .bind(paid)
+        .bind(dt)
+        .bind(m)
+        .bind(y)
+        .bind(cp.counterpart_tx_id)
+        .bind(num)
+        .execute(&mut **tx)
+        .await?;
+        if res.rows_affected() > 0 {
+            updated_any = true;
+            emit_paid_state_sync_notification_tx(
+                tx,
+                &PaidStateSyncNotificationParams {
+                    sender_id: actor_id,
+                    sender_context_id: actor_context_id,
+                    receiver_id: cp.counterpart_user_id,
+                    friendship_id: cp.friendship_id,
+                    reference_transactable_type: "CashTransaction",
+                    reference_transactable_id: local_tx_id,
+                    description: &cp.local_description,
+                    installment_number: *num,
+                    installments_count: actual_local_count,
+                    date: *dt,
+                    paid: *paid,
+                },
+            )
+            .await?;
+        }
+    }
+
+    if updated_any {
+        sync_cash_tx_paid_state_tx(tx, cp.counterpart_tx_id, cp.counterpart_type.as_deref())
+            .await?;
+        recalculate_context_balances_tx(tx, cp.counterpart_context_id).await?;
+    }
+
     Ok(())
 }
 
@@ -1426,6 +2098,10 @@ async fn split_cash_installment_tx(
         .bind(target.cash_transaction_id)
         .execute(&mut **tx)
         .await?;
+
+    if target.cash_transaction_type.as_deref() == Some("Exchange") {
+        sync_exchange_projection_back_to_source_tx(tx, target.cash_transaction_id).await?;
+    }
 
     Ok(())
 }
@@ -1559,16 +2235,49 @@ pub async fn pay_multiple_cash_installments(
         return Ok(Err(err));
     }
 
-    let mut seen_tx = HashSet::new();
+    let op = begin_audit_operation_tx(
+        &mut tx,
+        BeginAuditOperationInput {
+            actor_id: Some(user_id),
+            context_id: Some(context_id),
+            request_id: None,
+            source: AuditSource::Web,
+            parent_operation_id: None,
+            rollback_of_operation_id: None,
+            selected_version_id: None,
+            metadata: json!({
+                "action": "pay_multiple_cash_installments",
+                "installment_ids": owned_ids,
+            }),
+        },
+    )
+    .await?
+    .map_err(|_| DbError::InvalidPoolSetting {
+        detail: "audit metadata overflow",
+    })?;
+
+    let mut changed_by_tx: HashMap<i64, (Option<String>, Vec<i32>)> = HashMap::new();
     for row in &rows {
-        if seen_tx.insert(row.cash_transaction_id) {
-            sync_cash_tx_paid_state_tx(
-                &mut tx,
-                row.cash_transaction_id,
-                row.cash_transaction_type.as_deref(),
-            )
-            .await?;
+        let entry = changed_by_tx
+            .entry(row.cash_transaction_id)
+            .or_insert_with(|| (row.cash_transaction_type.clone(), Vec::new()));
+        if !entry.1.contains(&row.number) {
+            entry.1.push(row.number);
         }
+    }
+
+    for (cash_tx_id, (tx_type, changed_nums)) in &changed_by_tx {
+        sync_cash_tx_paid_state_tx(&mut tx, *cash_tx_id, tx_type.as_deref()).await?;
+        sync_shared_cash_installments_tx(
+            &mut tx,
+            user_id,
+            context_id,
+            *cash_tx_id,
+            changed_nums,
+            op.id,
+            false,
+        )
+        .await?;
     }
 
     recalculate_context_balances_tx(&mut tx, context_id).await?;

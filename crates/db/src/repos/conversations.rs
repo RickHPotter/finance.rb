@@ -96,6 +96,7 @@ pub struct MessageRow {
     pub kind: String,
     pub action_state: Option<String>,
     pub auto_applied: bool,
+    pub acknowledged: bool,
     pub applied_at: Option<NaiveDateTime>,
     pub reverted_at: Option<NaiveDateTime>,
     pub superseded_by_id: Option<i64>,
@@ -303,7 +304,9 @@ pub async fn get_conversation_with_messages(
     let messages = sqlx::query_as::<_, MessageRow>(
         "SELECT m.id, m.conversation_id, m.user_id, u.email AS author_email, \
                 up.display_name AS author_display_name, m.body, m.headers, m.kind, \
-                m.action_state, m.auto_applied, m.applied_at, m.reverted_at, \
+                m.action_state, m.auto_applied, \
+                EXISTS(SELECT 1 FROM message_actions ma WHERE ma.message_id = m.id AND ma.action = 'acknowledge' AND ma.outcome = 'succeeded') AS acknowledged, \
+                m.applied_at, m.reverted_at, \
                 m.superseded_by_id, m.reference_transactable_type, \
                 m.reference_transactable_id, m.read_at, m.created_at \
          FROM messages m \
@@ -385,7 +388,9 @@ pub async fn send_human_message(
     let row = sqlx::query_as::<_, MessageRow>(
         "SELECT m.id, m.conversation_id, m.user_id, u.email AS author_email, \
                 up.display_name AS author_display_name, m.body, m.headers, m.kind, \
-                m.action_state, m.auto_applied, m.applied_at, m.reverted_at, \
+                m.action_state, m.auto_applied, \
+                EXISTS(SELECT 1 FROM message_actions ma WHERE ma.message_id = m.id AND ma.action = 'acknowledge' AND ma.outcome = 'succeeded') AS acknowledged, \
+                m.applied_at, m.reverted_at, \
                 m.superseded_by_id, m.reference_transactable_type, \
                 m.reference_transactable_id, m.read_at, m.created_at \
          FROM messages m \

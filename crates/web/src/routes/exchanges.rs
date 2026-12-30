@@ -1,7 +1,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime};
 use finance_db::{
     EntityTransactionRecord, EntityTransactionWithExchanges, ExchangeError, ExchangeItemInput,
     ExchangeRecord, UpsertEntityTransactionInput, delete_entity_transaction,
@@ -53,6 +53,8 @@ pub struct UpsertEntityTransactionRequest {
     pub exchanges: Vec<ExchangeInputDto>,
     #[ts(optional)]
     pub historical_correction_confirmation: Option<bool>,
+    #[ts(optional)]
+    pub friend_notification_intent: Option<String>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -112,7 +114,9 @@ impl From<&ExchangeRecord> for ExchangeDto {
             number: e.number,
             starting_price: Cents::from(e.starting_price),
             price: Cents::from(e.price),
-            date: e.date.date().to_string(),
+            date: finance_domain::to_brasilia(finance_domain::utc_from_naive(e.date))
+                .format("%Y-%m-%dT%H:%M")
+                .to_string(),
             month: e.month,
             year: e.year,
         }
@@ -160,14 +164,34 @@ fn map_exchange_error(err: ExchangeError) -> ApiError {
     }
 }
 
+pub(crate) fn parse_date_with_time(raw: &str) -> Result<(NaiveDate, Option<NaiveTime>), ApiError> {
+    let trimmed = raw.trim();
+    if let Ok(d) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
+        return Ok((d, None));
+    }
+    for fmt in [
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+    ] {
+        if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, fmt) {
+            return Ok((dt.date(), Some(dt.time())));
+        }
+    }
+    if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
+        let local = finance_domain::to_brasilia(dt.to_utc());
+        return Ok((local.date_naive(), Some(local.time())));
+    }
+    Err(ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        ErrorCode::Validation,
+        "invalid_date",
+    ))
+}
+
 pub(crate) fn parse_date(raw: &str) -> Result<NaiveDate, ApiError> {
-    NaiveDate::parse_from_str(raw.trim(), "%Y-%m-%d").map_err(|_| {
-        ApiError::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            ErrorCode::Validation,
-            "invalid_date",
-        )
-    })
+    parse_date_with_time(raw).map(|(d, _)| d)
 }
 
 pub async fn index(
@@ -198,11 +222,13 @@ pub async fn upsert(
     active.ensure_writable()?;
     let mut exchanges = Vec::with_capacity(payload.exchanges.len());
     for item in payload.exchanges {
+        let (date, time) = parse_date_with_time(&item.date)?;
         exchanges.push(ExchangeItemInput {
             bound_type: item.bound_type,
             exchange_type: item.exchange_type,
             price: item.price,
-            date: parse_date(&item.date)?,
+            date,
+            time,
             month: item.month,
             year: item.year,
         });
@@ -222,6 +248,7 @@ pub async fn upsert(
             historical_correction_confirmation: payload
                 .historical_correction_confirmation
                 .unwrap_or(false),
+            friend_notification_intent: payload.friend_notification_intent,
         },
     )
     .await?
@@ -263,5 +290,19 @@ mod tests {
             map_exchange_error(ExchangeError::PaidProjectionLocked).error_key,
             "paid_history_locked"
         );
+    }
+
+    #[test]
+    fn parses_date_datetime_and_rfc3339() {
+        let expected = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+        assert_eq!(parse_date("2026-12-30").unwrap(), expected);
+        assert_eq!(parse_date("2026-12-30T15:00").unwrap(), expected);
+        assert_eq!(parse_date("2026-12-30T15:00:00").unwrap(), expected);
+        assert_eq!(parse_date("2026-12-30T15:00:00-03:00").unwrap(), expected);
+        assert_eq!(
+            parse_date_with_time("2026-12-30T23:59").unwrap(),
+            (expected, NaiveTime::from_hms_opt(23, 59, 0))
+        );
+        assert_eq!(parse_date("bad").unwrap_err().error_key, "invalid_date");
     }
 }

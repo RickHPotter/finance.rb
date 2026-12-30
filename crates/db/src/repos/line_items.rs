@@ -504,6 +504,7 @@ async fn execute_replace_line_items_tx(
                     price_to_be_returned: return_price,
                     exchanges: item.exchanges.clone(),
                     historical_correction_confirmation: item.historical_correction_confirmation,
+                    friend_notification_intent: None,
                 },
             )
             .await?

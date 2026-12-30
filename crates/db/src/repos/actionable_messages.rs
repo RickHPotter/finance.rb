@@ -1,4 +1,4 @@
-use chrono::{Datelike, NaiveDate};
+use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use finance_domain::{
     AuditEventKind, AuditSource, MessageActionKind, MessageActionState, MessageKind,
     MutationSource, parse_actionable_headers, validate_action_transition,
@@ -12,7 +12,11 @@ use crate::repos::audits::{
     BeginAuditOperationInput, RecordAuditVersionInput, begin_audit_operation_tx,
     record_audit_version_tx,
 };
-use crate::repos::cash_transactions::recalculate_context_balances_tx;
+use crate::repos::cash_transactions::{
+    collect_tx_allocation_ids_tx, recalculate_context_balances_tx, sync_cash_tx_rollups_tx,
+    sync_category_and_entity_rollups_tx, sync_exchange_projection_back_to_source_tx,
+    sync_user_bank_account_counters_tx,
+};
 use crate::repos::exchanges::ExchangeRecord;
 
 #[derive(Debug, Clone)]
@@ -65,10 +69,11 @@ struct FriendshipLinkRow {
 #[derive(Debug, FromRow)]
 struct ReplayInstallment {
     number: i32,
-    date: NaiveDate,
+    date: NaiveDateTime,
     month: i32,
     year: i32,
     price: i32,
+    paid: Option<bool>,
 }
 
 pub(crate) struct FriendNotificationParams<'a> {
@@ -82,6 +87,8 @@ pub(crate) struct FriendNotificationParams<'a> {
     pub action: &'a str,
     pub op_id: Uuid,
     pub intent: Option<&'a str>,
+    pub parent_date: Option<NaiveDateTime>,
+    pub parent_paid: bool,
 }
 
 pub(crate) async fn emit_friend_exchange_notification_tx(
@@ -160,6 +167,250 @@ pub(crate) async fn emit_friend_exchange_notification_tx(
     Ok(())
 }
 
+pub(crate) struct SharedStructureUpdateParams<'a> {
+    pub sender_id: i64,
+    pub sender_context_id: i64,
+    pub receiver_id: i64,
+    pub receiver_context_id: i64,
+    pub friendship_id: i64,
+    pub friendship_policies: &'a Value,
+    pub reference_transactable_type: &'a str,
+    pub reference_transactable_id: i64,
+    pub target_cash_transaction_id: i64,
+    pub description: &'a str,
+    pub installments: &'a [(i32, NaiveDateTime, i32, i32, i32, bool)],
+    pub op_id: Uuid,
+}
+
+#[allow(clippy::too_many_lines)]
+pub(crate) async fn emit_shared_structure_update_notification_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    params: &SharedStructureUpdateParams<'_>,
+) -> Result<(), DbError> {
+    let scenario_key: Option<String> =
+        sqlx::query_scalar("SELECT scenario_key FROM contexts WHERE id = $1 LIMIT 1")
+            .bind(params.sender_context_id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .flatten();
+
+    let conv_id = ensure_friend_conversation_tx(
+        tx,
+        params.sender_id,
+        params.receiver_id,
+        params.friendship_id,
+        scenario_key.as_deref(),
+    )
+    .await?;
+
+    let receiver_first_name: Option<String> =
+        sqlx::query_scalar("SELECT first_name FROM user_profiles WHERE user_id = $1 LIMIT 1")
+            .bind(params.receiver_id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .flatten();
+
+    let mirrored_installments: Vec<Value> = params
+        .installments
+        .iter()
+        .map(|(number, dt, month, year, price, paid)| {
+            json!({
+                "number": number,
+                "date": dt.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                "month": month,
+                "year": year,
+                "price": price,
+                "paid": paid,
+            })
+        })
+        .collect();
+    let total_price: i64 = params.installments.iter().map(|i| i64::from(i.4)).sum();
+    let first_date = params.installments.first().map_or_else(
+        || "2027-01-01T12:00:00".to_owned(),
+        |i| i.1.format("%Y-%m-%dT%H:%M:%S").to_string(),
+    );
+    let headers_json = json!({
+        "version": "message_notification_v2",
+        "event": {
+            "action": "update",
+            "receiver_first_name": receiver_first_name,
+            "transaction_type": params.reference_transactable_type,
+            "details": {
+                "transaction_label": "Cash Transaction",
+                "description": params.description,
+                "date": first_date,
+                "price": total_price,
+                "installments_count": mirrored_installments.len(),
+                "installments": mirrored_installments,
+            },
+        },
+        "replay": {
+            "target_cash_transaction_id": params.target_cash_transaction_id,
+            "description": params.description,
+            "date": first_date,
+            "price": total_price,
+            "exchanges": mirrored_installments,
+        }
+    });
+
+    let new_msg_id: i64 = sqlx::query_scalar(
+        "INSERT INTO messages \
+            (conversation_id, user_id, body, headers, kind, action_state, \
+             reference_transactable_type, reference_transactable_id, audit_operation_id, \
+             auto_applied, created_at, updated_at) \
+         VALUES \
+            ($1, $2, 'notification:update', $3, $4, 'pending', $5, $6, $7, false, NOW(), NOW()) \
+         RETURNING id",
+    )
+    .bind(conv_id)
+    .bind(params.sender_id)
+    .bind(headers_json.to_string())
+    .bind(MessageKind::TransactionNotification.as_str())
+    .bind(params.reference_transactable_type)
+    .bind(params.reference_transactable_id)
+    .bind(params.op_id)
+    .fetch_one(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "UPDATE messages SET superseded_by_id = $1, action_state = 'expired', updated_at = NOW() \
+         WHERE conversation_id = $2 AND id < $1 AND superseded_by_id IS NULL \
+           AND reference_transactable_type = $3 AND reference_transactable_id = $4 \
+           AND action_state IN ('pending', 'failed', 'unavailable')",
+    )
+    .bind(new_msg_id)
+    .bind(conv_id)
+    .bind(params.reference_transactable_type)
+    .bind(params.reference_transactable_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query("UPDATE conversations SET last_message_at = NOW(), updated_at = NOW() WHERE id = $1")
+        .bind(conv_id)
+        .execute(&mut **tx)
+        .await?;
+
+    let auto_accept = params
+        .friendship_policies
+        .get("auto_accept_actionable_messages")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if auto_accept {
+        let msg_row = fetch_actionable_msg_tx(tx, conv_id, new_msg_id).await?;
+        let _ = apply_message_tx(
+            tx,
+            &msg_row,
+            params.receiver_id,
+            params.receiver_context_id,
+            "automatic",
+        )
+        .await?;
+    }
+
+    Ok(())
+}
+
+pub(crate) struct PaidStateSyncNotificationParams<'a> {
+    pub sender_id: i64,
+    pub sender_context_id: i64,
+    pub receiver_id: i64,
+    pub friendship_id: i64,
+    pub reference_transactable_type: &'a str,
+    pub reference_transactable_id: i64,
+    pub description: &'a str,
+    pub installment_number: i32,
+    pub installments_count: i32,
+    pub date: NaiveDateTime,
+    pub paid: bool,
+}
+
+pub(crate) async fn emit_paid_state_sync_notification_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    params: &PaidStateSyncNotificationParams<'_>,
+) -> Result<(), DbError> {
+    let scenario_key: Option<String> =
+        sqlx::query_scalar("SELECT scenario_key FROM contexts WHERE id = $1 LIMIT 1")
+            .bind(params.sender_context_id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .flatten();
+
+    let conv_id = ensure_friend_conversation_tx(
+        tx,
+        params.sender_id,
+        params.receiver_id,
+        params.friendship_id,
+        scenario_key.as_deref(),
+    )
+    .await?;
+
+    let receiver_first_name: Option<String> =
+        sqlx::query_scalar("SELECT first_name FROM user_profiles WHERE user_id = $1 LIMIT 1")
+            .bind(params.receiver_id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .flatten();
+
+    let headers_json = json!({
+        "version": "message_paid_state_v1",
+        "event": {
+            "action": if params.paid { "paid" } else { "unpaid" },
+            "receiver_first_name": receiver_first_name,
+            "transaction_type": params.reference_transactable_type,
+            "details": {
+                "transaction_label": "Cash Transaction",
+                "description": params.description,
+                "installment_number": params.installment_number,
+                "installments_count": params.installments_count,
+                "date": params.date.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                "paid": params.paid,
+            }
+        }
+    });
+    let headers_str = headers_json.to_string();
+
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM messages \
+         WHERE conversation_id = $1 AND body = 'notification:paid_state' \
+           AND headers = $2 AND reference_transactable_type = $3 \
+           AND reference_transactable_id = $4)",
+    )
+    .bind(conv_id)
+    .bind(&headers_str)
+    .bind(params.reference_transactable_type)
+    .bind(params.reference_transactable_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if exists {
+        return Ok(());
+    }
+
+    sqlx::query(
+        "INSERT INTO messages \
+            (conversation_id, user_id, body, headers, kind, action_state, \
+             reference_transactable_type, reference_transactable_id, \
+             auto_applied, created_at, updated_at) \
+         VALUES \
+            ($1, $2, 'notification:paid_state', $3, $4, 'pending', $5, $6, false, NOW(), NOW())",
+    )
+    .bind(conv_id)
+    .bind(params.sender_id)
+    .bind(&headers_str)
+    .bind(MessageKind::PaidStateSync.as_str())
+    .bind(params.reference_transactable_type)
+    .bind(params.reference_transactable_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query("UPDATE conversations SET last_message_at = NOW(), updated_at = NOW() WHERE id = $1")
+        .bind(conv_id)
+        .execute(&mut **tx)
+        .await?;
+
+    Ok(())
+}
+
+#[allow(clippy::too_many_lines)]
 async fn insert_notification_message_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     conv_id: i64,
@@ -172,7 +423,7 @@ async fn insert_notification_message_tx(
         .map(|e| {
             json!({
                 "number": e.number,
-                "date": e.date.date().to_string(),
+                "date": e.date.format("%Y-%m-%dT%H:%M:%S").to_string(),
                 "month": e.month,
                 "year": e.year,
                 "price": -e.price,
@@ -180,10 +431,10 @@ async fn insert_notification_message_tx(
         })
         .collect();
     let mirrored_total: i64 = params.exchanges.iter().map(|e| i64::from(-e.price)).sum();
-    let first_date = params
-        .exchanges
-        .first()
-        .map_or_else(|| "2027-01-01".to_owned(), |e| e.date.date().to_string());
+    let first_date = params.exchanges.first().map_or_else(
+        || "2027-01-01T12:00:00".to_owned(),
+        |e| e.date.format("%Y-%m-%dT%H:%M:%S").to_string(),
+    );
     let tx_label = if params.transactable_type == "CardTransaction" {
         "Card Transaction"
     } else {
@@ -207,6 +458,27 @@ async fn insert_notification_message_tx(
         json!({
             "version": "message_notification_v2",
             "event": event_json,
+        })
+    } else if params.transactable_type == "CashTransaction" && params.intent == Some("loan") {
+        let loan_price: i64 = params.exchanges.iter().map(|e| i64::from(e.price)).sum();
+        let parent_date_str = params.parent_date.map_or_else(
+            || first_date.clone(),
+            |d| d.format("%Y-%m-%dT%H:%M:%S").to_string(),
+        );
+        json!({
+            "version": "message_notification_v2",
+            "event": event_json,
+            "intent": "loan",
+            "replay": {
+                "description": params.description,
+                "date": parent_date_str,
+                "parent_date": parent_date_str,
+                "parent_paid": params.parent_paid,
+                "loan_price": loan_price,
+                "price": loan_price,
+                "intent": "loan",
+                "exchanges": mirrored_exchanges,
+            }
         })
     } else {
         json!({
@@ -278,6 +550,28 @@ pub async fn perform_message_action(
     message_id: i64,
     action: MessageActionKind,
 ) -> Result<Result<ActionableMessageOutcome, MessageActionError>, DbError> {
+    perform_message_action_with_initiator(
+        pool,
+        actor_id,
+        context_id,
+        conversation_public_id,
+        message_id,
+        action,
+        "manual",
+    )
+    .await
+}
+
+#[allow(clippy::too_many_lines)]
+pub async fn perform_message_action_with_initiator(
+    pool: &PgPool,
+    actor_id: i64,
+    context_id: i64,
+    conversation_public_id: Uuid,
+    message_id: i64,
+    action: MessageActionKind,
+    initiator: &str,
+) -> Result<Result<ActionableMessageOutcome, MessageActionError>, DbError> {
     let Some(conv_id) = sqlx::query_scalar::<_, i64>(
         "SELECT c.id FROM conversations c \
          JOIN conversation_participants cp ON cp.conversation_id = c.id \
@@ -342,13 +636,34 @@ pub async fn perform_message_action(
         }));
     }
 
+    if action == MessageActionKind::Acknowledge {
+        let already_acked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM message_actions \
+             WHERE message_id = $1 AND action = 'acknowledge' AND outcome = 'succeeded')",
+        )
+        .bind(msg.id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if already_acked {
+            return Ok(Ok(ActionableMessageOutcome {
+                message_id: msg.id,
+                action,
+                outcome: "idempotent".to_owned(),
+                resulting_state: current_state.as_str().to_owned(),
+                error_code: None,
+                audit_operation_id: msg.audit_operation_id,
+                local_cash_transaction_id: None,
+            }));
+        }
+    }
+
     let Some(next_state) = validate_action_transition(current_state, action) else {
         return Ok(Err(MessageActionError::StateUnavailable));
     };
 
     let outcome = match action {
         MessageActionKind::Apply => {
-            apply_message_tx(&mut tx, &msg, actor_id, context_id, "manual").await?
+            apply_message_tx(&mut tx, &msg, actor_id, context_id, initiator).await?
         }
         MessageActionKind::Acknowledge | MessageActionKind::Reject => {
             respond_message_tx(&mut tx, &msg, actor_id, context_id, action, next_state).await?
@@ -483,6 +798,138 @@ async fn apply_message_tx(
     })
 }
 
+async fn ensure_non_payer_friend_entity_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    friendship_id: Option<i64>,
+    actor_id: i64,
+    cash_tx_id: i64,
+) -> Result<Option<i64>, DbError> {
+    let Some(fid) = friendship_id else {
+        return Ok(None);
+    };
+    let Some(entity_id) = sqlx::query_scalar::<_, i64>(
+        "SELECT id FROM entities WHERE user_id = $1 AND friendship_id = $2 LIMIT 1",
+    )
+    .bind(actor_id)
+    .bind(fid)
+    .fetch_optional(&mut **tx)
+    .await?
+    else {
+        return Ok(None);
+    };
+
+    let existing_et: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM entity_transactions \
+         WHERE entity_id = $1 AND transactable_type = 'CashTransaction' AND transactable_id = $2 LIMIT 1",
+    )
+    .bind(entity_id)
+    .bind(cash_tx_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    if existing_et.is_none() {
+        sqlx::query(
+            "INSERT INTO entity_transactions \
+                (is_payer, status, price, price_to_be_returned, exchanges_count, entity_id, \
+                 transactable_type, transactable_id, loan_return_percentage, created_at, updated_at) \
+             VALUES (false, 'finished', 0, 0, 0, $1, 'CashTransaction', $2, 0.0, NOW(), NOW())",
+        )
+        .bind(entity_id)
+        .bind(cash_tx_id)
+        .execute(&mut **tx)
+        .await?;
+    }
+
+    Ok(Some(entity_id))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn apply_target_structure_update_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    msg: &ActionableMsgRow,
+    target_cash_id: i64,
+    description: &str,
+    installments: &[ReplayInstallment],
+    actor_id: i64,
+    context_id: i64,
+    op_id: Uuid,
+) -> Result<Option<i64>, DbError> {
+    let tx_row: Option<(Option<String>,)> = sqlx::query_as(
+        "SELECT cash_transaction_type FROM cash_transactions \
+         WHERE id = $1 AND user_id = $2 AND context_id = $3 LIMIT 1",
+    )
+    .bind(target_cash_id)
+    .bind(actor_id)
+    .bind(context_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((tx_type,)) = tx_row else {
+        return Ok(None);
+    };
+
+    let price_i32 =
+        i32::try_from(installments.iter().map(|i| i64::from(i.price)).sum::<i64>()).unwrap_or(0);
+    let inst_count = i32::try_from(installments.len().max(1)).unwrap_or(1);
+    let first_ts = installments.first().map_or_else(
+        || {
+            NaiveDate::from_ymd_opt(2027, 1, 1)
+                .unwrap()
+                .and_hms_opt(12, 0, 0)
+                .unwrap()
+        },
+        |i| i.date,
+    );
+    let all_paid = !installments.is_empty() && installments.iter().all(|i| i.paid.unwrap_or(false));
+
+    sqlx::query(
+        "UPDATE cash_transactions SET description = $1, date = $2, month = $3, year = $4, \
+         price = $5, starting_price = $5, paid = $6, cash_installments_count = $7, updated_at = NOW() \
+         WHERE id = $8",
+    )
+    .bind(description)
+    .bind(first_ts)
+    .bind(i32::try_from(first_ts.month()).unwrap_or(1))
+    .bind(first_ts.year())
+    .bind(price_i32)
+    .bind(all_paid)
+    .bind(inst_count)
+    .bind(target_cash_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "DELETE FROM installments WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $1",
+    )
+    .bind(target_cash_id)
+    .execute(&mut **tx)
+    .await?;
+
+    insert_counterpart_installments_and_audit_tx(
+        tx,
+        target_cash_id,
+        installments,
+        inst_count,
+        true,
+        description,
+        price_i32,
+        actor_id,
+        context_id,
+        msg.id,
+        op_id,
+        false,
+    )
+    .await?;
+
+    if tx_type.as_deref() == Some("Exchange") {
+        sync_exchange_projection_back_to_source_tx(tx, target_cash_id).await?;
+    }
+
+    sync_cash_tx_rollups_tx(tx, actor_id, target_cash_id, &[], &[], &[]).await?;
+
+    Ok(Some(target_cash_id))
+}
+
+#[allow(clippy::too_many_lines)]
 async fn upsert_counterpart_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     msg: &ActionableMsgRow,
@@ -493,11 +940,50 @@ async fn upsert_counterpart_tx(
 ) -> Result<Option<i64>, DbError> {
     let replay = &payload["replay"];
     let description = replay["description"].as_str().unwrap_or("Shared exchange");
-    let price_i32 = i32::try_from(replay["price"].as_i64().unwrap_or(0)).unwrap_or(0);
     let installments = parse_replay_installments(replay);
-    let first_date = installments
-        .first()
-        .map_or_else(|| NaiveDate::from_ymd_opt(2027, 1, 1).unwrap(), |i| i.date);
+
+    if let Some(target_cash_id) = replay["target_cash_transaction_id"].as_i64() {
+        return apply_target_structure_update_tx(
+            tx,
+            msg,
+            target_cash_id,
+            description,
+            &installments,
+            actor_id,
+            context_id,
+            op_id,
+        )
+        .await;
+    }
+
+    let is_cash_loan = msg.reference_transactable_type.as_deref() == Some("CashTransaction")
+        && replay["intent"].as_str() == Some("loan");
+
+    if is_cash_loan {
+        let cash_id = upsert_counterpart_loan_graph_tx(
+            tx,
+            msg,
+            replay,
+            description,
+            &installments,
+            actor_id,
+            context_id,
+            op_id,
+        )
+        .await?;
+        return Ok(Some(cash_id));
+    }
+
+    let price_i32 = i32::try_from(replay["price"].as_i64().unwrap_or(0)).unwrap_or(0);
+    let first_ts = installments.first().map_or_else(
+        || {
+            NaiveDate::from_ymd_opt(2027, 1, 1)
+                .unwrap()
+                .and_hms_opt(12, 0, 0)
+                .unwrap()
+        },
+        |i| i.date,
+    );
     let inst_count = i32::try_from(installments.len().max(1)).unwrap_or(1);
     let (cash_id, was_existing) = upsert_counterpart_cash_header_tx(
         tx,
@@ -505,11 +991,70 @@ async fn upsert_counterpart_tx(
         actor_id,
         context_id,
         description,
-        first_date,
+        first_ts,
         price_i32,
         inst_count,
+        false,
+        None,
     )
     .await?;
+
+    if was_existing {
+        let child_return_ids: Vec<i64> = sqlx::query_scalar(
+            "SELECT id FROM cash_transactions \
+             WHERE user_id = $1 AND context_id = $2 \
+               AND reference_transactable_type = 'CashTransaction' \
+               AND reference_transactable_id = $3 \
+               AND cash_transaction_type = 'Exchange'",
+        )
+        .bind(actor_id)
+        .bind(context_id)
+        .bind(cash_id)
+        .fetch_all(&mut **tx)
+        .await?;
+
+        for child_id in &child_return_ids {
+            let child_paid: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM installments \
+                 WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $1 \
+                   AND COALESCE(paid, false) = true)",
+            )
+            .bind(child_id)
+            .fetch_one(&mut **tx)
+            .await?;
+            if child_paid {
+                return Ok(None);
+            }
+        }
+
+        if !child_return_ids.is_empty() {
+            sqlx::query(
+                "DELETE FROM exchanges WHERE entity_transaction_id IN \
+                 (SELECT id FROM entity_transactions WHERE transactable_type = 'CashTransaction' AND transactable_id = $1)",
+            )
+            .bind(cash_id)
+            .execute(&mut **tx)
+            .await?;
+            sqlx::query(
+                "DELETE FROM exchanges WHERE cash_transaction_id = ANY($1)",
+            )
+            .bind(&child_return_ids)
+            .execute(&mut **tx)
+            .await?;
+            sqlx::query(
+                "UPDATE entity_transactions SET is_payer = false, status = 'finished', \
+                 price = 0, price_to_be_returned = 0, exchanges_count = 0, updated_at = NOW() \
+                 WHERE transactable_type = 'CashTransaction' AND transactable_id = $1",
+            )
+            .bind(cash_id)
+            .execute(&mut **tx)
+            .await?;
+        }
+
+        for child_id in child_return_ids {
+            delete_cash_tx_bundle_tx(tx, child_id, actor_id, context_id, op_id).await?;
+        }
+    }
 
     insert_counterpart_installments_and_audit_tx(
         tx,
@@ -523,28 +1068,369 @@ async fn upsert_counterpart_tx(
         context_id,
         msg.id,
         op_id,
+        false,
     )
     .await?;
+
+    let _ = ensure_non_payer_friend_entity_tx(tx, msg.friendship_id, actor_id, cash_id).await?;
+    sync_cash_tx_rollups_tx(tx, actor_id, cash_id, &[], &[], &[]).await?;
 
     Ok(Some(cash_id))
 }
 
 #[allow(clippy::too_many_arguments)]
+async fn upsert_counterpart_loan_graph_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    msg: &ActionableMsgRow,
+    replay: &Value,
+    description: &str,
+    return_exchanges: &[ReplayInstallment],
+    actor_id: i64,
+    context_id: i64,
+    op_id: Uuid,
+) -> Result<i64, DbError> {
+    let loan_price_i32 = i32::try_from(
+        replay["loan_price"]
+            .as_i64()
+            .or_else(|| replay["price"].as_i64())
+            .unwrap_or(0),
+    )
+    .unwrap_or(0);
+    let parent_ts = replay["parent_date"]
+        .as_str()
+        .or_else(|| replay["date"].as_str())
+        .and_then(parse_replay_datetime)
+        .or_else(|| return_exchanges.first().map(|i| i.date))
+        .unwrap_or_else(|| {
+            NaiveDate::from_ymd_opt(2027, 1, 1)
+                .unwrap()
+                .and_hms_opt(12, 0, 0)
+                .unwrap()
+        });
+    let parent_paid = replay["parent_paid"].as_bool().unwrap_or(false);
+
+    let (loan_cash_id, was_existing) = upsert_counterpart_cash_header_tx(
+        tx,
+        msg,
+        actor_id,
+        context_id,
+        description,
+        parent_ts,
+        loan_price_i32,
+        1,
+        parent_paid,
+        None,
+    )
+    .await?;
+
+    let loan_installments = vec![ReplayInstallment {
+        number: 1,
+        date: parent_ts,
+        month: i32::try_from(parent_ts.month()).unwrap_or(1),
+        year: parent_ts.year(),
+        price: loan_price_i32,
+        paid: Some(parent_paid),
+    }];
+    insert_counterpart_installments_and_audit_tx(
+        tx,
+        loan_cash_id,
+        &loan_installments,
+        1,
+        was_existing,
+        description,
+        loan_price_i32,
+        actor_id,
+        context_id,
+        msg.id,
+        op_id,
+        parent_paid,
+    )
+    .await?;
+
+    if !return_exchanges.is_empty() {
+        upsert_counterpart_loan_return_tx(
+            tx,
+            msg,
+            loan_cash_id,
+            description,
+            return_exchanges,
+            actor_id,
+            context_id,
+            op_id,
+        )
+        .await?;
+    }
+
+    sync_cash_tx_rollups_tx(tx, actor_id, loan_cash_id, &[], &[], &[]).await?;
+
+    Ok(loan_cash_id)
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+async fn upsert_counterpart_loan_return_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    msg: &ActionableMsgRow,
+    loan_cash_id: i64,
+    description: &str,
+    return_exchanges: &[ReplayInstallment],
+    actor_id: i64,
+    context_id: i64,
+    op_id: Uuid,
+) -> Result<(), DbError> {
+    let return_total_i32 =
+        i32::try_from(return_exchanges.iter().map(|i| i64::from(i.price)).sum::<i64>())
+            .unwrap_or(0);
+    let return_first_ts = return_exchanges[0].date;
+    let return_count = i32::try_from(return_exchanges.len()).unwrap_or(1);
+
+    let direct_return_id: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM cash_transactions \
+         WHERE user_id = $1 AND context_id = $2 \
+           AND reference_transactable_type = 'CashTransaction' \
+           AND reference_transactable_id = $3 \
+           AND cash_transaction_type = 'Exchange' \
+         LIMIT 1",
+    )
+    .bind(actor_id)
+    .bind(context_id)
+    .bind(loan_cash_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    let existing_return_id = if direct_return_id.is_some() {
+        direct_return_id
+    } else {
+        sqlx::query_scalar(
+            "SELECT ct.id FROM cash_transactions ct \
+             INNER JOIN exchanges ex ON ex.cash_transaction_id = ct.id \
+             INNER JOIN entity_transactions et ON et.id = ex.entity_transaction_id \
+             WHERE ct.user_id = $1 AND ct.context_id = $2 \
+               AND ct.cash_transaction_type = 'Exchange' \
+               AND et.transactable_type = 'CashTransaction' \
+               AND et.transactable_id = $3 \
+             ORDER BY ct.id ASC LIMIT 1",
+        )
+        .bind(actor_id)
+        .bind(context_id)
+        .bind(loan_cash_id)
+        .fetch_optional(&mut **tx)
+        .await?
+    };
+
+    let loan_bank_account_id: Option<i64> = sqlx::query_scalar(
+        "SELECT user_bank_account_id FROM cash_transactions WHERE id = $1 LIMIT 1",
+    )
+    .bind(loan_cash_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .flatten();
+
+    let mut existing_paid_by_number: std::collections::HashMap<i32, bool> =
+        std::collections::HashMap::new();
+    let return_cash_id = if let Some(rid) = existing_return_id {
+        let paid_rows: Vec<(i32, bool)> = sqlx::query_as(
+            "SELECT number, COALESCE(paid, false) FROM installments \
+             WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $1",
+        )
+        .bind(rid)
+        .fetch_all(&mut **tx)
+        .await?;
+        existing_paid_by_number = paid_rows.into_iter().collect();
+
+        sqlx::query(
+            "UPDATE cash_transactions SET description = $1, date = $2, month = $3, year = $4, \
+             price = $5, starting_price = $5, cash_installments_count = $6, \
+             user_bank_account_id = COALESCE(user_bank_account_id, $7), updated_at = NOW() \
+             WHERE id = $8",
+        )
+        .bind(description)
+        .bind(return_first_ts)
+        .bind(i32::try_from(return_first_ts.month()).unwrap_or(1))
+        .bind(return_first_ts.year())
+        .bind(return_total_i32)
+        .bind(return_count)
+        .bind(loan_bank_account_id)
+        .bind(rid)
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM installments WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $1",
+        )
+        .bind(rid)
+        .execute(&mut **tx)
+        .await?;
+        rid
+    } else {
+        let new_rid: i64 = sqlx::query_scalar(
+            "INSERT INTO cash_transactions \
+                (user_id, context_id, user_bank_account_id, description, date, month, year, starting_price, price, \
+                 paid, imported, cash_transaction_type, cash_installments_count, \
+                 reference_transactable_type, reference_transactable_id, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, false, false, 'Exchange', $9, 'CashTransaction', $10, NOW(), NOW()) \
+             RETURNING id",
+        )
+        .bind(actor_id)
+        .bind(context_id)
+        .bind(loan_bank_account_id)
+        .bind(description)
+        .bind(return_first_ts)
+        .bind(i32::try_from(return_first_ts.month()).unwrap_or(1))
+        .bind(return_first_ts.year())
+        .bind(return_total_i32)
+        .bind(return_count)
+        .bind(loan_cash_id)
+        .fetch_one(&mut **tx)
+        .await?;
+
+        let ret_cat_id = ensure_named_category_tx(tx, actor_id, "EXCHANGE RETURN").await?;
+        sqlx::query(
+            "INSERT INTO category_transactions \
+                (category_id, transactable_type, transactable_id, created_at, updated_at) \
+             VALUES ($1, 'CashTransaction', $2, NOW(), NOW())",
+        )
+        .bind(ret_cat_id)
+        .bind(new_rid)
+        .execute(&mut **tx)
+        .await?;
+        new_rid
+    };
+
+    let merged_exchanges: Vec<ReplayInstallment> = return_exchanges
+        .iter()
+        .map(|ex| ReplayInstallment {
+            number: ex.number,
+            date: ex.date,
+            month: ex.month,
+            year: ex.year,
+            price: ex.price,
+            paid: ex
+                .paid
+                .or_else(|| existing_paid_by_number.get(&ex.number).copied()),
+        })
+        .collect();
+    let all_return_paid =
+        !merged_exchanges.is_empty() && merged_exchanges.iter().all(|i| i.paid.unwrap_or(false));
+
+    sqlx::query("UPDATE cash_transactions SET paid = $1, updated_at = NOW() WHERE id = $2")
+        .bind(all_return_paid)
+        .bind(return_cash_id)
+        .execute(&mut **tx)
+        .await?;
+
+    insert_counterpart_installments_and_audit_tx(
+        tx,
+        return_cash_id,
+        &merged_exchanges,
+        return_count,
+        existing_return_id.is_some(),
+        description,
+        return_total_i32,
+        actor_id,
+        context_id,
+        msg.id,
+        op_id,
+        false,
+    )
+    .await?;
+
+    if let Some(friendship_id) = msg.friendship_id {
+        let friend_entity_id: Option<i64> = sqlx::query_scalar(
+            "SELECT id FROM entities WHERE user_id = $1 AND friendship_id = $2 LIMIT 1",
+        )
+        .bind(actor_id)
+        .bind(friendship_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if let Some(entity_id) = friend_entity_id {
+            let existing_et: Option<i64> = sqlx::query_scalar(
+                "SELECT id FROM entity_transactions \
+                 WHERE entity_id = $1 AND transactable_type = 'CashTransaction' AND transactable_id = $2 LIMIT 1",
+            )
+            .bind(entity_id)
+            .bind(loan_cash_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+
+            let et_status = if all_return_paid { "finished" } else { "pending" };
+            let et_id = if let Some(eid) = existing_et {
+                sqlx::query(
+                    "UPDATE entity_transactions SET is_payer = true, status = $1, \
+                     price = $2, price_to_be_returned = $2, exchanges_count = $3, \
+                     loan_return_percentage = 100.0, updated_at = NOW() WHERE id = $4",
+                )
+                .bind(et_status)
+                .bind(return_total_i32)
+                .bind(return_count)
+                .bind(eid)
+                .execute(&mut **tx)
+                .await?;
+                sqlx::query("DELETE FROM exchanges WHERE entity_transaction_id = $1")
+                    .bind(eid)
+                    .execute(&mut **tx)
+                    .await?;
+                eid
+            } else {
+                sqlx::query_scalar(
+                    "INSERT INTO entity_transactions \
+                        (is_payer, status, price, price_to_be_returned, exchanges_count, entity_id, \
+                         transactable_type, transactable_id, loan_return_percentage, created_at, updated_at) \
+                     VALUES (true, $1, $2, $2, $3, $4, 'CashTransaction', $5, 100.0, NOW(), NOW()) \
+                     RETURNING id",
+                )
+                .bind(et_status)
+                .bind(return_total_i32)
+                .bind(return_count)
+                .bind(entity_id)
+                .bind(loan_cash_id)
+                .fetch_one(&mut **tx)
+                .await?
+            };
+
+            for ex in return_exchanges {
+                sqlx::query(
+                    "INSERT INTO exchanges \
+                        (bound_type, exchange_type, number, starting_price, price, exchanges_count, \
+                         entity_transaction_id, cash_transaction_id, date, month, year, created_at, updated_at) \
+                     VALUES ('standalone', 'monetary', $1, $2, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())",
+                )
+                .bind(ex.number)
+                .bind(ex.price)
+                .bind(return_count)
+                .bind(et_id)
+                .bind(return_cash_id)
+                .bind(ex.date)
+                .bind(ex.month)
+                .bind(ex.year)
+                .execute(&mut **tx)
+                .await?;
+            }
+
+            let _ =
+                ensure_non_payer_friend_entity_tx(tx, Some(friendship_id), actor_id, return_cash_id)
+                    .await?;
+        }
+    }
+
+    sync_cash_tx_rollups_tx(tx, actor_id, return_cash_id, &[], &[], &[]).await?;
+
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 async fn upsert_counterpart_cash_header_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     msg: &ActionableMsgRow,
     actor_id: i64,
     context_id: i64,
     description: &str,
-    first_date: NaiveDate,
+    first_ts: NaiveDateTime,
     price_i32: i32,
     inst_count: i32,
+    paid: bool,
+    cash_transaction_type: Option<&str>,
 ) -> Result<(i64, bool), DbError> {
-    let first_ts = first_date
-        .and_hms_opt(12, 0, 0)
-        .unwrap_or_else(|| first_date.and_hms_opt(0, 0, 0).unwrap_or_default());
 
-    let existing_id: Option<i64> = if let (Some(rt), Some(rid)) = (
+    let direct_existing_id: Option<i64> = if let (Some(rt), Some(rid)) = (
         msg.reference_transactable_type.as_deref(),
         msg.reference_transactable_id,
     ) {
@@ -563,18 +1449,43 @@ async fn upsert_counterpart_cash_header_tx(
         None
     };
 
+    let existing_id = if direct_existing_id.is_some() {
+        direct_existing_id
+    } else if msg.reference_transactable_type.as_deref() == Some("CashTransaction")
+        && let Some(rid) = msg.reference_transactable_id
+    {
+        sqlx::query_scalar(
+            "SELECT target.id FROM cash_transactions sender_tx \
+             INNER JOIN cash_transactions target ON target.id = sender_tx.reference_transactable_id \
+             WHERE sender_tx.id = $1 \
+               AND sender_tx.reference_transactable_type = 'CashTransaction' \
+               AND target.user_id = $2 AND target.context_id = $3 \
+             LIMIT 1",
+        )
+        .bind(rid)
+        .bind(actor_id)
+        .bind(context_id)
+        .fetch_optional(&mut **tx)
+        .await?
+    } else {
+        None
+    };
+
     if let Some(cid) = existing_id {
         sqlx::query(
             "UPDATE cash_transactions SET description = $1, date = $2, month = $3, year = $4, \
-             price = $5, starting_price = $5, cash_installments_count = $6, updated_at = NOW() \
-             WHERE id = $7",
+             price = $5, starting_price = $5, paid = $6, cash_installments_count = $7, \
+             cash_transaction_type = COALESCE($8, cash_transaction_type), updated_at = NOW() \
+             WHERE id = $9",
         )
         .bind(description)
         .bind(first_ts)
-        .bind(i32::try_from(first_date.month()).unwrap_or(1))
-        .bind(first_date.year())
+        .bind(i32::try_from(first_ts.month()).unwrap_or(1))
+        .bind(first_ts.year())
         .bind(price_i32)
+        .bind(paid)
         .bind(inst_count)
+        .bind(cash_transaction_type)
         .bind(cid)
         .execute(&mut **tx)
         .await?;
@@ -588,21 +1499,33 @@ async fn upsert_counterpart_cash_header_tx(
         return Ok((cid, true));
     }
 
+    let default_bank_account_id: Option<i64> = sqlx::query_scalar(
+        "SELECT default_cash_transaction_user_bank_account_id::bigint \
+         FROM user_preferences WHERE user_id = $1 LIMIT 1",
+    )
+    .bind(actor_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .flatten();
+
     let new_id: i64 = sqlx::query_scalar(
         "INSERT INTO cash_transactions \
-            (user_id, context_id, description, date, month, year, starting_price, price, \
-             paid, imported, cash_installments_count, reference_transactable_type, \
+            (user_id, context_id, user_bank_account_id, description, date, month, year, starting_price, price, \
+             paid, imported, cash_transaction_type, cash_installments_count, reference_transactable_type, \
              reference_transactable_id, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $7, false, false, $8, $9, $10, NOW(), NOW()) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, false, $10, $11, $12, $13, NOW(), NOW()) \
          RETURNING id",
     )
     .bind(actor_id)
     .bind(context_id)
+    .bind(default_bank_account_id)
     .bind(description)
     .bind(first_ts)
-    .bind(i32::try_from(first_date.month()).unwrap_or(1))
-    .bind(first_date.year())
+    .bind(i32::try_from(first_ts.month()).unwrap_or(1))
+    .bind(first_ts.year())
     .bind(price_i32)
+    .bind(paid)
+    .bind(cash_transaction_type)
     .bind(inst_count)
     .bind(msg.reference_transactable_type.as_deref())
     .bind(msg.reference_transactable_id)
@@ -635,24 +1558,23 @@ async fn insert_counterpart_installments_and_audit_tx(
     context_id: i64,
     message_id: i64,
     op_id: Uuid,
+    default_paid: bool,
 ) -> Result<(), DbError> {
     for inst in installments {
-        let ts = inst
-            .date
-            .and_hms_opt(12, 0, 0)
-            .unwrap_or_else(|| inst.date.and_hms_opt(0, 0, 0).unwrap_or_default());
+        let inst_paid = inst.paid.unwrap_or(default_paid);
         sqlx::query(
             "INSERT INTO installments \
                 (installment_type, cash_transaction_id, number, date, month, year, \
                  starting_price, price, paid, cash_installments_count, created_at, updated_at) \
-             VALUES ('CashInstallment', $1, $2, $3, $4, $5, $6, $6, false, $7, NOW(), NOW())",
+             VALUES ('CashInstallment', $1, $2, $3, $4, $5, $6, $6, $7, $8, NOW(), NOW())",
         )
         .bind(cash_id)
         .bind(inst.number)
-        .bind(ts)
+        .bind(inst.date)
         .bind(inst.month)
         .bind(inst.year)
         .bind(inst.price)
+        .bind(inst_paid)
         .bind(inst_count)
         .execute(&mut **tx)
         .await?;
@@ -745,6 +1667,32 @@ async fn destroy_counterpart_tx(
         return Ok(Some(0));
     };
 
+    let child_return_ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM cash_transactions \
+         WHERE user_id = $1 AND context_id = $2 \
+           AND reference_transactable_type = 'CashTransaction' \
+           AND reference_transactable_id = $3 \
+           AND cash_transaction_type = 'Exchange'",
+    )
+    .bind(actor_id)
+    .bind(context_id)
+    .bind(cash_id)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    for child_id in &child_return_ids {
+        let child_paid: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM installments \
+             WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $1 AND COALESCE(paid, false) = true)",
+        )
+        .bind(child_id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if child_paid {
+            return Ok(None);
+        }
+    }
+
     let has_paid: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM installments \
          WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $1 AND COALESCE(paid, false) = true)",
@@ -756,6 +1704,9 @@ async fn destroy_counterpart_tx(
         return Ok(None);
     }
 
+    for child_id in child_return_ids {
+        delete_cash_tx_bundle_tx(tx, child_id, actor_id, context_id, op_id).await?;
+    }
     delete_cash_tx_bundle_tx(tx, cash_id, actor_id, context_id, op_id).await?;
     Ok(Some(cash_id))
 }
@@ -890,6 +1841,15 @@ async fn delete_cash_tx_bundle_tx(
     context_id: i64,
     op_id: Uuid,
 ) -> Result<(), DbError> {
+    let (cats, ents) = collect_tx_allocation_ids_tx(tx, "CashTransaction", cash_id).await?;
+    let bank_id: Option<i64> = sqlx::query_scalar(
+        "SELECT user_bank_account_id FROM cash_transactions WHERE id = $1 LIMIT 1",
+    )
+    .bind(cash_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .flatten();
+
     record_audit_version_tx(
         tx,
         RecordAuditVersionInput {
@@ -919,6 +1879,13 @@ async fn delete_cash_tx_bundle_tx(
     .execute(&mut **tx)
     .await?;
     sqlx::query(
+        "DELETE FROM exchanges WHERE entity_transaction_id IN \
+         (SELECT id FROM entity_transactions WHERE transactable_type = 'CashTransaction' AND transactable_id = $1)",
+    )
+    .bind(cash_id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
         "DELETE FROM entity_transactions WHERE transactable_type = 'CashTransaction' AND transactable_id = $1",
     )
     .bind(cash_id)
@@ -934,6 +1901,11 @@ async fn delete_cash_tx_bundle_tx(
         .bind(cash_id)
         .execute(&mut **tx)
         .await?;
+
+    sync_category_and_entity_rollups_tx(tx, actor_id, &cats, &ents).await?;
+    if let Some(bid) = bank_id {
+        sync_user_bank_account_counters_tx(tx, bid).await?;
+    }
     Ok(())
 }
 
@@ -1098,10 +2070,19 @@ async fn ensure_exchange_category_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: i64,
 ) -> Result<i64, DbError> {
+    ensure_named_category_tx(tx, user_id, "EXCHANGE").await
+}
+
+async fn ensure_named_category_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: i64,
+    name: &str,
+) -> Result<i64, DbError> {
     if let Some(id) = sqlx::query_scalar::<_, i64>(
-        "SELECT id FROM categories WHERE user_id = $1 AND category_name = 'EXCHANGE' LIMIT 1",
+        "SELECT id FROM categories WHERE user_id = $1 AND category_name = $2 LIMIT 1",
     )
     .bind(user_id)
+    .bind(name)
     .fetch_optional(&mut **tx)
     .await?
     {
@@ -1109,21 +2090,41 @@ async fn ensure_exchange_category_tx(
     }
     sqlx::query_scalar(
         "INSERT INTO categories (user_id, category_name, built_in, active, created_at, updated_at) \
-         VALUES ($1, 'EXCHANGE', true, true, NOW(), NOW()) RETURNING id",
+         VALUES ($1, $2, true, true, NOW(), NOW()) RETURNING id",
     )
     .bind(user_id)
+    .bind(name)
     .fetch_one(&mut **tx)
     .await
     .map_err(DbError::Sqlx)
 }
 
+fn parse_replay_datetime(raw: &str) -> Option<NaiveDateTime> {
+    let trimmed = raw.trim();
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(trimmed) {
+        return Some(dt.naive_utc());
+    }
+    if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M:%S") {
+        return Some(dt);
+    }
+    if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M") {
+        return Some(dt);
+    }
+    let date = NaiveDate::parse_from_str(trimmed.get(..10)?, "%Y-%m-%d").ok()?;
+    date.and_hms_opt(12, 0, 0)
+}
+
 fn parse_replay_installments(replay: &Value) -> Vec<ReplayInstallment> {
-    let Some(arr) = replay["exchanges"].as_array() else {
+    let Some(arr) = replay["exchanges"]
+        .as_array()
+        .or_else(|| replay["cash_installments_attributes"].as_array())
+    else {
         return Vec::new();
     };
     arr.iter()
         .filter_map(|item| {
-            let date = NaiveDate::parse_from_str(item["date"].as_str()?, "%Y-%m-%d").ok()?;
+            let date_raw = item["date"].as_str()?;
+            let date = parse_replay_datetime(date_raw)?;
             Some(ReplayInstallment {
                 number: i32::try_from(item["number"].as_i64().unwrap_or(1)).unwrap_or(1),
                 date,
@@ -1132,6 +2133,7 @@ fn parse_replay_installments(replay: &Value) -> Vec<ReplayInstallment> {
                 year: i32::try_from(item["year"].as_i64().unwrap_or(i64::from(date.year())))
                     .unwrap_or(2027),
                 price: i32::try_from(item["price"].as_i64().unwrap_or(0)).unwrap_or(0),
+                paid: item["paid"].as_bool(),
             })
         })
         .collect()

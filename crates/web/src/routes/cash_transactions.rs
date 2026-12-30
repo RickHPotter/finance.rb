@@ -1,7 +1,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime};
 use finance_db::{
     CashInstallmentIndexFilter, CashInstallmentOverrideInput, CashInstallmentRecord,
     CashTransactionFilter,
@@ -104,6 +104,8 @@ pub struct CreateCashTransactionRequest {
     pub reference_month_year: Option<String>,
     #[ts(optional)]
     pub installments: Option<Vec<CashInstallmentMutationRequest>>,
+    #[ts(optional)]
+    pub friend_notification_intent: Option<String>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -127,6 +129,8 @@ pub struct UpdateCashTransactionRequest {
     pub historical_correction_confirmation: Option<bool>,
     #[ts(optional)]
     pub installments: Option<Vec<CashInstallmentMutationRequest>>,
+    #[ts(optional)]
+    pub friend_notification_intent: Option<Option<String>>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -166,6 +170,7 @@ pub struct CashTransactionDto {
     pub user_card_id: Option<i64>,
     #[ts(type = "number | null")]
     pub user_bank_account_id: Option<i64>,
+    pub friend_notification_intent: Option<String>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -323,7 +328,9 @@ impl From<&CashTransactionRecord> for CashTransactionDto {
             context_id: r.context_id,
             description: r.description.clone(),
             comment: r.comment.clone(),
-            date: r.date.date().to_string(),
+            date: finance_domain::to_brasilia(finance_domain::utc_from_naive(r.date))
+                .format("%Y-%m-%dT%H:%M")
+                .to_string(),
             month: r.month,
             year: r.year,
             starting_price: Cents::from(r.starting_price),
@@ -333,6 +340,7 @@ impl From<&CashTransactionRecord> for CashTransactionDto {
             cash_installments_count: r.cash_installments_count,
             user_card_id: r.user_card_id,
             user_bank_account_id: r.user_bank_account_id,
+            friend_notification_intent: r.friend_notification_intent.clone(),
         }
     }
 }
@@ -356,6 +364,14 @@ impl From<&CashInstallmentRecord> for CashInstallmentDto {
     }
 }
 
+fn normalize_friend_intent(raw: Option<&str>) -> Option<String> {
+    match raw.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("loan") => Some("loan".to_owned()),
+        Some("reimbursement") => Some("reimbursement".to_owned()),
+        _ => None,
+    }
+}
+
 fn parse_date(raw: &str) -> Result<NaiveDate, ApiError> {
     let trimmed = raw.trim();
     if let Ok(d) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
@@ -370,6 +386,9 @@ fn parse_date(raw: &str) -> Result<NaiveDate, ApiError> {
         if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, fmt) {
             return Ok(dt.date());
         }
+    }
+    if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
+        return Ok(dt.date_naive());
     }
     Err(ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
@@ -633,6 +652,8 @@ pub async fn create(
         .map(parse_custom_cash_installments)
         .transpose()?;
 
+    let friend_notification_intent = normalize_friend_intent(payload.friend_notification_intent.as_deref());
+
     let (parent, installments) = create_cash_transaction(
         &state.db,
         active.user_id,
@@ -650,6 +671,7 @@ pub async fn create(
             entity_ids: payload.entity_ids.unwrap_or_default(),
             reference_month_year,
             custom_installments,
+            friend_notification_intent,
         },
     )
     .await?
@@ -682,6 +704,10 @@ pub async fn update(
         .map(parse_custom_cash_installments)
         .transpose()?;
 
+    let friend_notification_intent = payload
+        .friend_notification_intent
+        .map(|opt| normalize_friend_intent(opt.as_deref()));
+
     let (parent, installments) = update_cash_transaction(
         &state.db,
         active.user_id,
@@ -700,6 +726,7 @@ pub async fn update(
                 .historical_correction_confirmation
                 .unwrap_or(false),
             custom_installments,
+            friend_notification_intent,
         },
     )
     .await?
@@ -814,7 +841,19 @@ pub async fn pay_multiple(
         body.split_installment_id,
     )
     .await?
-    .map_err(map_cash_tx_error)?;
+    .map_err(|err| {
+        tracing::warn!(
+            error = ?err,
+            user_id = active.user_id,
+            context_id = active.id(),
+            installment_ids = ?body.installment_ids,
+            price_cents = ?body.price_cents,
+            split_installment_id = ?body.split_installment_id,
+            date = %body.date,
+            "pay_multiple rejected"
+        );
+        map_cash_tx_error(err)
+    })?;
     Ok(Json(BulkCashInstallmentUpdateResponse { updated_count }))
 }
 

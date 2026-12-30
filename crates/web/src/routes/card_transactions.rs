@@ -1,7 +1,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, NaiveTime};
 use finance_db::{
     CardInstallmentIndexFilter, CardInstallmentMutationInput, CardInstallmentRecord,
     CardTransactionFilter, CardTransactionLinksRecord, CardTransactionRecord,
@@ -553,6 +553,9 @@ fn parse_date(raw: &str) -> Result<NaiveDate, ApiError> {
         if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, fmt) {
             return Ok(dt.date());
         }
+    }
+    if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
+        return Ok(dt.date_naive());
     }
     Err(ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
