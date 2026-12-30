@@ -1900,29 +1900,154 @@ async fn resolve_shared_counterpart_tx(
             .fetch_optional(&mut **tx)
             .await?;
             if let Some((friendship_id, policies)) = friendship {
-                let source_return: Option<(i64, i64, i64, i32, i32, Option<String>)> =
-                    sqlx::query_as(
-                        "SELECT ct.id, ct.user_id, ct.context_id, ct.cash_installments_count, \
-                                ct.price, ct.cash_transaction_type \
-                         FROM entity_transactions et \
-                         INNER JOIN entities e ON e.id = et.entity_id \
-                         INNER JOIN exchanges ex ON ex.entity_transaction_id = et.id \
-                         INNER JOIN cash_transactions ct ON ct.id = ex.cash_transaction_id \
-                         WHERE et.transactable_type = 'CashTransaction' \
-                           AND et.transactable_id = $1 \
-                           AND e.friendship_id = $2 \
-                           AND ct.cash_transaction_type = 'Exchange' \
-                         ORDER BY ct.id ASC LIMIT 1",
-                    )
-                    .bind(source_tx_id)
-                    .bind(friendship_id)
-                    .fetch_optional(&mut **tx)
-                    .await?;
-                if let Some((ct_id, ct_user, ct_ctx, ct_count, ct_price, ct_type)) = source_return {
+                let local_has_exchange_child: bool = sqlx::query_scalar(
+                    "SELECT EXISTS ( \
+                       SELECT 1 FROM cash_transactions \
+                       WHERE user_id = $1 \
+                         AND reference_transactable_type = 'CashTransaction' \
+                         AND reference_transactable_id = $2 \
+                         AND cash_transaction_type = 'Exchange' \
+                     )",
+                )
+                .bind(local_user_id)
+                .bind(local_tx_id)
+                .fetch_one(&mut **tx)
+                .await?;
+
+                if local_has_exchange_child {
+                    let source_parent: Option<(i64, i64, i64, i32, i32, Option<String>)> =
+                        sqlx::query_as(
+                            "SELECT id, user_id, context_id, cash_installments_count, \
+                                    price, cash_transaction_type \
+                             FROM cash_transactions \
+                             WHERE id = $1 AND user_id = $2 \
+                             LIMIT 1",
+                        )
+                        .bind(source_tx_id)
+                        .bind(source_owner_id)
+                        .fetch_optional(&mut **tx)
+                        .await?;
+                    if let Some((ct_id, ct_user, ct_ctx, ct_count, ct_price, ct_type)) =
+                        source_parent
+                    {
+                        return Ok(Some(SharedCounterpartInfo {
+                            counterpart_tx_id: ct_id,
+                            counterpart_user_id: ct_user,
+                            counterpart_context_id: ct_ctx,
+                            counterpart_count: ct_count,
+                            counterpart_price_sign: if ct_price < 0 { -1 } else { 1 },
+                            counterpart_type: ct_type,
+                            friendship_id,
+                            friendship_policies: policies,
+                            local_description,
+                            local_count,
+                        }));
+                    }
+                } else {
+                    let source_return: Option<(i64, i64, i64, i32, i32, Option<String>)> =
+                        sqlx::query_as(
+                            "SELECT ct.id, ct.user_id, ct.context_id, ct.cash_installments_count, \
+                                    ct.price, ct.cash_transaction_type \
+                             FROM entity_transactions et \
+                             INNER JOIN entities e ON e.id = et.entity_id \
+                             INNER JOIN exchanges ex ON ex.entity_transaction_id = et.id \
+                             INNER JOIN cash_transactions ct ON ct.id = ex.cash_transaction_id \
+                             WHERE et.transactable_type = 'CashTransaction' \
+                               AND et.transactable_id = $1 \
+                               AND e.friendship_id = $2 \
+                               AND ct.cash_transaction_type = 'Exchange' \
+                             ORDER BY ct.id ASC LIMIT 1",
+                        )
+                        .bind(source_tx_id)
+                        .bind(friendship_id)
+                        .fetch_optional(&mut **tx)
+                        .await?;
+                    if let Some((ct_id, ct_user, ct_ctx, ct_count, ct_price, ct_type)) =
+                        source_return
+                    {
+                        return Ok(Some(SharedCounterpartInfo {
+                            counterpart_tx_id: ct_id,
+                            counterpart_user_id: ct_user,
+                            counterpart_context_id: ct_ctx,
+                            counterpart_count: ct_count,
+                            counterpart_price_sign: if ct_price < 0 { -1 } else { 1 },
+                            counterpart_type: ct_type,
+                            friendship_id,
+                            friendship_policies: policies,
+                            local_description,
+                            local_count,
+                        }));
+                    }
+                }
+            }
+        }
+    }
+
+    // Case D: sender's loan parent EXCHANGE -> recipient's mirrored loan parent (which has its own Exchange child).
+    if local_type.is_none() && ref_id.is_none() {
+        let sender_friendship: Option<(i64, i64, i64, serde_json::Value)> = sqlx::query_as(
+            "SELECT DISTINCT f.id, f.user_id, f.friend_id, f.policies \
+             FROM entity_transactions et \
+             INNER JOIN entities e ON e.id = et.entity_id \
+             INNER JOIN friendships f ON f.id = e.friendship_id \
+             WHERE et.transactable_type = 'CashTransaction' \
+               AND et.transactable_id = $1 \
+               AND et.is_payer = true \
+               AND f.state = 'accepted' \
+             LIMIT 1",
+        )
+        .bind(local_tx_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+
+        if let Some((friendship_id, f_user_id, f_friend_id, policies)) = sender_friendship {
+            let friend_id = if f_user_id == local_user_id {
+                f_friend_id
+            } else {
+                f_user_id
+            };
+            let friend_ctx_id: Option<i64> = if let Some(sk) = scenario_key.as_deref() {
+                sqlx::query_scalar(
+                    "SELECT id FROM contexts WHERE user_id = $1 AND scenario_key::text = $2 LIMIT 1",
+                )
+                .bind(friend_id)
+                .bind(sk)
+                .fetch_optional(&mut **tx)
+                .await?
+            } else {
+                sqlx::query_scalar(
+                    "SELECT id FROM contexts WHERE user_id = $1 AND main = true LIMIT 1",
+                )
+                .bind(friend_id)
+                .fetch_optional(&mut **tx)
+                .await?
+            };
+            if let Some(f_ctx) = friend_ctx_id {
+                let friend_root: Option<(i64, i32, i32, Option<String>)> = sqlx::query_as(
+                    "SELECT ct.id, ct.cash_installments_count, ct.price, ct.cash_transaction_type \
+                     FROM cash_transactions ct \
+                     WHERE ct.user_id = $1 AND ct.context_id = $2 \
+                       AND ct.reference_transactable_type = 'CashTransaction' \
+                       AND ct.reference_transactable_id = $3 \
+                       AND EXISTS ( \
+                         SELECT 1 FROM cash_transactions ch \
+                         WHERE ch.user_id = $1 AND ch.context_id = $2 \
+                           AND ch.reference_transactable_type = 'CashTransaction' \
+                           AND ch.reference_transactable_id = ct.id \
+                           AND ch.cash_transaction_type = 'Exchange' \
+                       ) \
+                     LIMIT 1",
+                )
+                .bind(friend_id)
+                .bind(f_ctx)
+                .bind(local_tx_id)
+                .fetch_optional(&mut **tx)
+                .await?;
+                if let Some((ct_id, ct_count, ct_price, ct_type)) = friend_root {
                     return Ok(Some(SharedCounterpartInfo {
                         counterpart_tx_id: ct_id,
-                        counterpart_user_id: ct_user,
-                        counterpart_context_id: ct_ctx,
+                        counterpart_user_id: friend_id,
+                        counterpart_context_id: f_ctx,
                         counterpart_count: ct_count,
                         counterpart_price_sign: if ct_price < 0 { -1 } else { 1 },
                         counterpart_type: ct_type,
@@ -2327,6 +2452,7 @@ pub async fn transfer_multiple_cash_installments(
     Ok(Ok(usize::try_from(res.rows_affected()).unwrap_or(0)))
 }
 
+#[allow(clippy::too_many_lines)]
 pub async fn delete_cash_transaction(
     pool: &PgPool,
     user_id: i64,
@@ -2354,9 +2480,129 @@ pub async fn delete_cash_transaction(
 
     let mut tx = pool.begin().await?;
     let before_graph = snapshot_cash_tx_graph_tx(&mut tx, parent.id).await?;
-    let (before_cats, before_ents) =
+
+    let child_exchange_ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT DISTINCT id FROM cash_transactions \
+         WHERE user_id = $1 AND context_id = $2 \
+           AND id <> $3 \
+           AND ( \
+             (reference_transactable_type = 'CashTransaction' AND reference_transactable_id = $3 AND cash_transaction_type = 'Exchange') \
+             OR id IN ( \
+               SELECT ex.cash_transaction_id \
+               FROM exchanges ex \
+               INNER JOIN entity_transactions et ON et.id = ex.entity_transaction_id \
+               WHERE (et.transactable_type = 'CashTransaction' AND et.transactable_id = $3) \
+                  OR (et.transactable_type = 'LineItem' AND et.transactable_id IN ( \
+                      SELECT id FROM line_items WHERE transactable_type = 'CashTransaction' AND transactable_id = $3 \
+                  )) \
+             ) \
+           )",
+    )
+    .bind(user_id)
+    .bind(context_id)
+    .bind(parent.id)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let mut all_cats = std::collections::BTreeSet::new();
+    let mut all_ents = std::collections::BTreeSet::new();
+    let mut all_banks = std::collections::BTreeSet::new();
+    if let Some(bid) = parent.user_bank_account_id {
+        all_banks.insert(bid);
+    }
+    let (p_cats, p_ents) =
         collect_tx_allocation_ids_tx(&mut tx, "CashTransaction", parent.id).await?;
-    let before_bank = parent.user_bank_account_id;
+    all_cats.extend(p_cats);
+    all_ents.extend(p_ents);
+
+    for &cid in &child_exchange_ids {
+        let (c_cats, c_ents) = collect_tx_allocation_ids_tx(&mut tx, "CashTransaction", cid).await?;
+        all_cats.extend(c_cats);
+        all_ents.extend(c_ents);
+        let c_bank: Option<i64> = sqlx::query_scalar(
+            "SELECT user_bank_account_id FROM cash_transactions WHERE id = $1 AND user_id = $2",
+        )
+        .bind(cid)
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .flatten();
+        if let Some(bid) = c_bank {
+            all_banks.insert(bid);
+        }
+    }
+
+    let mut target_tx_ids = child_exchange_ids.clone();
+    target_tx_ids.push(parent.id);
+
+    sqlx::query(
+        "DELETE FROM exchanges \
+         WHERE cash_transaction_id = ANY($1) \
+            OR entity_transaction_id IN ( \
+              SELECT id FROM entity_transactions \
+              WHERE (transactable_type = 'CashTransaction' AND transactable_id = ANY($1)) \
+                 OR (transactable_type = 'LineItem' AND transactable_id IN ( \
+                     SELECT id FROM line_items WHERE transactable_type = 'CashTransaction' AND transactable_id = ANY($1) \
+                 )) \
+            )",
+    )
+    .bind(&target_tx_ids)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "DELETE FROM category_transactions \
+         WHERE transactable_type = 'LineItem' \
+           AND transactable_id IN (SELECT id FROM line_items WHERE transactable_type = 'CashTransaction' AND transactable_id = $1)",
+    )
+    .bind(parent.id)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "DELETE FROM entity_transactions \
+         WHERE transactable_type = 'LineItem' \
+           AND transactable_id IN (SELECT id FROM line_items WHERE transactable_type = 'CashTransaction' AND transactable_id = $1)",
+    )
+    .bind(parent.id)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "DELETE FROM line_items WHERE transactable_type = 'CashTransaction' AND transactable_id = $1",
+    )
+    .bind(parent.id)
+    .execute(&mut *tx)
+    .await?;
+
+    for &cid in &child_exchange_ids {
+        sqlx::query(
+            "DELETE FROM category_transactions WHERE transactable_type = 'CashTransaction' AND transactable_id = $1",
+        )
+        .bind(cid)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            "DELETE FROM entity_transactions WHERE transactable_type = 'CashTransaction' AND transactable_id = $1",
+        )
+        .bind(cid)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            "DELETE FROM installments WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $1",
+        )
+        .bind(cid)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query("DELETE FROM cash_transactions WHERE id = $1 AND user_id = $2")
+            .bind(cid)
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+    }
 
     sqlx::query(
         "DELETE FROM category_transactions WHERE transactable_type = 'CashTransaction' AND transactable_id = $1",
@@ -2385,9 +2631,11 @@ pub async fn delete_cash_transaction(
         .execute(&mut *tx)
         .await?;
 
+    let before_cats: Vec<i64> = all_cats.into_iter().collect();
+    let before_ents: Vec<i64> = all_ents.into_iter().collect();
     recalculate_context_balances_tx(&mut tx, context_id).await?;
     sync_category_and_entity_rollups_tx(&mut tx, user_id, &before_cats, &before_ents).await?;
-    if let Some(bid) = before_bank {
+    for bid in all_banks {
         sync_user_bank_account_counters_tx(&mut tx, bid).await?;
     }
     record_graph_diff_audit_tx(

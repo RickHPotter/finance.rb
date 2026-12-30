@@ -28,7 +28,7 @@ help:
 	@echo "  make desktop-publish     Upload dist/desktop/*/* to GitHub Release TAG=vX.Y.Z"
 	@echo ""
 	@echo "Deploy & Ops Targets:"
-	@echo "  make deploy-rust         Build/publish Linux + Windows + Android APK then deploy rust.30fev.com"
+	@echo "  make deploy-rust         Build/publish Linux + Windows + Android APK then deploy 30fev.com"
 	@echo "                           [RELEASE_MODE=new|amend] [RELEASE_TAG=vX.Y.Z] [API_URL=...] [SKIP_DESKTOP_RELEASE=1]"
 	@echo "  make deploy-homolog      Deploy Rails homolog environment"
 	@echo "  make kamal               Run Kamal for prod (CMD='logs')"

@@ -16,7 +16,7 @@ set +a
 
 if [[ "${1:-}" == "deploy" && "${SKIP_DESKTOP_RELEASE:-0}" != "1" ]]; then
   RELEASE_MODE="${RELEASE_MODE:-new}"
-  API_URL="${API_URL:-https://rust.30fev.com}"
+  API_URL="${API_URL:-https://30fev.com}"
   if [[ "${RELEASE_MODE}" == "amend" ]]; then
     echo "Amending latest GitHub Release${RELEASE_TAG:+ '${RELEASE_TAG}'} with local desktop installers + Android APK (set SKIP_DESKTOP_RELEASE=1 to skip)..."
     if [[ -n "${RELEASE_TAG:-}" ]]; then

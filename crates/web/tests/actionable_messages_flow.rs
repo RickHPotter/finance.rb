@@ -1532,3 +1532,242 @@ async fn actionable_message_refreshes_bank_account_rollups_on_create_update_and_
         .execute(&pool)
         .await;
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn toggling_unpaid_shared_loan_parent_mirrors_paid_state_to_recipient_parent() {
+    let config = test_config();
+    let pool = connect_pool(&config, PoolSettings::default())
+        .await
+        .expect("connect test postgres");
+    let seeded = seed_friends(&pool, &config.jwt_secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+    sqlx::query(
+        "UPDATE friendships SET policies = '{\"auto_accept_actionable_messages\": true}'::jsonb WHERE id = $1",
+    )
+    .bind(seeded.friendship_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let (_, bob_entity) = post_json(
+        &app,
+        "/api/v1/entities",
+        &seeded.alice_token,
+        serde_json::json!({ "entity_name": "Bob", "friendship_id": seeded.friendship_id }),
+    )
+    .await;
+    let bob_entity_id = bob_entity["id"].as_i64().unwrap();
+
+    // 1. Alice creates an UNPAID shared loan parent (+60000) with 1 return exchange (-60000).
+    let (create_status, alice_tx) = post_json(
+        &app,
+        "/api/v1/cash_transactions",
+        &seeded.alice_token,
+        serde_json::json!({
+            "description": "LOAN PARENT SYNC",
+            "date": "2026-12-27T23:44",
+            "price": 60000,
+            "installments_count": 1,
+            "paid": false,
+            "friend_notification_intent": "loan"
+        }),
+    )
+    .await;
+    assert_eq!(create_status, StatusCode::CREATED);
+    let alice_tx_id = alice_tx["transaction"]["id"].as_i64().unwrap();
+    let alice_inst_id = alice_tx["installments"][0]["id"].as_i64().unwrap();
+
+    let (ex_status, _) = post_json(
+        &app,
+        "/api/v1/entity_transactions",
+        &seeded.alice_token,
+        serde_json::json!({
+            "transactable_type": "CashTransaction",
+            "transactable_id": alice_tx_id,
+            "entity_id": bob_entity_id,
+            "price": 60000,
+            "price_to_be_returned": -60000,
+            "friend_notification_intent": "loan",
+            "exchanges": [
+                { "bound_type": "standalone", "exchange_type": "monetary", "price": -60000, "date": "2026-12-30T21:00" }
+            ]
+        }),
+    )
+    .await;
+    assert_eq!(ex_status, StatusCode::OK);
+
+    let (bob_parent_id, bob_parent_paid): (i64, bool) = sqlx::query_as(
+        "SELECT id, COALESCE(paid, false) FROM cash_transactions \
+         WHERE user_id = $1 AND reference_transactable_type = 'CashTransaction' \
+           AND reference_transactable_id = $2 LIMIT 1",
+    )
+    .bind(seeded.bob_id)
+    .bind(alice_tx_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(!bob_parent_paid);
+
+    // 2. Alice toggles paid on her loan parent installment -> Bob's loan parent becomes paid
+    //    and an actionable message is emitted for Alice's update.
+    let msg_count_before: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM messages WHERE user_id = $1",
+    )
+    .bind(seeded.alice_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let toggle_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!(
+                    "/api/v1/cash_transactions/{alice_tx_id}/installments/{alice_inst_id}/toggle_paid"
+                ))
+                .header(AUTHORIZATION, format!("Bearer {}", seeded.alice_token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(toggle_resp.status(), StatusCode::OK);
+
+    let bob_parent_paid_after: bool = sqlx::query_scalar(
+        "SELECT COALESCE(paid, false) FROM cash_transactions WHERE id = $1",
+    )
+    .bind(bob_parent_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        bob_parent_paid_after,
+        "recipient loan parent paid state should sync from sender loan parent toggle"
+    );
+
+    let bob_inst_paid_after: bool = sqlx::query_scalar(
+        "SELECT COALESCE(paid, false) FROM installments \
+         WHERE installment_type = 'CashInstallment' AND cash_transaction_id = $1 LIMIT 1",
+    )
+    .bind(bob_parent_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(bob_inst_paid_after);
+
+    let msg_count_after: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM messages WHERE user_id = $1",
+    )
+    .bind(seeded.alice_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        msg_count_after > msg_count_before,
+        "toggling sender loan parent paid state should emit an actionable message"
+    );
+
+    cleanup(&pool, &[seeded.alice_id, seeded.bob_id]).await;
+}
+
+#[tokio::test]
+async fn delete_cash_transaction_with_exchange_child_succeeds_without_fk_error() {
+    let config = test_config();
+    let pool = connect_pool(&config, PoolSettings::default())
+        .await
+        .expect("connect test postgres");
+    let seeded = seed_friends(&pool, &config.jwt_secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+    sqlx::query(
+        "UPDATE friendships SET policies = '{\"auto_accept_actionable_messages\": true}'::jsonb WHERE id = $1",
+    )
+    .bind(seeded.friendship_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let (_, bob_entity) = post_json(
+        &app,
+        "/api/v1/entities",
+        &seeded.alice_token,
+        serde_json::json!({ "entity_name": "Bob", "friendship_id": seeded.friendship_id }),
+    )
+    .await;
+    let bob_entity_id = bob_entity["id"].as_i64().unwrap();
+
+    let (create_status, alice_tx) = post_json(
+        &app,
+        "/api/v1/cash_transactions",
+        &seeded.alice_token,
+        serde_json::json!({
+            "description": "DELETE WITH EXCHANGE",
+            "date": "2026-12-27T23:44",
+            "price": 60000,
+            "installments_count": 1,
+            "paid": true,
+            "friend_notification_intent": "loan"
+        }),
+    )
+    .await;
+    assert_eq!(create_status, StatusCode::CREATED);
+    let alice_tx_id = alice_tx["transaction"]["id"].as_i64().unwrap();
+
+    let (ex_status, _) = post_json(
+        &app,
+        "/api/v1/entity_transactions",
+        &seeded.alice_token,
+        serde_json::json!({
+            "transactable_type": "CashTransaction",
+            "transactable_id": alice_tx_id,
+            "entity_id": bob_entity_id,
+            "price": 60000,
+            "price_to_be_returned": -60000,
+            "friend_notification_intent": "loan",
+            "exchanges": [
+                { "bound_type": "standalone", "exchange_type": "monetary", "price": -60000, "date": "2026-12-30T21:00" }
+            ]
+        }),
+    )
+    .await;
+    assert_eq!(ex_status, StatusCode::OK);
+
+    let child_id: i64 = sqlx::query_scalar(
+        "SELECT id FROM cash_transactions \
+         WHERE user_id = $1 AND reference_transactable_type = 'CashTransaction' \
+           AND reference_transactable_id = $2 AND cash_transaction_type = 'Exchange' LIMIT 1",
+    )
+    .bind(seeded.alice_id)
+    .bind(alice_tx_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let del_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!(
+                    "/api/v1/cash_transactions/{alice_tx_id}?historical_correction_confirmation=true"
+                ))
+                .header(AUTHORIZATION, format!("Bearer {}", seeded.alice_token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del_resp.status(), StatusCode::NO_CONTENT);
+
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM cash_transactions WHERE id = ANY($1)",
+    )
+    .bind(vec![alice_tx_id, child_id])
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(remaining, 0);
+
+    cleanup(&pool, &[seeded.alice_id, seeded.bob_id]).await;
+}

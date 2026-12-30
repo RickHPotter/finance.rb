@@ -449,6 +449,7 @@ fn build_cors_layer(config: &AppConfig) -> CorsLayer {
                 "https://homolog.30fev.com",
                 "tauri://localhost",
                 "http://tauri.localhost",
+                "https://tauri.localhost",
             ]
             .into_iter()
             .map(|origin| origin.parse().expect("valid static origin"))

@@ -506,7 +506,7 @@ publish_github_release() {
     local to_append=""
     while IFS= read -r line; do
       [[ -z "${line}" ]] && continue
-      if ! printf '%s\n' "${existing_body}" | grep -Fqx "${line}"; then
+      if ! printf '%s\n' "${existing_body}" | grep -Fqx -- "${line}"; then
         to_append+="${line}"$'\n'
       fi
     done <<< "${new_lines}"

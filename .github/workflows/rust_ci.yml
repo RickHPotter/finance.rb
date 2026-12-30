@@ -9,7 +9,7 @@ on:
       api_base_url:
         description: "Backend API base URL baked into the desktop bundle"
         required: false
-        default: "https://rust.30fev.com"
+        default: "https://30fev.com"
         type: string
       release_tag:
         description: "GitHub Release tag (defaults to desktop-build-<run_number>)"
@@ -202,7 +202,7 @@ jobs:
 
       - name: Build Tauri bundles
         env:
-          VITE_API_BASE_URL: ${{ inputs.api_base_url || 'https://rust.30fev.com' }}
+          VITE_API_BASE_URL: ${{ inputs.api_base_url || 'https://30fev.com' }}
         run: cargo tauri build
 
       - name: Upload desktop installers
