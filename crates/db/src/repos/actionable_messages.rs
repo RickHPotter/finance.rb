@@ -985,7 +985,7 @@ async fn upsert_counterpart_tx(
         |i| i.date,
     );
     let inst_count = i32::try_from(installments.len().max(1)).unwrap_or(1);
-    let (cash_id, was_existing) = upsert_counterpart_cash_header_tx(
+    let (cash_id, was_existing, swapped_old_cats) = upsert_counterpart_cash_header_tx(
         tx,
         msg,
         actor_id,
@@ -996,6 +996,7 @@ async fn upsert_counterpart_tx(
         inst_count,
         false,
         None,
+        "BORROW RETURN",
     )
     .await?;
 
@@ -1073,7 +1074,7 @@ async fn upsert_counterpart_tx(
     .await?;
 
     let _ = ensure_non_payer_friend_entity_tx(tx, msg.friendship_id, actor_id, cash_id).await?;
-    sync_cash_tx_rollups_tx(tx, actor_id, cash_id, &[], &[], &[]).await?;
+    sync_cash_tx_rollups_tx(tx, actor_id, cash_id, &swapped_old_cats, &[], &[]).await?;
 
     Ok(Some(cash_id))
 }
@@ -1109,7 +1110,7 @@ async fn upsert_counterpart_loan_graph_tx(
         });
     let parent_paid = replay["parent_paid"].as_bool().unwrap_or(false);
 
-    let (loan_cash_id, was_existing) = upsert_counterpart_cash_header_tx(
+    let (loan_cash_id, was_existing, swapped_old_cats) = upsert_counterpart_cash_header_tx(
         tx,
         msg,
         actor_id,
@@ -1120,6 +1121,7 @@ async fn upsert_counterpart_loan_graph_tx(
         1,
         parent_paid,
         None,
+        "EXCHANGE",
     )
     .await?;
 
@@ -1161,7 +1163,7 @@ async fn upsert_counterpart_loan_graph_tx(
         .await?;
     }
 
-    sync_cash_tx_rollups_tx(tx, actor_id, loan_cash_id, &[], &[], &[]).await?;
+    sync_cash_tx_rollups_tx(tx, actor_id, loan_cash_id, &swapped_old_cats, &[], &[]).await?;
 
     Ok(loan_cash_id)
 }
@@ -1428,7 +1430,8 @@ async fn upsert_counterpart_cash_header_tx(
     inst_count: i32,
     paid: bool,
     cash_transaction_type: Option<&str>,
-) -> Result<(i64, bool), DbError> {
+    expected_category: &str,
+) -> Result<(i64, bool, Vec<i64>), DbError> {
 
     let direct_existing_id: Option<i64> = if let (Some(rt), Some(rid)) = (
         msg.reference_transactable_type.as_deref(),
@@ -1496,7 +1499,49 @@ async fn upsert_counterpart_cash_header_tx(
         .bind(cid)
         .execute(&mut **tx)
         .await?;
-        return Ok((cid, true));
+
+        let opposite_category = if expected_category.eq_ignore_ascii_case("BORROW RETURN") {
+            "EXCHANGE"
+        } else {
+            "BORROW RETURN"
+        };
+        let old_cat_ids: Vec<i64> = sqlx::query_scalar(
+            "SELECT ct.category_id FROM category_transactions ct \
+             INNER JOIN categories c ON c.id = ct.category_id \
+             WHERE ct.transactable_type = 'CashTransaction' AND ct.transactable_id = $1 \
+               AND UPPER(c.category_name) = $2",
+        )
+        .bind(cid)
+        .bind(opposite_category)
+        .fetch_all(&mut **tx)
+        .await?;
+        if !old_cat_ids.is_empty() {
+            sqlx::query(
+                "DELETE FROM category_transactions \
+                 WHERE transactable_type = 'CashTransaction' AND transactable_id = $1 \
+                   AND category_id = ANY($2)",
+            )
+            .bind(cid)
+            .bind(&old_cat_ids)
+            .execute(&mut **tx)
+            .await?;
+            let target_cat_id = if expected_category.eq_ignore_ascii_case("BORROW RETURN") {
+                ensure_borrow_return_category_tx(tx, actor_id).await?
+            } else {
+                ensure_exchange_category_tx(tx, actor_id).await?
+            };
+            sqlx::query(
+                "INSERT INTO category_transactions \
+                    (category_id, transactable_type, transactable_id, created_at, updated_at) \
+                 VALUES ($1, 'CashTransaction', $2, NOW(), NOW()) \
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(target_cat_id)
+            .bind(cid)
+            .execute(&mut **tx)
+            .await?;
+        }
+        return Ok((cid, true, old_cat_ids));
     }
 
     let default_bank_account_id: Option<i64> = sqlx::query_scalar(
@@ -1532,7 +1577,11 @@ async fn upsert_counterpart_cash_header_tx(
     .fetch_one(&mut **tx)
     .await?;
 
-    let cat_id = ensure_exchange_category_tx(tx, actor_id).await?;
+    let cat_id = if expected_category.eq_ignore_ascii_case("BORROW RETURN") {
+        ensure_borrow_return_category_tx(tx, actor_id).await?
+    } else {
+        ensure_exchange_category_tx(tx, actor_id).await?
+    };
     sqlx::query(
         "INSERT INTO category_transactions \
             (category_id, transactable_type, transactable_id, created_at, updated_at) \
@@ -1542,7 +1591,7 @@ async fn upsert_counterpart_cash_header_tx(
     .bind(new_id)
     .execute(&mut **tx)
     .await?;
-    Ok((new_id, false))
+    Ok((new_id, false, Vec::new()))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2073,13 +2122,20 @@ async fn ensure_exchange_category_tx(
     ensure_named_category_tx(tx, user_id, "EXCHANGE").await
 }
 
+async fn ensure_borrow_return_category_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: i64,
+) -> Result<i64, DbError> {
+    ensure_named_category_tx(tx, user_id, "BORROW RETURN").await
+}
+
 async fn ensure_named_category_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: i64,
     name: &str,
 ) -> Result<i64, DbError> {
     if let Some(id) = sqlx::query_scalar::<_, i64>(
-        "SELECT id FROM categories WHERE user_id = $1 AND category_name = $2 LIMIT 1",
+        "SELECT id FROM categories WHERE user_id = $1 AND UPPER(category_name) = UPPER($2) LIMIT 1",
     )
     .bind(user_id)
     .bind(name)
