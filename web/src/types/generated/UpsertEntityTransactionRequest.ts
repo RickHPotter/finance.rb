@@ -2,4 +2,4 @@
 import type { Cents } from "./Cents";
 import type { ExchangeInputDto } from "./ExchangeInputDto";
 
-export type UpsertEntityTransactionRequest = { transactable_type: string, transactable_id: number, entity_id: number, price: Cents, price_to_be_returned: Cents, exchanges: Array<ExchangeInputDto>, historical_correction_confirmation?: boolean, };
+export type UpsertEntityTransactionRequest = { transactable_type: string, transactable_id: number, entity_id: number, price: Cents, price_to_be_returned: Cents, exchanges: Array<ExchangeInputDto>, historical_correction_confirmation?: boolean, friend_notification_intent?: string, };

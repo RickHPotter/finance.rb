@@ -316,7 +316,6 @@ export function CashTransactionsPage({
   const [payFromSingleRow, setPayFromSingleRow] = useState(false);
   const [payDate, setPayDate] = useState(() => todayIsoDate());
   const [payAmountCents, setPayAmountCents] = useState(0);
-  const [splitInstallmentId, setSplitInstallmentId] = useState("");
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [transferReferenceDate, setTransferReferenceDate] = useState(() => {
     const now = new Date();
@@ -326,7 +325,42 @@ export function CashTransactionsPage({
 
   // Form state (#new / #edit / #duplicate)
   const formRef = useRef<HTMLFormElement | null>(null);
-  const [formAccountId, setFormAccountId] = useState(initialParams.accountId);
+  const defaultCashAccountId =
+    view === "new" &&
+    initialParams.duplicateFrom === undefined &&
+    !initialParams.accountId &&
+    me?.preference?.default_cash_transaction_user_bank_account_id
+      ? String(me.preference.default_cash_transaction_user_bank_account_id)
+      : "";
+  const [formAccountId, setFormAccountId] = useState(
+    initialParams.accountId || defaultCashAccountId,
+  );
+  const appliedDefaultAccountRef = useRef(Boolean(defaultCashAccountId));
+  useEffect(() => {
+    if (view !== "new") {
+      appliedDefaultAccountRef.current = false;
+      return;
+    }
+    if (
+      initialParams.duplicateFrom !== undefined ||
+      initialParams.accountId ||
+      appliedDefaultAccountRef.current
+    ) {
+      return;
+    }
+    const prefId = me?.preference?.default_cash_transaction_user_bank_account_id;
+    if (!prefId) return;
+    if (!formAccountId) {
+      setFormAccountId(String(prefId));
+    }
+    appliedDefaultAccountRef.current = true;
+  }, [
+    view,
+    initialParams.duplicateFrom,
+    initialParams.accountId,
+    me?.preference?.default_cash_transaction_user_bank_account_id,
+    formAccountId,
+  ]);
   const [description, setDescription] = useState("");
   const [comment, setComment] = useState("");
   const [date, setDate] = useState(() => currentDateTimeLocal());
@@ -354,11 +388,13 @@ export function CashTransactionsPage({
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [continueChain, setContinueChain] = useState(false);
   const [chainRecordIds, setChainRecordIds] = useState<number[]>([]);
+  const [friendNotificationIntent, setFriendNotificationIntent] = useState<"loan" | "reimbursement">("loan");
   const [editDeleteOpen, setEditDeleteOpen] = useState(false);
   const [deletingAttachmentId, setDeletingAttachmentId] = useState<number | null>(null);
   const [appliedFiscalDraftId, setAppliedFiscalDraftId] = useState<number | null>(null);
   const [activeFiscalDraft, setActiveFiscalDraft] = useState<FiscalDraftPrefill | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const hydratedDetailKeyRef = useRef<string | null>(null);
 
   const searchUrlKey = urlSearch ?? (typeof window !== "undefined" ? window.location.search : "");
   const fiscalDraftIdParam = view === "new" ? readFiscalDraftIdFromSearch(searchUrlKey) : null;
@@ -473,6 +509,7 @@ export function CashTransactionsPage({
 
   useEffect(() => {
     if (view === "new" && initialParams.duplicateFrom === undefined) {
+      hydratedDetailKeyRef.current = null;
       setSplitMode(false);
       setDraftLineItems([]);
       setDraftExchanges({});
@@ -481,24 +518,31 @@ export function CashTransactionsPage({
       setInstallmentPeriodOverrides({});
       setDraftInstallmentPaidOverrides({});
       setPendingFiles([]);
+      setFriendNotificationIntent("loan");
     }
   }, [view, initialParams.duplicateFrom]);
 
   useEffect(() => {
     if (!detailQuery.data) return;
     if (view === "edit" || (view === "new" && initialParams.duplicateFrom !== undefined)) {
+      const hydrationKey = `${view}:${transactionId ?? initialParams.duplicateFrom ?? ""}`;
+      if (hydratedDetailKeyRef.current === hydrationKey) return;
+      hydratedDetailKeyRef.current = hydrationKey;
       const tx = detailQuery.data.transaction;
       setFormAccountId(tx.user_bank_account_id ? String(tx.user_bank_account_id) : "");
       setDescription(tx.description);
       setComment(tx.comment ?? "");
-      setDate(view === "edit" ? tx.date : currentDateTimeLocal());
+      setDate(tx.date);
       setPriceCents(tx.price);
       setInstallmentsCount(String(tx.cash_installments_count));
       setFormCategoryIds(detailQuery.data.categories.map((c) => String(c.id)));
       setFormEntityIds(detailQuery.data.entities.map((e) => String(e.id)));
+      setFriendNotificationIntent(
+        tx.friend_notification_intent === "reimbursement" ? "reimbursement" : "loan",
+      );
       setConfirmPaidHistory(tx.paid);
     }
-  }, [detailQuery.data, view, initialParams.duplicateFrom]);
+  }, [detailQuery.data, view, transactionId, initialParams.duplicateFrom]);
 
   useEffect(() => {
     const items = showLineItemsQuery.data?.line_items ?? [];
@@ -531,7 +575,7 @@ export function CashTransactionsPage({
                       exchange_type:
                         ex.exchange_type === "non_monetary" ? "non_monetary" : "monetary",
                       price: ex.price,
-                      date: ex.date.split("T")[0] || ex.date,
+                      date: ex.date,
                       month: ex.month,
                       year: ex.year,
                       paid: isDuplicateHydration ? false : Boolean(ex.cash_transaction_paid),
@@ -565,11 +609,15 @@ export function CashTransactionsPage({
             loan_return_percentage: et.loan_return_percentage,
             default_bound_type: firstBound,
             default_exchange_type: firstType,
+            friend_notification_intent:
+              detailQuery.data?.transaction.friend_notification_intent === "reimbursement"
+                ? "reimbursement"
+                : "loan",
             exchanges: et.exchanges.map((ex) => ({
               bound_type: ex.bound_type === "card_bound" ? "card_bound" : "standalone",
               exchange_type: ex.exchange_type === "non_monetary" ? "non_monetary" : "monetary",
               price: ex.price,
-              date: ex.date.split("T")[0] || ex.date,
+              date: ex.date,
               month: ex.month,
               year: ex.year,
               paid: isDuplicateHydration ? false : Boolean(ex.cash_transaction_paid),
@@ -898,6 +946,48 @@ export function CashTransactionsPage({
         ...(isEditSubmit ? {} : { paid: inst.paid }),
       }));
 
+      const hasSelectedFriendEntity = formEntityIds.some((eid) => {
+        const ent = entities.find((e) => String(e.id) === eid);
+        return Boolean(ent && ent.friendship_id !== null);
+      });
+      const hasExchangeCategorySelected = formCategoryIds.some((cid) => {
+        const cat = categories.find((c) => String(c.id) === cid);
+        return Boolean(cat && cat.built_in && cat.category_name.toUpperCase() === "EXCHANGE");
+      });
+      const hasDraftedExchange = Object.values(draftExchanges).some(
+        (ex) => ex.exchanges.length > 0 || ex.price_to_be_returned !== 0,
+      );
+      const editCategoryNamesForSubmit = new Set(
+        (detailQuery.data?.categories ?? []).map((c) => c.category_name.toUpperCase()),
+      );
+      const editTxTypeForSubmit = detailQuery.data?.transaction.cash_transaction_type;
+      const isSpecialEditSubmit =
+        isEditSubmit &&
+        (editCategoryNamesForSubmit.has("CARD PAYMENT") ||
+          editCategoryNamesForSubmit.has("CARD ADVANCE") ||
+          editCategoryNamesForSubmit.has("EXCHANGE RETURN") ||
+          editTxTypeForSubmit === "CardInstallment" ||
+          editTxTypeForSubmit === "card_payment" ||
+          editTxTypeForSubmit === "CardTransaction" ||
+          editTxTypeForSubmit === "card_advance" ||
+          editTxTypeForSubmit === "Exchange" ||
+          editTxTypeForSubmit === "exchange_return");
+      const firstFriendIntent = parsedEntities
+        .map((entId) => {
+          const ent = entities.find((e) => e.id === entId);
+          return ent && ent.friendship_id !== null
+            ? draftExchanges[entId]?.friend_notification_intent
+            : undefined;
+        })
+        .find((v): v is "loan" | "reimbursement" => v === "loan" || v === "reimbursement");
+      const sendFriendIntent =
+        !splitMode &&
+        !isSpecialEditSubmit &&
+        hasSelectedFriendEntity &&
+        (hasDraftedExchange || hasExchangeCategorySelected)
+          ? (firstFriendIntent ?? friendNotificationIntent)
+          : null;
+
       const res =
         isEditSubmit
           ? await updateCashTransactionApi(transactionId, {
@@ -910,6 +1000,7 @@ export function CashTransactionsPage({
               entity_ids: parsedEntities,
               historical_correction_confirmation: confirmPaidHistory,
               installments: installmentPayload,
+              ...(sendFriendIntent ? { friend_notification_intent: sendFriendIntent } : {}),
             })
           : await createCashTransactionApi({
               description: description.trim(),
@@ -924,6 +1015,7 @@ export function CashTransactionsPage({
               category_ids: parsedCategories,
               entity_ids: parsedEntities,
               installments: installmentPayload,
+              ...(sendFriendIntent ? { friend_notification_intent: sendFriendIntent } : {}),
             });
 
       const txId = res.transaction.id;
@@ -966,6 +1058,11 @@ export function CashTransactionsPage({
         for (const entId of parsedEntities) {
           const ex = draftExchanges[entId];
           if (ex && (ex.exchanges.length > 0 || ex.price_to_be_returned !== 0)) {
+            const ent = entities.find((e) => e.id === entId);
+            const entIntent =
+              ent && ent.friendship_id !== null
+                ? (ex.friend_notification_intent ?? sendFriendIntent ?? undefined)
+                : undefined;
             await upsertEntityTransactionApi({
               transactable_type: "CashTransaction",
               transactable_id: txId,
@@ -981,6 +1078,7 @@ export function CashTransactionsPage({
                 year: row.year,
               })),
               historical_correction_confirmation: confirmPaidHistory,
+              ...(entIntent ? { friend_notification_intent: entIntent } : {}),
             });
           }
         }
@@ -1052,7 +1150,11 @@ export function CashTransactionsPage({
       }
 
       setChainRecordIds([]);
-      navigate(formAccountId ? `/cash?user_bank_account_id=${formAccountId}` : "/cash");
+      navigate(
+        initialParams.accountId
+          ? `/cash?user_bank_account_id=${initialParams.accountId}`
+          : "/cash",
+      );
     },
     onError: handleApiError,
   });
@@ -1095,16 +1197,15 @@ export function CashTransactionsPage({
   });
 
   const bulkPayMultipleMutation = useMutation({
-    mutationFn: () =>
-      payMultipleCashInstallmentsApi({
+    mutationFn: () => {
+      const isMulti = selectedRows.length > 1;
+      return payMultipleCashInstallmentsApi({
         installment_ids: checkedInstallmentIds,
         date: payDate,
-        price_cents: payAmountCents,
-        split_installment_id:
-          selectedRows.length > 1 && splitInstallmentId
-            ? Number(splitInstallmentId)
-            : undefined,
-      }),
+        price_cents: isMulti ? selectedSumCents : payAmountCents,
+        split_installment_id: undefined,
+      });
+    },
     onSuccess: async () => {
       setErrorText(null);
       setPayModalOpen(false);
@@ -1235,7 +1336,9 @@ export function CashTransactionsPage({
     const isEdit = view === "edit";
     const isDuplicate = !isEdit && initialParams.duplicateFrom !== undefined;
     const formMode = isEdit ? "edit" : isDuplicate ? "duplicate" : "new";
-    const backHref = formAccountId ? `/cash?user_bank_account_id=${formAccountId}` : "/cash";
+    const backHref = initialParams.accountId
+      ? `/cash?user_bank_account_id=${initialParams.accountId}`
+      : "/cash";
 
     const editTx = detailQuery.data?.transaction;
     const txType = editTx?.cash_transaction_type;
@@ -3005,9 +3108,6 @@ export function CashTransactionsPage({
           setPayFromSingleRow(false);
           setPayDate(currentDateTimeLocal());
           setPayAmountCents(selectedSumCents);
-          setSplitInstallmentId(
-            selectedRows[0] ? String(selectedRows[0].installment_id) : "",
-          );
           setPayModalOpen(true);
         }}
         onOpenTransferModal={() => {
@@ -3175,7 +3275,6 @@ export function CashTransactionsPage({
                                     setPayFromSingleRow(true);
                                     setPayDate(currentDateTimeLocal());
                                     setPayAmountCents(row.price);
-                                    setSplitInstallmentId(String(row.installment_id));
                                     setPayModalOpen(true);
                                   }
                                 }}
@@ -3397,7 +3496,6 @@ export function CashTransactionsPage({
                                     setPayFromSingleRow(true);
                                     setPayDate(currentDateTimeLocal());
                                     setPayAmountCents(row.price);
-                                    setSplitInstallmentId(String(row.installment_id));
                                     setPayModalOpen(true);
                                   }
                                 }}
@@ -3487,41 +3585,40 @@ export function CashTransactionsPage({
             bulkPayMultipleMutation.mutate();
           }}
         >
-          <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold">
-                {isPt ? "Total selecionado" : "Selected total"}
-              </span>
-              <span className="font-mono font-bold">
-                {formatCents(selectedSumCents, intlLocale)}
-              </span>
-            </div>
-          </div>
+          {(() => {
+            const isMultiPay = selectedRows.length > 1;
+            return (
+              <>
+                <div className="space-y-1 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold">
+                      {isPt ? "Total selecionado" : "Selected total"}
+                    </span>
+                    <span className="font-mono font-bold">
+                      {formatCents(selectedSumCents, intlLocale)}
+                    </span>
+                  </div>
+                  {isMultiPay && (
+                    <p className="text-muted-foreground">
+                      {isPt
+                        ? `${selectedRows.length} parcelas serão pagas integralmente. Apenas data e hora podem ser alteradas.`
+                        : `${selectedRows.length} installments will be paid in full. Only date and time can be changed.`}
+                    </p>
+                  )}
+                </div>
 
-          <CurrencyInput
-            id="bulk-pay-amount"
-            label={t.amountLabel}
-            valueCents={payAmountCents}
-            onChangeCents={setPayAmountCents}
-            forceExpense={selectedSumCents < 0}
-            forceIncome={selectedSumCents > 0}
-          />
-
-          {selectedRows.length > 1 && payAmountCents !== selectedSumCents && (
-            <div className="space-y-1">
-              <Label>{isPt ? "Parcela para dividir" : "Installment to split"}</Label>
-              <Select
-                ariaLabel={isPt ? "Parcela para dividir" : "Installment to split"}
-                value={splitInstallmentId}
-                onValueChange={setSplitInstallmentId}
-                portal
-                options={selectedRows.map((r) => ({
-                  value: String(r.installment_id),
-                  label: `${r.description} (${formatCents(r.price, intlLocale)})`,
-                }))}
-              />
-            </div>
-          )}
+                <CurrencyInput
+                  id="bulk-pay-amount"
+                  label={t.amountLabel}
+                  valueCents={isMultiPay ? selectedSumCents : payAmountCents}
+                  onChangeCents={setPayAmountCents}
+                  disabled={isMultiPay}
+                  forceExpense={selectedSumCents < 0}
+                  forceIncome={selectedSumCents > 0}
+                />
+              </>
+            );
+          })()}
 
           <DatetimePickerInput
             id="bulk-pay-date"

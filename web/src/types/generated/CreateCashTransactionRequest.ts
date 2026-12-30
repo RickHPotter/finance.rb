@@ -2,4 +2,4 @@
 import type { CashInstallmentMutationRequest } from "./CashInstallmentMutationRequest";
 import type { Cents } from "./Cents";
 
-export type CreateCashTransactionRequest = { description: string, comment?: string, date: string, price: Cents, installments_count?: number, paid?: boolean, user_bank_account_id?: number | null, category_ids?: number[], entity_ids?: number[], reference_month_year?: string, installments?: CashInstallmentMutationRequest[], };
+export type CreateCashTransactionRequest = { description: string, comment?: string, date: string, price: Cents, installments_count?: number, paid?: boolean, user_bank_account_id?: number | null, category_ids?: number[], entity_ids?: number[], reference_month_year?: string, installments?: CashInstallmentMutationRequest[], friend_notification_intent?: string | null, };

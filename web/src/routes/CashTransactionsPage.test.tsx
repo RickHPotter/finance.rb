@@ -915,4 +915,250 @@ describe("CashTransactionsPage", () => {
       window.matchMedia = originalMatchMedia;
     }
   });
+
+  it("pre-selects default_cash_transaction_user_bank_account_id on /cash/new when URL has no account param", async () => {
+    setAccessToken("test-token");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/auth/me")) {
+        return jsonResp({
+          user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
+          profile: {
+            display_name: "Alice",
+            first_name: "Alice",
+            last_name: null,
+            locale: "en",
+            timezone: "UTC",
+            sex: "not_specified",
+          },
+          preference: {
+            theme: "light",
+            landing_page: "cash",
+            row_color_mode: "row_coloured",
+            default_cash_transaction_date_order: "cash_transaction_date",
+            default_cash_transaction_user_bank_account_id: 3,
+          },
+          active_context: null,
+        });
+      }
+      if (url.includes("/api/v1/user_bank_accounts")) {
+        return jsonResp([
+          {
+            id: 3,
+            bank_id: 1,
+            name: "Checking",
+            bank_name: "Nubank",
+            agency_number: "0001",
+            account_number: "12345-6",
+            balance: 250000,
+            active: true,
+            cash_transactions_count: 2,
+            income_total: 0,
+            outcome_total: -120000,
+            cash_transactions_total: -120000,
+          },
+          {
+            id: 5,
+            bank_id: 2,
+            name: "Savings",
+            bank_name: "Inter",
+            agency_number: "0001",
+            account_number: "99999-9",
+            balance: 100000,
+            active: true,
+            cash_transactions_count: 0,
+            income_total: 0,
+            outcome_total: 0,
+            cash_transactions_total: 0,
+          },
+        ]);
+      }
+      if (url.includes("/api/v1/categories")) return jsonResp([]);
+      if (url.includes("/api/v1/entities")) return jsonResp([]);
+      if (url.includes("/api/v1/budgets")) return jsonResp([]);
+      return jsonResp({});
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <CashTransactionsPage view="new" urlSearch="" />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("combobox", { name: /bank account/i })).toHaveTextContent("Checking");
+    });
+    expect(screen.getByRole("link", { name: /back/i })).toHaveAttribute("href", "/cash");
+    unmount();
+
+    const queryClient2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient2}>
+        <AuthProvider>
+          <CashTransactionsPage view="new" urlSearch="?user_bank_account_id=5" />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("combobox", { name: /bank account/i })).toHaveTextContent("Savings");
+    });
+    expect(screen.getByRole("link", { name: /back/i })).toHaveAttribute(
+      "href",
+      "/cash?user_bank_account_id=5",
+    );
+  });
+
+  it("disables amount and shows full-payment hint when paying multiple installments", async () => {
+    setAccessToken("test-token");
+    let capturedPayPayload: Record<string, unknown> | null = null;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/auth/me")) {
+        return jsonResp({
+          user: { id: 1, public_id: "u1", email: "a@b.com", admin: false },
+          profile: {
+            display_name: "Alice",
+            first_name: "Alice",
+            last_name: null,
+            locale: "en",
+            timezone: "UTC",
+            sex: "not_specified",
+          },
+          preference: {
+            theme: "light",
+            landing_page: "cash",
+            row_color_mode: "none",
+            default_cash_transaction_date_order: "cash_transaction_date",
+          },
+          active_context: null,
+        });
+      }
+      if (url.includes("/api/v1/cash_installments/pay_multiple") && init?.method === "POST") {
+        capturedPayPayload = JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>;
+        return jsonResp({ updated_count: 2 });
+      }
+      if (url.includes("/api/v1/cash_installments")) {
+        return jsonResp({
+          rows: [
+            {
+              installment_id: 301,
+              cash_transaction_id: 50,
+              user_bank_account_id: 3,
+              user_bank_account_name: "Nubank",
+              user_card_id: null,
+              cash_transaction_type: "Exchange",
+              description: "Loan Return A",
+              comment: null,
+              installment_date: "2027-02-10",
+              installment_time: "09:00",
+              transaction_date: "2027-02-10",
+              month: 2,
+              year: 2027,
+              number: 1,
+              cash_installments_count: 2,
+              price: -2500,
+              transaction_price: -7500,
+              balance: 0,
+              paid: false,
+              transaction_paid: false,
+              order_id: 1,
+              investment_type_id: null,
+              can_be_destroyed: true,
+              categories: [],
+              entities: [],
+              line_items: [],
+              attachments_count: 0,
+            },
+            {
+              installment_id: 302,
+              cash_transaction_id: 50,
+              user_bank_account_id: 3,
+              user_bank_account_name: "Nubank",
+              user_card_id: null,
+              cash_transaction_type: "Exchange",
+              description: "Loan Return B",
+              comment: null,
+              installment_date: "2027-03-10",
+              installment_time: "09:00",
+              transaction_date: "2027-03-10",
+              month: 3,
+              year: 2027,
+              number: 2,
+              cash_installments_count: 2,
+              price: -5000,
+              transaction_price: -7500,
+              balance: 0,
+              paid: false,
+              transaction_paid: false,
+              order_id: 2,
+              investment_type_id: null,
+              can_be_destroyed: true,
+              categories: [],
+              entities: [],
+              line_items: [],
+              attachments_count: 0,
+            },
+          ],
+          active_month_years: [202702, 202703],
+          period_counts: [
+            { year: 2027, month: 2, count: 1 },
+            { year: 2027, month: 3, count: 1 },
+          ],
+          budgets: [],
+          total_cents: -7500,
+        });
+      }
+      if (url.includes("/api/v1/user_bank_accounts")) return jsonResp([]);
+      if (url.includes("/api/v1/categories")) return jsonResp([]);
+      if (url.includes("/api/v1/entities")) return jsonResp([]);
+      if (url.includes("/api/v1/subscriptions")) return jsonResp([]);
+      return jsonResp({});
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <CashTransactionsPage urlSearch="?all_month_years=true" />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Loan Return A")).toBeInTheDocument();
+      expect(screen.getByText("Loan Return B")).toBeInTheDocument();
+    });
+
+    const checkboxA = screen.getByLabelText("Select Loan Return A 1/2");
+    const checkboxB = screen.getByLabelText("Select Loan Return B 2/2");
+    fireEvent.click(checkboxA);
+    fireEvent.click(checkboxB);
+
+    const bulkPayBtn = await screen.findByRole("button", { name: /^pay$/i });
+    fireEvent.click(bulkPayBtn);
+
+    const amountInput = await screen.findByLabelText(/amount/i);
+    expect(amountInput).toBeDisabled();
+    expect(amountInput).toHaveValue("75.00");
+    expect(
+      screen.getByText("2 installments will be paid in full. Only date and time can be changed."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/installment to split/i)).not.toBeInTheDocument();
+
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /^pay$/i }));
+
+    await waitFor(() => {
+      expect(capturedPayPayload).not.toBeNull();
+    });
+    const payload = capturedPayPayload as unknown as Record<string, unknown>;
+    expect(payload.installment_ids).toEqual([301, 302]);
+    expect(payload.price_cents).toBe(-7500);
+    expect(payload.split_installment_id).toBeUndefined();
+  });
 });

@@ -636,6 +636,7 @@ export function TransactionAllocationsAndSplit({
         cardDueDateDay={cardDueDateDay}
         isCardTransaction={isCardTransaction}
         isNonCreditCard={isNonCreditCard}
+        showFriendNotificationIntent={!isCardTransaction}
         onClose={() => setExchangeModalState(null)}
         onLiveChange={(results) => {
           if (!exchangeModalState) return;

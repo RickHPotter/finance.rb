@@ -49,4 +49,39 @@ describe("buildInstallmentDrafts", () => {
     expect(drafts[1].month).toBe(3);
     expect(drafts[1].year).toBe(2027);
   });
+
+  it("preserves unequal persisted installment prices when total price and count are unchanged", () => {
+    const drafts = buildInstallmentDrafts({
+      persistedInstallments: [
+        { id: 1, number: 1, date: "2026-12-26T01:01", month: 12, year: 2026, price: -5000, paid: true },
+        { id: 2, number: 2, date: "2026-12-30T02:02", month: 12, year: 2026, price: -2500, paid: true },
+        { id: 3, number: 3, date: "2027-02-28T00:00", month: 2, year: 2027, price: -2500, paid: false },
+        { id: 4, number: 4, date: "2027-03-28T09:00", month: 3, year: 2027, price: -5000, paid: false },
+      ],
+      priceCents: -15000,
+      installmentsCount: 4,
+      date: "2026-12-26T01:01",
+      isNonCredit: false,
+    });
+
+    expect(drafts.map((d) => d.priceCents)).toEqual([-5000, -2500, -2500, -5000]);
+  });
+
+  it("redistributes remaining amount across unpaid installments when transaction price changes", () => {
+    const drafts = buildInstallmentDrafts({
+      persistedInstallments: [
+        { id: 1, number: 1, date: "2026-12-26T01:01", month: 12, year: 2026, price: -5000, paid: true },
+        { id: 2, number: 2, date: "2026-12-30T02:02", month: 12, year: 2026, price: -2500, paid: true },
+        { id: 3, number: 3, date: "2027-02-28T00:00", month: 2, year: 2027, price: -2500, paid: false },
+        { id: 4, number: 4, date: "2027-03-28T09:00", month: 3, year: 2027, price: -2500, paid: false },
+      ],
+      priceCents: -15000,
+      installmentsCount: 4,
+      date: "2026-12-26T01:01",
+      isNonCredit: false,
+    });
+
+    expect(drafts.map((d) => d.priceCents)).toEqual([-5000, -2500, -3750, -3750]);
+    expect(drafts.map((d) => d.locked)).toEqual([true, true, false, false]);
+  });
 });

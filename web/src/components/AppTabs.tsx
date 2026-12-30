@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   ArrowLeftRight,
@@ -115,12 +115,33 @@ export function resolveActiveMainMenu(pathname: string): MainMenuKey {
   return "cash";
 }
 
+function normalizeSearchParams(raw: string): string {
+  const params = new URLSearchParams(raw.startsWith("?") ? raw.slice(1) : raw);
+  const sorted = [...params.entries()].sort(([a], [b]) => a.localeCompare(b));
+  return new URLSearchParams(sorted).toString();
+}
+
+function searchRecordToString(search?: Record<string, string | number>): string {
+  if (!search) return "";
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(search)) {
+    params.set(key, String(value));
+  }
+  return normalizeSearchParams(params.toString());
+}
+
 export function AppTabs() {
+  const queryClient = useQueryClient();
   const { isAuthenticated, me, locale } = useAuth();
   const t = getTranslations(locale);
   const location = useRouterState({ select: (s) => s.location });
   const pathname = location.pathname;
   const searchStr = typeof location.searchStr === "string" ? location.searchStr : "";
+  const handleTabClick = (to: string, search?: Record<string, string | number>) => {
+    if (pathname === to && normalizeSearchParams(searchStr) === searchRecordToString(search)) {
+      void queryClient.invalidateQueries({ refetchType: "active" });
+    }
+  };
   const activeCardIdParam = parseCardIdFromSearch(searchStr);
   const activeCardTxId = parseCardTransactionIdFromPath(pathname);
 
@@ -401,6 +422,7 @@ export function AppTabs() {
                 search={item.search}
                 role="tab"
                 aria-selected={item.active}
+                onClick={() => handleTabClick(item.to, item.search)}
                 className={`relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[10px] leading-tight font-semibold transition-all duration-200 md:min-h-8 md:flex-row md:gap-1.5 md:px-3 md:py-1 md:text-[13px] md:text-nowrap ${
                   item.active
                     ? "bg-sky-500 text-white shadow-sm shadow-sky-950/50"
@@ -442,6 +464,7 @@ export function AppTabs() {
                 search={sub.search}
                 role="tab"
                 aria-selected={sub.active}
+                onClick={() => handleTabClick(sub.to, sub.search)}
                 className={`flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-nowrap transition-all duration-200 md:text-[13px] ${
                   sub.active
                     ? "bg-sky-500 text-white shadow-sm"

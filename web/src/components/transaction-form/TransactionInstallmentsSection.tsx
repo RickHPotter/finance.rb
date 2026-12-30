@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Lock, Unlock } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
+import { Time24hInput } from "@/components/DatetimePickerInput";
 import { useAuth } from "@/lib/auth-context";
 import { formatCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -143,7 +144,8 @@ export function buildInstallmentDrafts({
         locked: inst.paid,
       }));
 
-    if (count === base.length) return base;
+    const persistedSum = base.reduce((sum, item) => sum + item.priceCents, 0);
+    if (count === base.length && priceCents === persistedSum) return base;
 
     const next = [...base];
     if (count < next.length) {
@@ -409,16 +411,14 @@ export function TransactionInstallmentsSection({
                             }}
                             className="h-8 min-w-0 flex-1 rounded-sm border border-border/80 bg-background px-1.5 font-mono text-[11px] text-foreground focus-visible:border-sky-500/80 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-muted/40 disabled:text-muted-foreground [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-inner-spin-button]:hidden"
                           />
-                          <input
-                            type="time"
-                            aria-label={`Installment ${inst.number} time`}
+                          <Time24hInput
+                            ariaLabel={`Installment ${inst.number} time`}
                             disabled={inst.locked}
                             value={timePart}
-                            onChange={(e) => {
-                              if (!e.target.value) return;
-                              onChangeItemDate(inst.key, `${datePart}T${e.target.value}`);
+                            onChange={(nextTime) => {
+                              onChangeItemDate(inst.key, `${datePart}T${nextTime}`);
                             }}
-                            className="h-8 w-[4.8rem] shrink-0 rounded-sm border border-border/80 bg-background px-1 font-mono text-[11px] text-foreground focus-visible:border-sky-500/80 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-muted/40 disabled:text-muted-foreground [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-inner-spin-button]:hidden"
+                            className="h-8 w-[4.2rem] shrink-0 rounded-sm border border-border/80 bg-background px-1.5 text-center font-mono text-[11px] text-foreground focus-visible:border-sky-500/80 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-muted/40 disabled:text-muted-foreground"
                           />
                         </>
                       );

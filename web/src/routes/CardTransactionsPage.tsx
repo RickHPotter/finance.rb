@@ -252,6 +252,7 @@ export function CardTransactionsPage({
   const [appliedFiscalDraftId, setAppliedFiscalDraftId] = useState<number | null>(null);
   const [activeFiscalDraft, setActiveFiscalDraft] = useState<FiscalDraftPrefill | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
+  const hydratedDetailKeyRef = useRef<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const searchUrlKey = urlSearch ?? (typeof window !== "undefined" ? window.location.search : "");
@@ -364,6 +365,7 @@ export function CardTransactionsPage({
 
   useEffect(() => {
     if (view === "new" && initialParams.duplicateFrom === undefined) {
+      hydratedDetailKeyRef.current = null;
       setSplitMode(false);
       setDraftLineItems([]);
       setDraftExchanges({});
@@ -374,18 +376,21 @@ export function CardTransactionsPage({
   useEffect(() => {
     if (!detailQuery.data) return;
     if (view === "edit" || (view === "new" && initialParams.duplicateFrom !== undefined)) {
+      const hydrationKey = `${view}:${transactionId ?? initialParams.duplicateFrom ?? ""}`;
+      if (hydratedDetailKeyRef.current === hydrationKey) return;
+      hydratedDetailKeyRef.current = hydrationKey;
       const tx = detailQuery.data.transaction;
       setFormCardId(String(tx.user_card_id));
       setDescription(tx.description);
       setComment(tx.comment ?? "");
-      setDate(view === "edit" ? tx.date : currentDateTimeLocal());
+      setDate(tx.date);
       setPriceCents(tx.price);
       setInstallmentsCount(String(tx.card_installments_count));
       setFormCategoryIds(detailQuery.data.categories.map((c) => String(c.id)));
       setFormEntityIds(detailQuery.data.entities.map((e) => String(e.id)));
       setConfirmPaidHistory(tx.paid);
     }
-  }, [detailQuery.data, view, initialParams.duplicateFrom]);
+  }, [detailQuery.data, view, transactionId, initialParams.duplicateFrom]);
 
   useEffect(() => {
     const items = showLineItemsQuery.data?.line_items ?? [];
@@ -418,7 +423,7 @@ export function CardTransactionsPage({
                       exchange_type:
                         ex.exchange_type === "non_monetary" ? "non_monetary" : "monetary",
                       price: ex.price,
-                      date: ex.date.split("T")[0] || ex.date,
+                      date: ex.date,
                       month: ex.month,
                       year: ex.year,
                       paid: isDuplicateHydration ? false : Boolean(ex.cash_transaction_paid),
@@ -456,7 +461,7 @@ export function CardTransactionsPage({
               bound_type: ex.bound_type === "card_bound" ? "card_bound" : "standalone",
               exchange_type: ex.exchange_type === "non_monetary" ? "non_monetary" : "monetary",
               price: ex.price,
-              date: ex.date.split("T")[0] || ex.date,
+              date: ex.date,
               month: ex.month,
               year: ex.year,
               paid: isDuplicateHydration ? false : Boolean(ex.cash_transaction_paid),
@@ -745,8 +750,12 @@ export function CardTransactionsPage({
         isEditMode &&
         persistedForPayload !== undefined &&
         computedDrafts.length !== persistedForPayload.length;
+      const priceChanged =
+        isEditMode &&
+        detailQuery.data !== undefined &&
+        priceCents !== detailQuery.data.transaction.price;
       const installmentsPayload =
-        hasInstallmentOverrides || installmentCountChanged
+        hasInstallmentOverrides || installmentCountChanged || priceChanged
           ? computedDrafts.map((inst) => {
               const numericId = Number(inst.key);
               const existingId =

@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/App";
@@ -211,5 +212,33 @@ describe("AppTabs 2-tier navigation parity", () => {
         screen.getByRole("tab", { name: "Verificação de Saúde" }),
       ).toBeInTheDocument();
     });
+  });
+
+  it("refetches active queries when clicking an already-active main or sub tab", async () => {
+    mockAuthenticatedFetch({ admin: false, landingPage: "cash_transactions" });
+    const invalidateSpy = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "Pix" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    });
+
+    invalidateSpy.mockClear();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Pix" }));
+    expect(invalidateSpy).toHaveBeenCalledTimes(1);
+    expect(invalidateSpy).toHaveBeenCalledWith({ refetchType: "active" });
+
+    fireEvent.click(screen.getByRole("tab", { name: /Cash/ }));
+    expect(invalidateSpy).toHaveBeenCalledTimes(2);
+    expect(invalidateSpy).toHaveBeenLastCalledWith({ refetchType: "active" });
+
+    invalidateSpy.mockClear();
+    fireEvent.click(screen.getByRole("tab", { name: "Budget" }));
+    expect(invalidateSpy).not.toHaveBeenCalled();
   });
 });

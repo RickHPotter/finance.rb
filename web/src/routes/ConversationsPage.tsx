@@ -196,9 +196,11 @@ export function ConversationsPage() {
   const activeConversation = detailQuery.data?.conversation;
   const isAssistantConv = activeConversation?.kind === "assistant";
   const allMessages = detailQuery.data?.messages ?? [];
-  const pendingCount = allMessages.filter(
-    (m) => m.action_state === "pending" || m.action_state === "failed",
-  ).length;
+  const isPendingAttention = (m: MessageDto) =>
+    m.action_state === "pending" ||
+    m.action_state === "failed" ||
+    (m.action_state === "accepted" && m.auto_applied && !m.acknowledged);
+  const pendingCount = allMessages.filter(isPendingAttention).length;
 
   const visibleMessages = isAssistantConv
     ? allMessages.filter((msg) => {
@@ -206,7 +208,7 @@ export function ConversationsPage() {
         const side: MessageSide = isMine ? "mine" : "theirs";
         if (!messageSides.includes(side)) return false;
         if (messageFilter === "pending") {
-          return msg.action_state === "pending" || msg.action_state === "failed";
+          return isPendingAttention(msg);
         }
         return true;
       })
@@ -892,7 +894,7 @@ function MessageBubble({
 
       {canRecipientRevert && (
         <div className="mt-3 flex flex-wrap gap-2">
-          {msg.auto_applied && (
+          {msg.auto_applied && !msg.acknowledged && (
             <Button
               size="sm"
               className="bg-emerald-600 text-white hover:bg-emerald-700"

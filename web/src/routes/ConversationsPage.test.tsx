@@ -468,4 +468,181 @@ describe("ConversationsPage", () => {
     });
     sseCtrl.close?.();
   });
+
+  it("includes auto-applied accepted messages in Pending filter with an OK button", async () => {
+    const jsonResp = (payload: unknown, status = 200) =>
+      Promise.resolve(
+        new Response(JSON.stringify(payload), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    setAccessToken("test-token");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/v1/conversations/stream")) {
+        return Promise.resolve(
+          new Response(new ReadableStream({ start() {} }), {
+            status: 200,
+            headers: { "Content-Type": "text/event-stream" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/auth/me")) {
+        return jsonResp({
+          user: { id: 4, public_id: "u4", email: "gigi@example.com", admin: false },
+          profile: {
+            display_name: "Gigi",
+            first_name: "Gigi",
+            last_name: null,
+            locale: "en",
+            timezone: "UTC",
+            sex: "not_specified",
+          },
+          preference: {
+            theme: "light",
+            landing_page: "cash",
+            row_color_mode: "none",
+          },
+          active_context: null,
+        });
+      }
+      if (url.includes("/api/v1/conversations/c-assist")) {
+        return jsonResp({
+          conversation: {
+            public_id: "c-assist",
+            kind: "assistant",
+            scenario_key: null,
+            counterpart_id: 1,
+            counterpart_email: "rikki@example.com",
+            counterpart_display_name: "Rikki",
+            counterpart_avatar_name: null,
+            unread_count: 0,
+            last_message_body: "notification:create",
+            last_message_kind: "transaction_notification",
+            last_message_headers: null,
+            last_message_at: "2026-12-30T14:00:00Z",
+            archived_at: null,
+            muted_at: null,
+          },
+          messages: [
+            {
+              id: 366,
+              user_id: 1,
+              author_email: "rikki@example.com",
+              author_display_name: "Rikki",
+              body: "notification:create",
+              headers: JSON.stringify({
+                version: "message_notification_v2",
+                event: {
+                  action: "create",
+                  receiver_first_name: "Gigi",
+                  transaction_type: "CashTransaction",
+                  details: {
+                    transaction_label: "Cash Transaction",
+                    description: "SHARED 3X LOAN",
+                    date: "2027-01-26T12:00:00",
+                    price: -15000,
+                    installments_count: 3,
+                    installments: [],
+                  },
+                },
+              }),
+              kind: "transaction_notification",
+              action_state: "accepted",
+              auto_applied: true,
+              acknowledged: false,
+              applied_at: "2026-12-30T14:06:24Z",
+              reverted_at: null,
+              superseded_by_id: null,
+              reference_transactable_type: "CashTransaction",
+              reference_transactable_id: 10637,
+              created_at: "2026-12-30T14:06:24Z",
+            },
+            {
+              id: 357,
+              user_id: 1,
+              author_email: "rikki@example.com",
+              author_display_name: "Rikki",
+              body: "notification:create",
+              headers: JSON.stringify({
+                version: "message_notification_v2",
+                event: {
+                  action: "create",
+                  receiver_first_name: "Gigi",
+                  transaction_type: "CashTransaction",
+                  details: {
+                    transaction_label: "Cash Transaction",
+                    description: "ALREADY ACKED LOAN",
+                    date: "2027-01-20T12:00:00",
+                    price: -5000,
+                    installments_count: 1,
+                    installments: [],
+                  },
+                },
+              }),
+              kind: "transaction_notification",
+              action_state: "accepted",
+              auto_applied: true,
+              acknowledged: true,
+              applied_at: "2026-12-29T21:47:53Z",
+              reverted_at: null,
+              superseded_by_id: null,
+              reference_transactable_type: "CashTransaction",
+              reference_transactable_id: 10600,
+              created_at: "2026-12-29T21:47:53Z",
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/v1/conversations")) {
+        return jsonResp({
+          conversations: [
+            {
+              public_id: "c-assist",
+              kind: "assistant",
+              scenario_key: null,
+              counterpart_id: 1,
+              counterpart_email: "rikki@example.com",
+              counterpart_display_name: "Rikki",
+              counterpart_avatar_name: null,
+              unread_count: 0,
+              last_message_body: "notification:create",
+              last_message_kind: "transaction_notification",
+              last_message_headers: null,
+              last_message_at: "2026-12-30T14:00:00Z",
+              archived_at: null,
+              muted_at: null,
+            },
+          ],
+          total_unread: 0,
+        });
+      }
+      if (url.includes("/api/v1/friendships")) {
+        return jsonResp({ friendships: [] });
+      }
+      return jsonResp({});
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <ConversationsPage />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Assistant.*Rikki/)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText(/Assistant.*Rikki/));
+
+    await waitFor(() => {
+      expect(screen.getByText("Pending (1)")).toBeInTheDocument();
+      expect(screen.getByText("SHARED 3X LOAN")).toBeInTheDocument();
+      expect(screen.queryByText("ALREADY ACKED LOAN")).not.toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: "OK" })).toHaveLength(1);
+    });
+  });
 });

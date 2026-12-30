@@ -62,6 +62,56 @@ function formatTimeHHMM(hour: number, minute: number): string {
   return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
 }
 
+export function Time24hInput({
+  id,
+  ariaLabel,
+  value,
+  onChange,
+  disabled = false,
+  className,
+}: {
+  id?: string;
+  ariaLabel: string;
+  value: string;
+  onChange: (nextHHMM: string) => void;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const normalizedValue = value.slice(0, 5);
+  const [draft, setDraft] = useState(normalizedValue);
+
+  useEffect(() => {
+    setDraft(normalizedValue);
+  }, [normalizedValue]);
+
+  return (
+    <input
+      id={id}
+      type="text"
+      inputMode="numeric"
+      maxLength={5}
+      placeholder="HH:MM"
+      aria-label={ariaLabel}
+      disabled={disabled}
+      value={draft}
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => {
+        const next = normalizeTimeDraft(e.target.value);
+        setDraft(next);
+        if (VALID_24H_TIME_RE.test(next)) {
+          onChange(next);
+        }
+      }}
+      onBlur={() => {
+        if (!VALID_24H_TIME_RE.test(draft)) {
+          setDraft(normalizedValue);
+        }
+      }}
+      className={className}
+    />
+  );
+}
+
 export function DatetimePickerInput({
   id,
   label,

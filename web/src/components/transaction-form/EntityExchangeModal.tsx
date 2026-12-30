@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CurrencyInput } from "@/components/CurrencyInput";
+import { Time24hInput } from "@/components/DatetimePickerInput";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { ModalDialog } from "@/components/ModalDialog";
 import { Button } from "@/components/ui/button";
@@ -41,6 +42,7 @@ export interface DraftEntityExchange {
   loan_return_percentage?: number;
   default_bound_type?: ExchangeBoundType;
   default_exchange_type?: ExchangeType;
+  friend_notification_intent?: "loan" | "reimbursement";
   exchanges: DraftExchangeRow[];
 }
 
@@ -61,6 +63,7 @@ interface GroupFormState {
   loanPercentageText: string;
   initialPercentageText: string;
   boundType: ExchangeBoundType;
+  friendNotificationIntent: "loan" | "reimbursement";
   exchanges: DraftExchangeRow[];
 }
 
@@ -369,6 +372,10 @@ function buildInitialGroupState(
     loanPercentageText: pctText,
     initialPercentageText: pctText,
     boundType: isNonCreditCard ? "standalone" : inferredBound,
+    friendNotificationIntent:
+      group.initial.friend_notification_intent === "reimbursement"
+        ? "reimbursement"
+        : "loan",
     exchanges: group.initial.exchanges.map((ex) => {
       const parts = parseIsoDateParts(ex.date);
       const locked = ex.locked ?? Boolean(ex.paid);
@@ -394,6 +401,7 @@ function toResultMap(states: GroupFormState[]): Record<string, DraftEntityExchan
       loan_return_percentage: Number.isFinite(pctNum) ? pctNum : undefined,
       default_bound_type: g.boundType,
       default_exchange_type: g.exchanges[0]?.exchange_type ?? "monetary",
+      friend_notification_intent: g.friendNotificationIntent,
       exchanges: g.exchanges,
     };
   }
@@ -412,6 +420,7 @@ export function EntityExchangeModal({
   cardDueDateDay,
   isCardTransaction,
   isNonCreditCard,
+  showFriendNotificationIntent = false,
   onClose,
   onLiveChange,
 }: {
@@ -426,6 +435,7 @@ export function EntityExchangeModal({
   cardDueDateDay?: number | null;
   isCardTransaction: boolean;
   isNonCreditCard: boolean;
+  showFriendNotificationIntent?: boolean;
   onClose: () => void;
   onLiveChange: (results: Record<string, DraftEntityExchange>) => void;
 }) {
@@ -983,6 +993,51 @@ export function EntityExchangeModal({
                     </div>
                   </div>
 
+                  {/* Friend Notification Type (for shared cash transactions per entity) */}
+                  {showFriendNotificationIntent &&
+                    entity !== undefined &&
+                    entity.friendship_id !== null && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/30 bg-sky-500/5 px-3 py-2 md:col-span-2">
+                        <span className="text-xs font-medium text-foreground">
+                          {isPt ? "Tipo de compartilhamento com amigo" : "Friend notification type"}
+                        </span>
+                        <div className="inline-flex rounded-md border border-border bg-background p-0.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateGroup(group.key, (g) => ({
+                                ...g,
+                                friendNotificationIntent: "loan",
+                              }))
+                            }
+                            className={`cursor-pointer rounded-sm px-3 py-1 text-xs font-semibold transition-colors ${
+                              group.friendNotificationIntent === "loan"
+                                ? "bg-sky-600 text-white"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {isPt ? "Empréstimo" : "Loan"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateGroup(group.key, (g) => ({
+                                ...g,
+                                friendNotificationIntent: "reimbursement",
+                              }))
+                            }
+                            className={`cursor-pointer rounded-sm px-3 py-1 text-xs font-semibold transition-colors ${
+                              group.friendNotificationIntent === "reimbursement"
+                                ? "bg-sky-600 text-white"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {isPt ? "Reembolso" : "Reimbursement"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                   {/* Bound Type (only for credit card transactions) */}
                   {isCardTransaction && !isNonCreditCard && (
                     <div className="space-y-1 md:col-span-2">
@@ -1199,16 +1254,13 @@ export function EntityExchangeModal({
                                         ),
                                       }));
                                     }}
-                                    className="h-9 min-w-0 flex-1 rounded-sm font-mono text-xs"
+                                    className="h-9 min-w-0 flex-1 rounded-sm font-mono text-xs [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-inner-spin-button]:hidden"
                                   />
-                                  <Input
-                                    type="time"
-                                    aria-label={isPt ? `Hora do retorno ${idx + 1}` : `Exchange ${idx + 1} time`}
+                                  <Time24hInput
+                                    ariaLabel={isPt ? `Hora do retorno ${idx + 1}` : `Exchange ${idx + 1} time`}
                                     disabled={dateDisabled}
                                     value={timePart}
-                                    onChange={(e) => {
-                                      const nextTime = e.target.value;
-                                      if (!nextTime) return;
+                                    onChange={(nextTime) => {
                                       updateGroup(group.key, (g) => ({
                                         ...g,
                                         exchanges: g.exchanges.map((item, i) =>
@@ -1221,7 +1273,7 @@ export function EntityExchangeModal({
                                         ),
                                       }));
                                     }}
-                                    className="h-9 w-[5.5rem] shrink-0 rounded-sm px-1.5 font-mono text-xs"
+                                    className="h-9 w-[4.6rem] shrink-0 rounded-sm border border-slate-300/90 bg-white px-1.5 text-center font-mono text-xs text-foreground shadow-xs transition-[border-color,box-shadow,background-color] hover:border-slate-400/90 focus-visible:border-sky-500/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/25 disabled:cursor-not-allowed disabled:bg-muted/60 disabled:opacity-60 dark:border-slate-700/90 dark:bg-slate-950/60 dark:text-slate-100 dark:hover:border-slate-600 dark:focus-visible:border-sky-400/80 dark:focus-visible:ring-sky-400/25"
                                   />
                                 </>
                               );
