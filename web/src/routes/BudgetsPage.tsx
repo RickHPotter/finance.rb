@@ -103,7 +103,7 @@ export function BudgetsPage({
     const now = new Date();
     return [`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`];
   });
-  const [valueCents, setValueCents] = useState(-50000);
+  const [valueCents, setValueCents] = useState(0);
   const [initialValueCents, setInitialValueCents] = useState<number | null>(null);
   const [inclusive, setInclusive] = useState(false);
   const [firstOnly, setFirstOnly] = useState(false);
@@ -457,7 +457,7 @@ export function BudgetsPage({
       {
         key: "2",
         label: t.amountLabel,
-        targetId: "b-value",
+        targetId: "b-val",
         focus: () => setValueFocusTrigger((n) => n + 1),
       },
       {
@@ -591,32 +591,6 @@ export function BudgetsPage({
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-3">
-              <ActiveStatusCard
-                id="b-inclusive"
-                label={t.inclusiveLabel}
-                checked={inclusive}
-                onChange={setInclusive}
-                activeLabel={isPt ? "Inclusivo" : "Inclusive"}
-                inactiveLabel={isPt ? "Exclusivo" : "Exclusive"}
-              />
-              <ActiveStatusCard
-                id="b-first-only"
-                label={t.firstInstallmentOnlyLabel}
-                checked={firstOnly}
-                onChange={setFirstOnly}
-                activeLabel={isPt ? "Sim" : "Yes"}
-                inactiveLabel={isPt ? "Não" : "No"}
-              />
-              <ActiveStatusCard
-                id="b-active"
-                label={isPt ? "Ativo" : "Active"}
-                checked={isEdit ? active : true}
-                onChange={setActive}
-                disabled={!isEdit}
-              />
-            </div>
-
             <div className="grid items-stretch gap-4 md:grid-cols-2">
               <div className="flex flex-col gap-2 rounded-sm border border-border bg-card p-3">
                 <Label htmlFor="b-categories">{t.subCategories}</Label>
@@ -720,6 +694,35 @@ export function BudgetsPage({
               </div>
             </div>
 
+            <div className="grid gap-3 sm:grid-cols-3">
+              <ActiveStatusCard
+                id="b-inclusive"
+                cardId="b-inclusive-card"
+                label={t.inclusiveLabel}
+                checked={inclusive}
+                onChange={setInclusive}
+                activeLabel={isPt ? "Inclusivo" : "Inclusive"}
+                inactiveLabel={isPt ? "Exclusivo" : "Exclusive"}
+              />
+              <ActiveStatusCard
+                id="b-first-only"
+                cardId="b-first-only-card"
+                label={t.firstInstallmentOnlyLabel}
+                checked={firstOnly}
+                onChange={setFirstOnly}
+                activeLabel={isPt ? "Sim" : "Yes"}
+                inactiveLabel={isPt ? "Não" : "No"}
+              />
+              <ActiveStatusCard
+                id="b-active"
+                cardId="b-active-card"
+                label={isPt ? "Ativo" : "Active"}
+                checked={isEdit ? active : true}
+                onChange={setActive}
+                disabled={!isEdit}
+              />
+            </div>
+
             <FormActionRow
               submitting={saveMutation.isPending}
               deleting={deleteMutation.isPending}
@@ -758,7 +761,31 @@ export function BudgetsPage({
             />
           </form>
 
-          <TransactionQuickJump formRef={budgetFormRef} fields={quickJumpFields} />
+          <TransactionQuickJump
+            formRef={budgetFormRef}
+            fields={quickJumpFields}
+            customActions={[
+              {
+                key: "e",
+                label: t.inclusiveLabel,
+                targetId: "b-inclusive-card",
+                onTrigger: () => setInclusive((v) => !v),
+              },
+              {
+                key: "n",
+                label: t.firstInstallmentOnlyLabel,
+                targetId: "b-first-only-card",
+                onTrigger: () => setFirstOnly((v) => !v),
+              },
+              {
+                key: "s",
+                label: isPt ? "Ativo" : "Active",
+                targetId: "b-active-card",
+                disabled: !isEdit,
+                onTrigger: () => setActive((v) => !v),
+              },
+            ]}
+          />
 
           <ModalDialog
             open={isEdit && listModalOpen}

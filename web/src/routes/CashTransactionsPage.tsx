@@ -531,7 +531,7 @@ export function CashTransactionsPage({
       const tx = detailQuery.data.transaction;
       setFormAccountId(tx.user_bank_account_id ? String(tx.user_bank_account_id) : "");
       setDescription(tx.description);
-      setComment(tx.comment ?? "");
+      setComment(view === "new" && initialParams.duplicateFrom !== undefined ? "" : (tx.comment ?? ""));
       setDate(tx.date);
       setPriceCents(tx.price);
       setInstallmentsCount(String(tx.cash_installments_count));
@@ -1136,9 +1136,9 @@ export function CashTransactionsPage({
         setInstallmentDateOverrides({});
         setInstallmentPeriodOverrides({});
         setDraftInstallmentPaidOverrides({});
+        setComment("");
         if (!isDuplicateMode) {
           setDescription("");
-          setComment("");
           setInstallmentsCount("1");
           setFormCategoryIds([]);
           setFormEntityIds([]);
@@ -1455,7 +1455,7 @@ export function CashTransactionsPage({
             {
               key: "installments",
               label: t.installmentsLabel,
-              targetId: "cash-tx-inst",
+              targetId: "cash-tx-inst-wrap",
               focus: () => document.getElementById("cash-tx-inst")?.focus(),
             },
           ]
@@ -1717,7 +1717,10 @@ export function CashTransactionsPage({
                 />
               </div>
 
-              <div className="flex h-10 w-full items-stretch overflow-hidden rounded-sm border border-slate-300/90 bg-white shadow-xs transition-[border-color,box-shadow] focus-within:border-sky-500/80 focus-within:ring-2 focus-within:ring-sky-500/25 sm:w-40 lg:w-[8.75rem] lg:flex-none xl:w-[9.5rem] dark:border-slate-700/90 dark:bg-slate-950/60 dark:focus-within:border-sky-400/80 dark:focus-within:ring-sky-400/25">
+              <div
+                id="cash-tx-inst-wrap"
+                className="flex h-10 w-full items-stretch overflow-hidden rounded-sm border border-slate-300/90 bg-white shadow-xs transition-[border-color,box-shadow] focus-within:border-sky-500/80 focus-within:ring-2 focus-within:ring-sky-500/25 sm:w-40 lg:w-[8.75rem] lg:flex-none xl:w-[9.5rem] dark:border-slate-700/90 dark:bg-slate-950/60 dark:focus-within:border-sky-400/80 dark:focus-within:ring-sky-400/25"
+              >
                 <input
                   id="cash-tx-inst"
                   aria-label={t.installmentsLabel}
@@ -1925,7 +1928,7 @@ export function CashTransactionsPage({
             onOpenAttachments={() => document.getElementById("cash-tx-attachments-btn")?.click()}
             attachmentsTargetId="cash-tx-attachments-btn"
             singleQuickJump={
-              !splitMode && !allocationsDisabled
+              !splitMode && !readOnlyAllocations
                 ? {
                     onFocusCategoriesStack: () =>
                       document.getElementById("single-categories-stack")?.focus(),
@@ -1937,7 +1940,7 @@ export function CashTransactionsPage({
             installmentCount={installmentDrafts.length}
             onFocusInstallment={focusInstallmentCard}
             splitQuickJump={
-              splitMode && !allocationsDisabled
+              splitMode && !readOnlyAllocations
                 ? {
                     lineItemCount: draftLineItems.length,
                     onAddItem: () => document.getElementById("split-add-item-btn")?.click(),

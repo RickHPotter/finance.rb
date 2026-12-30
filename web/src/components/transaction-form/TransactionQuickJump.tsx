@@ -7,6 +7,14 @@ export interface QuickJumpField {
   targetId?: string;
 }
 
+export interface QuickJumpAction {
+  key: string;
+  label: string;
+  onTrigger: () => void;
+  targetId?: string;
+  disabled?: boolean;
+}
+
 export interface SingleQuickJumpConfig {
   onFocusCategoriesStack: () => void;
   onFocusEntitiesStack: () => void;
@@ -40,6 +48,7 @@ export function TransactionQuickJump({
   installmentCount = 0,
   onFocusInstallment,
   splitQuickJump,
+  customActions,
 }: {
   formRef: RefObject<HTMLFormElement | null>;
   fields: QuickJumpField[];
@@ -54,6 +63,7 @@ export function TransactionQuickJump({
   installmentCount?: number;
   onFocusInstallment?: (num: number) => void;
   splitQuickJump?: SplitQuickJumpConfig;
+  customActions?: QuickJumpAction[];
 }) {
   const [stage, setStage] = useState<QuickJumpStage>("idle");
   const [numberDigits, setNumberDigits] = useState("");
@@ -112,8 +122,22 @@ export function TransactionQuickJump({
           markTarget(document.getElementById(field.targetId), String(idx + 1));
         }
       });
+      if (singleQuickJump) {
+        markTarget(document.getElementById("single-purchase-tab"), "?");
+      }
+      if (splitQuickJump) {
+        markTarget(document.getElementById("split-purchase-tab"), "/");
+      }
+      if (onFocusInstallment && installmentCount > 0) {
+        markTarget(document.getElementById("installments-section-heading"), "I");
+      }
       if (attachmentsTargetId) {
         markTarget(document.getElementById(attachmentsTargetId), "A");
+      }
+      for (const action of customActions ?? []) {
+        if (!action.disabled && action.targetId) {
+          markTarget(document.getElementById(action.targetId), action.key.toUpperCase());
+        }
       }
     } else if (stage === "single" && singleQuickJump) {
       markTarget(
@@ -189,7 +213,7 @@ export function TransactionQuickJump({
         el.removeAttribute("data-quick-jump-selected");
       }
     };
-  }, [stage, numberDigits, fields, attachmentsTargetId, singleQuickJump, installmentCount, splitQuickJump]);
+  }, [stage, numberDigits, fields, attachmentsTargetId, singleQuickJump, installmentCount, onFocusInstallment, splitQuickJump, customActions]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -390,6 +414,17 @@ export function TransactionQuickJump({
         return;
       }
 
+      const matchedAction = (customActions ?? []).find(
+        (action) => !action.disabled && action.key.toLowerCase() === lower,
+      );
+      if (matchedAction) {
+        event.preventDefault();
+        event.stopPropagation();
+        matchedAction.onTrigger();
+        reset();
+        return;
+      }
+
       if (/^[1-9]$/.test(event.key)) {
         const idx = Number.parseInt(event.key, 10) - 1;
         const target = fields[idx];
@@ -431,6 +466,7 @@ export function TransactionQuickJump({
     singleQuickJump,
     onFocusInstallment,
     splitQuickJump,
+    customActions,
   ]);
 
   if (!armed || fields.length === 0) return null;
@@ -464,14 +500,14 @@ export function TransactionQuickJump({
         role="status"
         aria-live="polite"
         data-quick-jump-active="true"
-        className="fixed inset-x-0 bottom-4 z-50 mx-auto w-fit max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-700 bg-slate-950/95 px-4 py-3 text-xs shadow-2xl ring-1 ring-slate-800 backdrop-blur-md"
+        className="fixed inset-x-0 bottom-4 z-[90] mx-auto w-fit max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-700 bg-slate-950/95 px-4 py-3 text-xs shadow-2xl ring-1 ring-slate-800 backdrop-blur-md"
       >
       <div className="mb-2 flex items-center gap-2 border-b border-slate-800 pb-2">
         <span className="rounded-md border border-amber-400/60 bg-amber-300/10 px-2 py-0.5 font-mono text-[11px] font-semibold tracking-wide text-amber-200">
           ESC
         </span>
         {stage === "single" && (
-          <span className="rounded-md border border-sky-400/60 bg-sky-300/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-sky-200">
+          <span className="rounded-md border border-emerald-400/60 bg-emerald-300/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-200">
             ?
           </span>
         )}
@@ -528,9 +564,9 @@ export function TransactionQuickJump({
               singleQuickJump.onFocusCategoriesStack();
               reset();
             }}
-            className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1.5 hover:border-sky-500/60"
+            className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1.5 hover:border-emerald-500/60"
           >
-            <span className="rounded-md border border-sky-400/40 bg-sky-300/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-sky-200">
+            <span className="rounded-md border border-emerald-400/40 bg-emerald-300/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-200">
               C
             </span>
             <span className="text-[11px] font-medium tracking-wide text-slate-100">
@@ -543,9 +579,9 @@ export function TransactionQuickJump({
               singleQuickJump.onFocusEntitiesStack();
               reset();
             }}
-            className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1.5 hover:border-sky-500/60"
+            className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1.5 hover:border-emerald-500/60"
           >
-            <span className="rounded-md border border-sky-400/40 bg-sky-300/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-sky-200">
+            <span className="rounded-md border border-emerald-400/40 bg-emerald-300/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-200">
               E
             </span>
             <span className="text-[11px] font-medium tracking-wide text-slate-100">
@@ -646,9 +682,9 @@ export function TransactionQuickJump({
             <button
               type="button"
               onClick={() => setStage("single")}
-              className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1.5 hover:border-sky-500/60"
+              className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1.5 hover:border-emerald-500/60"
             >
-              <span className="rounded-md border border-sky-400/40 bg-sky-300/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-sky-200">
+              <span className="rounded-md border border-emerald-400/40 bg-emerald-300/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-200">
                 ?
               </span>
               <span className="text-[11px] font-medium tracking-wide text-slate-100">
@@ -704,6 +740,27 @@ export function TransactionQuickJump({
               </span>
             </button>
           )}
+          {(customActions ?? []).map((action) => (
+            <button
+              key={action.key}
+              type="button"
+              disabled={action.disabled}
+              onClick={() => {
+                if (!action.disabled) {
+                  action.onTrigger();
+                  reset();
+                }
+              }}
+              className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1.5 hover:border-violet-500/60 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <span className="rounded-md border border-violet-400/40 bg-violet-300/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-violet-200">
+                {action.key.toUpperCase()}
+              </span>
+              <span className="text-[11px] font-medium tracking-wide text-slate-100">
+                {action.label}
+              </span>
+            </button>
+          ))}
           {onToggleChain && chainLabel && (
             <button
               type="button"

@@ -289,7 +289,10 @@ export function TransactionInstallmentsSection({
   return (
     <div className="border-t border-border/70 py-3">
       <div className="mb-2 flex items-center justify-between">
-        <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        <span
+          id="installments-section-heading"
+          className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+        >
           {isPt ? `Parcelas (${resolvedItems.length})` : `Installments (${resolvedItems.length})`}
         </span>
         <button

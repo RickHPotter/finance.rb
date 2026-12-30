@@ -93,6 +93,7 @@ export function OutdoorInput({
 
 export function ActiveStatusCard({
   id,
+  cardId,
   checked,
   onChange,
   label,
@@ -103,6 +104,7 @@ export function ActiveStatusCard({
   className,
 }: {
   id?: string;
+  cardId?: string;
   checked: boolean;
   onChange: (next: boolean) => void;
   label: string;
@@ -120,6 +122,7 @@ export function ActiveStatusCard({
 
   return (
     <div
+      id={cardId}
       className={cn(
         "flex items-center justify-between gap-4 rounded-lg border border-border/80 bg-muted/25 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/40",
         className,

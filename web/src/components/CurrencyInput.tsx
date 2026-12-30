@@ -51,7 +51,7 @@ export function CurrencyInput({
   const [text, setText] = useState(() => formatGroupedAbsCents(valueCents));
 
   useEffect(() => {
-    if (!autoFocus) return;
+    if (!autoFocus && focusTrigger === 0) return;
     const el = document.getElementById(id) as HTMLInputElement | null;
     el?.focus();
     el?.select();

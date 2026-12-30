@@ -382,7 +382,7 @@ export function CardTransactionsPage({
       const tx = detailQuery.data.transaction;
       setFormCardId(String(tx.user_card_id));
       setDescription(tx.description);
-      setComment(tx.comment ?? "");
+      setComment(view === "new" && initialParams.duplicateFrom !== undefined ? "" : (tx.comment ?? ""));
       setDate(tx.date);
       setPriceCents(tx.price);
       setInstallmentsCount(String(tx.card_installments_count));
@@ -908,9 +908,9 @@ export function CardTransactionsPage({
         setInstallmentPriceOverrides({});
         setInstallmentDateOverrides({});
         setInstallmentPeriodOverrides({});
+        setComment("");
         if (!isDuplicateMode) {
           setDescription("");
-          setComment("");
           setInstallmentsCount("1");
           setFormCategoryIds([]);
           setFormEntityIds([]);
@@ -1131,7 +1131,7 @@ export function CardTransactionsPage({
             {
               key: "installments",
               label: t.installmentsLabel,
-              targetId: "card-tx-inst",
+              targetId: "card-tx-inst-wrap",
               focus: () => document.getElementById("card-tx-inst")?.focus(),
             },
           ]
@@ -1374,7 +1374,10 @@ export function CardTransactionsPage({
                 />
               </div>
 
-              <div className="flex h-10 w-full items-stretch overflow-hidden rounded-sm border border-slate-300/90 bg-white shadow-xs transition-[border-color,box-shadow] focus-within:border-sky-500/80 focus-within:ring-2 focus-within:ring-sky-500/25 sm:w-40 lg:w-[8.75rem] lg:flex-none xl:w-[9.5rem] dark:border-slate-700/90 dark:bg-slate-950/60 dark:focus-within:border-sky-400/80 dark:focus-within:ring-sky-400/25">
+              <div
+                id="card-tx-inst-wrap"
+                className="flex h-10 w-full items-stretch overflow-hidden rounded-sm border border-slate-300/90 bg-white shadow-xs transition-[border-color,box-shadow] focus-within:border-sky-500/80 focus-within:ring-2 focus-within:ring-sky-500/25 sm:w-40 lg:w-[8.75rem] lg:flex-none xl:w-[9.5rem] dark:border-slate-700/90 dark:bg-slate-950/60 dark:focus-within:border-sky-400/80 dark:focus-within:ring-sky-400/25"
+              >
                 <input
                   id="card-tx-inst"
                   aria-label={t.installmentsLabel}

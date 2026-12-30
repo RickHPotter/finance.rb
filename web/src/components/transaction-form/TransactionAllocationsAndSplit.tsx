@@ -206,7 +206,7 @@ export function TransactionAllocationsAndSplit({
               : "border-transparent text-muted-foreground hover:text-foreground",
           )}
         >
-          {isPt ? "Compra única" : "Single Purchase"}
+          <span id="single-purchase-tab">{isPt ? "Compra única" : "Single Purchase"}</span>
         </button>
         <button
           type="button"
@@ -241,13 +241,13 @@ export function TransactionAllocationsAndSplit({
               : "border-transparent text-muted-foreground hover:text-foreground",
           )}
         >
-          {isPt ? "Compra dividida" : "Split Purchase"}
+          <span id="split-purchase-tab">{isPt ? "Compra dividida" : "Split Purchase"}</span>
         </button>
       </div>
 
       {!splitMode ? (
-        <div className="overflow-hidden rounded-lg border border-border bg-card">
-          <div className="grid grid-cols-2 border-b border-border bg-muted/40 px-3 py-1.5 text-xs font-medium text-muted-foreground">
+        <div className="rounded-lg border border-border bg-card">
+          <div className="grid grid-cols-2 rounded-t-lg border-b border-border bg-muted/40 px-3 py-1.5 text-xs font-medium text-muted-foreground">
             <div>{isPt ? "Categorias" : "Categories"}</div>
             <div className="border-l border-border pl-3">{isPt ? "Entidades" : "Entities"}</div>
           </div>

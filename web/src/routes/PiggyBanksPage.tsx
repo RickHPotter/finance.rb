@@ -155,9 +155,7 @@ export function PiggyBanksPage({
     );
   }, [view, duplicateFrom, isPt]);
   const [date, setDate] = useState(() => todayIsoDate());
-  const [priceCents, setPriceCents] = useState(() =>
-    view === "new" && (newParams.nextDay || newParams.duplicateFrom !== undefined) ? 0 : 10000,
-  );
+  const [priceCents, setPriceCents] = useState(0);
   const [formBankId, setFormBankId] = useState(() =>
     view === "new" && newParams.userBankAccountId ? String(newParams.userBankAccountId) : "",
   );
@@ -555,10 +553,19 @@ export function PiggyBanksPage({
       {
         key: "5",
         label: t.amountLabel,
-        targetId: "inv-amount",
+        targetId: "inv-price",
         focus: () => setFocusTrigger((n) => n + 1),
       },
     ];
+    const isDuplicateInv =
+      duplicateFrom !== undefined || newParams.nextDay || newParams.chainMode === "duplicate";
+    const invChainLabel = isDuplicateInv
+      ? isPt
+        ? "Duplicar mais"
+        : "Duplicate more"
+      : isPt
+        ? "Criar mais"
+        : "Create more";
     return (
       <FormScreenShell
         mode={isEdit ? "edit" : duplicateFrom || newParams.nextDay ? "duplicate" : "new"}
@@ -641,7 +648,7 @@ export function PiggyBanksPage({
           </div>
 
           {!isEdit && (
-            <label className="flex cursor-pointer items-center gap-2 text-sm">
+            <label className="flex cursor-pointer items-center justify-center gap-2 text-sm font-medium text-foreground">
               <input
                 id="inv-continue-chain"
                 type="checkbox"
@@ -649,9 +656,7 @@ export function PiggyBanksPage({
                 onChange={(e) => setContinueChain(e.target.checked)}
                 className="h-4 w-4 rounded-sm border-border accent-primary"
               />
-              <span>
-                {isPt ? "Continuar duplicando/criando" : "Continue duplicating/creating"}
-              </span>
+              <span>{invChainLabel}</span>
             </label>
           )}
 
@@ -704,7 +709,7 @@ export function PiggyBanksPage({
           formRef={invFormRef}
           fields={quickJumpFields}
           onToggleChain={!isEdit ? () => setContinueChain((c) => !c) : undefined}
-          chainLabel={isPt ? "Continuar" : "Chain"}
+          chainLabel={!isEdit ? invChainLabel : undefined}
         />
 
         <ConfirmDeleteDialog

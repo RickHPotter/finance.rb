@@ -337,7 +337,7 @@ describe("PiggyBanksPage", () => {
     expect(priceInput.value).toBe("0.00");
     expect(document.activeElement?.id).toBe("inv-price");
 
-    fireEvent.click(screen.getByLabelText("Continue duplicating/creating"));
+    fireEvent.click(screen.getByLabelText("Duplicate more"));
     fireEvent.change(priceInput, { target: { value: "15.00" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 

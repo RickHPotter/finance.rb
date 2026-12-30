@@ -169,7 +169,11 @@ function useFilteredOptions(options: SelectOption[], query: string): SelectOptio
   }, [options, query]);
 }
 
-function focusAdjacentTabbable(origin: HTMLElement | null, reverse: boolean): void {
+function focusAdjacentTabbable(
+  origin: HTMLElement | null,
+  reverse: boolean,
+  excludeContainers: Array<HTMLElement | null> = [],
+): void {
   if (!origin || typeof document === "undefined") return;
   const selector =
     'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -178,6 +182,12 @@ function focusAdjacentTabbable(origin: HTMLElement | null, reverse: boolean): vo
     if (el.hasAttribute("disabled")) return false;
     if ((el as HTMLInputElement).disabled) return false;
     if (el.getAttribute("aria-hidden") === "true") return false;
+    if (
+      el !== origin &&
+      excludeContainers.some((container) => container && container.contains(el))
+    ) {
+      return false;
+    }
     return el.getClientRects().length > 0 || el === origin;
   });
   const idx = candidates.indexOf(origin);
@@ -222,6 +232,7 @@ export function Select({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [userNavigated, setUserNavigated] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const pointerDownRef = useRef(false);
@@ -242,14 +253,26 @@ export function Select({
   const selectedOption = options.find((opt) => opt.value === value);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setUserNavigated(false);
+      return;
+    }
+    setUserNavigated(false);
+    if (query.trim() === "" && value !== "") {
+      const selectedIdx = filteredOptions.findIndex((opt) => opt.value === value && !opt.disabled);
+      if (selectedIdx >= 0) {
+        setActiveIndex(selectedIdx);
+        return;
+      }
+    }
     const firstEnabled = filteredOptions.findIndex((opt) => !opt.disabled);
     setActiveIndex(firstEnabled >= 0 ? firstEnabled : 0);
-  }, [open, query, filteredOptions]);
+  }, [open, query, value, filteredOptions]);
 
   const closeAndFocusTrigger = () => {
     setOpen(false);
     setQuery("");
+    setUserNavigated(false);
     if (typeof window !== "undefined") {
       window.requestAnimationFrame(() => {
         suppressFocusOpenRef.current = true;
@@ -259,8 +282,25 @@ export function Select({
     }
   };
 
+  const acceptActiveOnTab = (reverse: boolean) => {
+    if (query.trim().length > 0 || userNavigated) {
+      const candidate =
+        (filteredOptions[activeIndex] && !filteredOptions[activeIndex].disabled
+          ? filteredOptions[activeIndex]
+          : filteredOptions.find((opt) => !opt.disabled)) ?? null;
+      if (candidate) {
+        onValueChange(candidate.value);
+      }
+    }
+    setOpen(false);
+    setQuery("");
+    setUserNavigated(false);
+    focusAdjacentTabbable(triggerRef.current, reverse, [containerRef.current, menuRef.current]);
+  };
+
   const moveHighlight = (delta: 1 | -1) => {
     if (filteredOptions.length === 0) return;
+    setUserNavigated(true);
     for (let step = 1; step <= filteredOptions.length; step++) {
       const next = (activeIndex + step * delta + filteredOptions.length) % filteredOptions.length;
       if (!filteredOptions[next]?.disabled) {
@@ -329,8 +369,8 @@ export function Select({
               selectOption(candidate.value);
             }
           } else if (e.key === "Tab") {
-            setOpen(false);
-            setQuery("");
+            e.preventDefault();
+            acceptActiveOnTab(e.shiftKey);
           }
         }}
         className={cn(TRIGGER_BASE_CLASS, open && TRIGGER_OPEN_CLASS, triggerClassName)}
@@ -376,9 +416,7 @@ export function Select({
                       closeAndFocusTrigger();
                     } else if (e.key === "Tab") {
                       e.preventDefault();
-                      setOpen(false);
-                      setQuery("");
-                      focusAdjacentTabbable(triggerRef.current, e.shiftKey);
+                      acceptActiveOnTab(e.shiftKey);
                     }
                   }}
                   placeholder={searchPlaceholder}
@@ -478,6 +516,7 @@ export function MultiSelect({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [userNavigated, setUserNavigated] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const pointerDownRef = useRef(false);
   const suppressFocusOpenRef = useRef(false);
@@ -494,7 +533,11 @@ export function MultiSelect({
     enabledOptions.length > 0 && enabledOptions.every((opt) => selectedSet.has(opt.value));
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setUserNavigated(false);
+      return;
+    }
+    setUserNavigated(false);
     const firstEnabled = filteredOptions.findIndex((opt) => !opt.disabled);
     setActiveIndex(firstEnabled >= 0 ? firstEnabled : 0);
   }, [open, query, filteredOptions]);
@@ -502,6 +545,7 @@ export function MultiSelect({
   const closeAndFocusTrigger = () => {
     setOpen(false);
     setQuery("");
+    setUserNavigated(false);
     if (typeof window !== "undefined") {
       window.requestAnimationFrame(() => {
         suppressFocusOpenRef.current = true;
@@ -511,8 +555,25 @@ export function MultiSelect({
     }
   };
 
+  const acceptActiveOnTab = (reverse: boolean) => {
+    if (query.trim().length > 0 || userNavigated) {
+      const candidate =
+        (filteredOptions[activeIndex] && !filteredOptions[activeIndex].disabled
+          ? filteredOptions[activeIndex]
+          : filteredOptions.find((opt) => !opt.disabled)) ?? null;
+      if (candidate && !selectedSet.has(candidate.value)) {
+        toggleValue(candidate.value);
+      }
+    }
+    setOpen(false);
+    setQuery("");
+    setUserNavigated(false);
+    focusAdjacentTabbable(triggerRef.current, reverse, [containerRef.current]);
+  };
+
   const moveHighlight = (delta: 1 | -1) => {
     if (filteredOptions.length === 0) return;
+    setUserNavigated(true);
     for (let step = 1; step <= filteredOptions.length; step++) {
       const next = (activeIndex + step * delta + filteredOptions.length) % filteredOptions.length;
       if (!filteredOptions[next]?.disabled) {
@@ -611,8 +672,8 @@ export function MultiSelect({
               toggleValue(candidate.value);
             }
           } else if (e.key === "Tab") {
-            setOpen(false);
-            setQuery("");
+            e.preventDefault();
+            acceptActiveOnTab(e.shiftKey);
           }
         }}
         className={cn(TRIGGER_BASE_CLASS, open && TRIGGER_OPEN_CLASS, triggerClassName)}
@@ -662,9 +723,7 @@ export function MultiSelect({
                     closeAndFocusTrigger();
                   } else if (e.key === "Tab") {
                     e.preventDefault();
-                    setOpen(false);
-                    setQuery("");
-                    focusAdjacentTabbable(triggerRef.current, e.shiftKey);
+                    acceptActiveOnTab(e.shiftKey);
                   }
                 }}
                 placeholder={searchPlaceholder}

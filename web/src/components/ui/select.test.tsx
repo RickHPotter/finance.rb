@@ -145,4 +145,84 @@ describe("Select & MultiSelect UI parity", () => {
     fireEvent.click(trigger);
     expect(screen.getByRole("listbox", { name: "Card" })).toBeInTheDocument();
   });
+
+  it("selects first matching option and moves focus directly to next field on single Tab", () => {
+    const rectsSpy = vi
+      .spyOn(HTMLElement.prototype, "getClientRects")
+      .mockReturnValue([
+        { top: 0, left: 0, width: 100, height: 32, right: 100, bottom: 32 },
+      ] as unknown as DOMRectList);
+    try {
+      const onValueChange = vi.fn();
+      render(
+        <div>
+          <Select
+            ariaLabel="Account"
+            searchable
+            value=""
+            onValueChange={onValueChange}
+            options={[
+              { value: "1", label: "Nubank" },
+              { value: "2", label: "99PAY" },
+              { value: "3", label: "Inter" },
+            ]}
+          />
+          <input aria-label="Next field" />
+        </div>,
+      );
+
+      const trigger = screen.getByRole("combobox", { name: "Account" });
+      const nextInput = screen.getByLabelText("Next field");
+      fireEvent.focus(trigger);
+
+      const searchInput = screen.getByPlaceholderText("Search...");
+      fireEvent.change(searchInput, { target: { value: "99" } });
+      fireEvent.keyDown(searchInput, { key: "Tab" });
+
+      expect(onValueChange).toHaveBeenCalledWith("2");
+      expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(nextInput);
+    } finally {
+      rectsSpy.mockRestore();
+    }
+  });
+
+  it("keeps existing value and advances focus in a single Tab when user did not type or navigate", () => {
+    const rectsSpy = vi
+      .spyOn(HTMLElement.prototype, "getClientRects")
+      .mockReturnValue([
+        { top: 0, left: 0, width: 100, height: 32, right: 100, bottom: 32 },
+      ] as unknown as DOMRectList);
+    try {
+      const onValueChange = vi.fn();
+      render(
+        <div>
+          <Select
+            ariaLabel="Account"
+            searchable
+            value="1"
+            onValueChange={onValueChange}
+            options={[
+              { value: "1", label: "Nubank" },
+              { value: "2", label: "99PAY" },
+            ]}
+          />
+          <input aria-label="Next field" />
+        </div>,
+      );
+
+      const trigger = screen.getByRole("combobox", { name: "Account" });
+      const nextInput = screen.getByLabelText("Next field");
+      fireEvent.focus(trigger);
+
+      const searchInput = screen.getByPlaceholderText("Search...");
+      fireEvent.keyDown(searchInput, { key: "Tab" });
+
+      expect(onValueChange).not.toHaveBeenCalled();
+      expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(nextInput);
+    } finally {
+      rectsSpy.mockRestore();
+    }
+  });
 });
