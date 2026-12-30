@@ -2,7 +2,7 @@
 
 [package]
 name = "finance-desktop"
-version = "0.1.0"
+version = "0.2.0"
 description = "Finance desktop shell for Windows and Linux"
 edition = "2024"
 license = "AGPL-3.0"

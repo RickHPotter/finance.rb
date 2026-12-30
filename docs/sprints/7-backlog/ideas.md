@@ -22,7 +22,15 @@
   - Add VAPID key configuration (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`) to `AppConfig` and `.kamal/secrets`.
   - Dispatch Web Push payloads (and clean up expired subscriptions) alongside the email digest inside `finance-jobs --due-payments`.
 
-## 4. Retire Legacy Rails App & Files
+## 4. Self-Updating Desktop Apps (Tauri Updater)
+- **Context**: Today desktop installers (`.deb`, `.AppImage`, `.exe`) and the Android APK are published to GitHub Releases manually via `make deploy-rust`, and users must download and reinstall each new version.
+- **Proposed Sprint 7 work**:
+  - Add `tauri-plugin-updater` and `tauri-plugin-process` to `src-tauri` (plus JS bindings in `web/`).
+  - Generate a Tauri signing keypair, store `TAURI_SIGNING_PRIVATE_KEY` (and optional password) securely, and add the public key + GitHub Releases `latest.json` endpoint to `src-tauri/tauri.conf.json`.
+  - Update `bin/desktop-release` (and `.github/workflows/rust_ci.yml`) to emit signed updater artifacts (`.sig`) and upload `latest.json` alongside each release.
+  - Check for updates on desktop startup (and/or from Settings) and prompt the user to install and relaunch.
+
+## 5. Retire Legacy Rails App & Files
 - **Context**: Automatic Rails CI (`.github/workflows/continuous_integration.yml`) has been switched to manual `workflow_dispatch` now that Rust parity and scheduled jobs (`--daily-backup`, `--due-payments`) are complete.
 - **Why deferred**: Keep legacy Rails files intact as a fallback until the Rust production deployment on `30fev.com` runs cleanly for a few days.
 - **Proposed Sprint 7 work**:

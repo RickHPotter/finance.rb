@@ -102,12 +102,28 @@ fi
 
 OUT_ROOT="dist/desktop"
 
+resolve_semver_from_tag() {
+  local raw_tag="${PUBLISH_TAG}"
+  if [[ -z "${raw_tag}" && "${RELEASE_MODE}" == "amend" ]]; then
+    raw_tag="$(latest_release_tag)"
+  fi
+  if [[ "${raw_tag}" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+  fi
+}
+
 build_linux_local() {
   local out_dir="${OUT_ROOT}/linux"
   mkdir -p "${out_dir}"
   rm -f "${out_dir}"/*.deb "${out_dir}"/*.AppImage
-  echo "Building Linux Tauri bundles (.deb, .AppImage) for API=${API_BASE_URL}..."
-  VITE_API_BASE_URL="${API_BASE_URL}" cargo tauri build --bundles deb,appimage
+  local config_args=()
+  local semver
+  semver="$(resolve_semver_from_tag)"
+  if [[ -n "${semver}" ]]; then
+    config_args+=(--config "{\"version\":\"${semver}\"}")
+  fi
+  echo "Building Linux Tauri bundles (.deb, .AppImage) for API=${API_BASE_URL}${semver:+ (v${semver})}..."
+  VITE_API_BASE_URL="${API_BASE_URL}" cargo tauri build --bundles deb,appimage "${config_args[@]}"
 
   find src-tauri/target/release/bundle/deb -maxdepth 1 -name '*.deb' -exec cp -f {} "${out_dir}/" \; 2>/dev/null || true
   find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' -exec cp -f {} "${out_dir}/" \; 2>/dev/null || true
@@ -187,16 +203,22 @@ WRAPPER
     chmod +x "${wrapper_dir}/makensis"
   fi
 
+  local config_args=()
+  local semver
+  semver="$(resolve_semver_from_tag)"
+  if [[ -n "${semver}" ]]; then
+    config_args+=(--config "{\"version\":\"${semver}\"}")
+  fi
   if [[ -n "${wrapper_dir}" ]]; then
     echo "INFO: Using amd64-unicode NSIS stub shim (x86-unicode stubs not present in /usr/share/nsis/Stubs)."
     local build_rc=0
-    PATH="${wrapper_dir}:${PATH}" VITE_API_BASE_URL="${API_BASE_URL}" cargo tauri build --target x86_64-pc-windows-gnu --bundles nsis || build_rc=$?
+    PATH="${wrapper_dir}:${PATH}" VITE_API_BASE_URL="${API_BASE_URL}" cargo tauri build --target x86_64-pc-windows-gnu --bundles nsis "${config_args[@]}" || build_rc=$?
     rm -rf "${wrapper_dir}"
     if [[ "${build_rc}" -ne 0 ]]; then
       exit "${build_rc}"
     fi
   else
-    VITE_API_BASE_URL="${API_BASE_URL}" cargo tauri build --target x86_64-pc-windows-gnu --bundles nsis
+    VITE_API_BASE_URL="${API_BASE_URL}" cargo tauri build --target x86_64-pc-windows-gnu --bundles nsis "${config_args[@]}"
   fi
 
   find src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis -maxdepth 1 -name '*.exe' -exec cp -f {} "${out_dir}/" \; 2>/dev/null || true
@@ -377,15 +399,16 @@ build_android_local() {
     exit 1
   fi
 
-  local app_version="0.1.0"
-  if [[ -f "src-tauri/tauri.conf.json" ]]; then
+  local app_version=""
+  app_version="$(resolve_semver_from_tag)"
+  if [[ -z "${app_version}" && -f "src-tauri/tauri.conf.json" ]]; then
     app_version="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' src-tauri/tauri.conf.json | head -n 1 || true)"
-    app_version="${app_version:-0.1.0}"
   fi
+  app_version="${app_version:-0.2.0}"
 
   local aligned_apk
   aligned_apk="$(mktemp --suffix=.apk)"
-  local signed_apk="${out_dir}/Finance_${app_version}_universal.apk"
+  local signed_apk="${out_dir}/30Fev_${app_version}_universal.apk"
 
   echo "Zipaligning and signing APK -> ${signed_apk}..."
   "${build_tools_dir}/zipalign" -f -p 4 "${unsigned_apk}" "${aligned_apk}"
