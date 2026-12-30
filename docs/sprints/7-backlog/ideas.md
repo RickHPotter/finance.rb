@@ -14,3 +14,16 @@
   - Reuse the **single** per-tab `/api/v1/conversations/stream` SSE connection (no extra streams per page).
   - Emit lightweight JSON invalidation pings (e.g., `cash_changed`, `card_changed`, `conversation_changed`) to the affected friend's user channel when shared writes, actionable messages, or paid-state syncs commit.
   - Subscribe at the app shell level and call `queryClient.invalidateQueries` only for the specific affected query keys (e.g., `cash_installments`, `card_installments`, `conversations`, `due-payments`) so open `#new`/`#edit` forms keep their local draft state without disruption.
+
+## 3. Web Push (VAPID) Delivery in `finance-jobs --due-payments`
+- **Context**: `finance-jobs --due-payments` already sends localized EN/PT-BR HTML + plain-text email digests via SMTP, and push subscription CRUD plus `/api/v1/reminders/due_payments` are already implemented in Rust.
+- **Why deferred**: Email reminders cover the production cutover; VAPID Web Push dispatch is not a blocker for migrating off Rails.
+- **Proposed Sprint 7 work**:
+  - Add VAPID key configuration (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`) to `AppConfig` and `.kamal/secrets`.
+  - Dispatch Web Push payloads (and clean up expired subscriptions) alongside the email digest inside `finance-jobs --due-payments`.
+
+## 4. Retire Legacy Rails App & Files
+- **Context**: Automatic Rails CI (`.github/workflows/continuous_integration.yml`) has been switched to manual `workflow_dispatch` now that Rust parity and scheduled jobs (`--daily-backup`, `--due-payments`) are complete.
+- **Why deferred**: Keep legacy Rails files intact as a fallback until the Rust production deployment on `30fev.com` runs cleanly for a few days.
+- **Proposed Sprint 7 work**:
+  - Remove `app/`, `config/routes.rb`, `Gemfile*`, Rails `Dockerfile`, `.github/workflows/continuous_integration.yml`, and Rails-only scripts/rake tasks once production stability is confirmed.
