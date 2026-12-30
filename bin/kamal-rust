@@ -15,10 +15,20 @@ source "${ENV_FILE}"
 set +a
 
 if [[ "${1:-}" == "deploy" && "${SKIP_DESKTOP_RELEASE:-0}" != "1" ]]; then
-  RELEASE_TAG="${RELEASE_TAG:-desktop-$(date -u +%Y%m%d-%H%M%S)}"
+  RELEASE_MODE="${RELEASE_MODE:-new}"
   API_URL="${API_URL:-https://rust.30fev.com}"
-  echo "Building local desktop installers + Android APK (when SDK is installed) and publishing GitHub Release '${RELEASE_TAG}' (set SKIP_DESKTOP_RELEASE=1 to skip)..."
-  bin/desktop-release all --local --if-available --publish "${RELEASE_TAG}" "${API_URL}"
+  if [[ "${RELEASE_MODE}" == "amend" ]]; then
+    echo "Amending latest GitHub Release${RELEASE_TAG:+ '${RELEASE_TAG}'} with local desktop installers + Android APK (set SKIP_DESKTOP_RELEASE=1 to skip)..."
+    if [[ -n "${RELEASE_TAG:-}" ]]; then
+      bin/desktop-release all --local --if-available --amend --publish "${RELEASE_TAG}" "${API_URL}"
+    else
+      bin/desktop-release all --local --if-available --amend "${API_URL}"
+    fi
+  else
+    RELEASE_TAG="${RELEASE_TAG:-desktop-$(date -u +%Y%m%d-%H%M%S)}"
+    echo "Building local desktop installers + Android APK (when SDK is installed) and publishing new GitHub Release '${RELEASE_TAG}' (set SKIP_DESKTOP_RELEASE=1 to skip)..."
+    bin/desktop-release all --local --if-available --new --publish "${RELEASE_TAG}" "${API_URL}"
+  fi
 fi
 
 exec kamal "$@" -d rust

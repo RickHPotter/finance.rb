@@ -29,7 +29,7 @@ help:
 	@echo ""
 	@echo "Deploy & Ops Targets:"
 	@echo "  make deploy-rust         Build/publish Linux + Windows + Android APK then deploy rust.30fev.com"
-	@echo "                           [RELEASE_TAG=vX.Y.Z] [API_URL=...] [SKIP_DESKTOP_RELEASE=1]"
+	@echo "                           [RELEASE_MODE=new|amend] [RELEASE_TAG=vX.Y.Z] [API_URL=...] [SKIP_DESKTOP_RELEASE=1]"
 	@echo "  make deploy-homolog      Deploy Rails homolog environment"
 	@echo "  make kamal               Run Kamal for prod (CMD='logs')"
 	@echo "  make kamal-homolog       Run Kamal for homolog (CMD='app stop')"
@@ -90,7 +90,7 @@ desktop-publish:
 	bin/desktop-release publish $(TAG)
 
 deploy-rust:
-	RELEASE_TAG="$(RELEASE_TAG)" SKIP_DESKTOP_RELEASE="$(SKIP_DESKTOP_RELEASE)" API_URL="$(API_URL)" bin/kamal-rust deploy
+	RELEASE_MODE="$(RELEASE_MODE)" RELEASE_TAG="$(RELEASE_TAG)" SKIP_DESKTOP_RELEASE="$(SKIP_DESKTOP_RELEASE)" API_URL="$(API_URL)" bin/kamal-rust deploy
 
 deploy-homolog:
 	bin/kamal-homolog deploy

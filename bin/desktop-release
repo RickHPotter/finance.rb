@@ -21,14 +21,17 @@ Options:
   --local         Force local cross-compilation for Windows (requires mingw-w64 + nsis)
   --if-available  When building `all --local`, skip Windows/Android if tools are missing
   --publish TAG   Create or update GitHub Release TAG with all built installers via `gh`
+  --new           Create a new release tagged at HEAD with commit notes since the previous release (default)
+  --amend         Move the existing/latest release tag to HEAD, append new commit notes, and replace assets
   API_BASE_URL    Backend API base URL (default: $VITE_API_BASE_URL or https://rust.30fev.com)
 
 Examples:
   bin/desktop-release linux
-  bin/desktop-release linux --publish v0.1.0 https://rust.30fev.com
+  bin/desktop-release linux --new --publish v0.1.0 https://rust.30fev.com
   bin/desktop-release windows --local https://30fev.com
   bin/desktop-release android https://rust.30fev.com
-  bin/desktop-release all --local --if-available --publish v0.1.0
+  bin/desktop-release all --local --if-available --new --publish v0.1.0
+  bin/desktop-release all --local --if-available --amend
   bin/desktop-release publish v0.1.0
 EOF
 }
@@ -36,6 +39,7 @@ EOF
 TARGET=""
 LOCAL_MODE=false
 IF_AVAILABLE=false
+RELEASE_MODE="new"
 PUBLISH_TAG=""
 API_BASE_URL="${VITE_API_BASE_URL:-https://rust.30fev.com}"
 
@@ -51,6 +55,14 @@ while [[ "$#" -gt 0 ]]; do
       ;;
     --if-available)
       IF_AVAILABLE=true
+      shift
+      ;;
+    --new)
+      RELEASE_MODE="new"
+      shift
+      ;;
+    --amend)
+      RELEASE_MODE="amend"
       shift
       ;;
     --publish)
@@ -396,12 +408,37 @@ build_android_local() {
   ls -lh "${out_dir}"
 }
 
+latest_release_tag() {
+  local exclude_tag="${1:-}"
+  local tags=""
+  if command -v gh >/dev/null 2>&1; then
+    tags="$(gh release list --limit 10 --json tagName --jq '.[].tagName' 2>/dev/null || true)"
+  fi
+  if [[ -z "${tags}" ]]; then
+    tags="$(git tag --sort=-creatordate 2>/dev/null | head -n 10 || true)"
+  fi
+  while IFS= read -r t; do
+    [[ -z "${t}" ]] && continue
+    if [[ -n "${exclude_tag}" && "${t}" == "${exclude_tag}" ]]; then
+      continue
+    fi
+    printf '%s' "${t}"
+    return 0
+  done <<< "${tags}"
+  return 0
+}
+
+collect_commit_notes() {
+  local base_ref="${1:-}"
+  if [[ -n "${base_ref}" ]] && git rev-parse --verify "${base_ref}^{commit}" >/dev/null 2>&1; then
+    git log "${base_ref}..HEAD" --no-merges --pretty=format:"- %s (\`%h\`)"
+  else
+    git log -n 30 --no-merges --pretty=format:"- %s (\`%h\`)"
+  fi
+}
+
 publish_github_release() {
   local tag="$1"
-  if [[ -z "${tag}" ]]; then
-    echo "ERROR: Release tag is required to publish." >&2
-    exit 1
-  fi
   if ! command -v gh >/dev/null 2>&1; then
     echo "ERROR: GitHub CLI (\`gh\`) is required to publish releases." >&2
     exit 1
@@ -415,13 +452,84 @@ publish_github_release() {
     exit 1
   fi
 
-  echo "Publishing ${#assets[@]} release asset(s) to GitHub Release '${tag}'..."
+  if [[ "${RELEASE_MODE}" == "amend" ]]; then
+    if [[ -z "${tag}" ]]; then
+      tag="$(latest_release_tag)"
+    fi
+    if [[ -z "${tag}" ]]; then
+      echo "ERROR: No existing GitHub Release found to amend. Run with --new first." >&2
+      exit 1
+    fi
+    if ! gh release view "${tag}" >/dev/null 2>&1; then
+      echo "ERROR: GitHub Release '${tag}' does not exist to amend." >&2
+      exit 1
+    fi
+
+    local prev_commit=""
+    if git rev-parse --verify "${tag}^{commit}" >/dev/null 2>&1; then
+      prev_commit="$(git rev-parse "${tag}^{commit}")"
+    fi
+    local existing_body
+    existing_body="$(gh release view "${tag}" --json body --jq '.body // ""')"
+    local new_lines=""
+    if [[ -n "${prev_commit}" ]]; then
+      new_lines="$(collect_commit_notes "${prev_commit}")"
+    fi
+
+    echo "Amending GitHub Release '${tag}' (moving tag to HEAD) with ${#assets[@]} asset(s)..."
+    git tag -f "${tag}" HEAD
+    git push -f origin "refs/tags/${tag}"
+
+    local to_append=""
+    while IFS= read -r line; do
+      [[ -z "${line}" ]] && continue
+      if ! printf '%s\n' "${existing_body}" | grep -Fqx "${line}"; then
+        to_append+="${line}"$'\n'
+      fi
+    done <<< "${new_lines}"
+
+    if [[ -n "${to_append}" ]]; then
+      local merged_notes
+      if [[ -n "${existing_body}" ]]; then
+        merged_notes="${existing_body}"$'\n'"${to_append}"
+      else
+        merged_notes="## Changes"$'\n\n'"${to_append}"
+      fi
+      gh release edit "${tag}" --notes "${merged_notes}"
+    fi
+    gh release upload "${tag}" "${assets[@]}" --clobber
+    echo "GitHub Release '${tag}' amended."
+    return 0
+  fi
+
+  if [[ -z "${tag}" ]]; then
+    echo "ERROR: Release tag is required to publish." >&2
+    exit 1
+  fi
+
+  local prev_tag
+  prev_tag="$(latest_release_tag "${tag}")"
+  local commit_lines
+  commit_lines="$(collect_commit_notes "${prev_tag}")"
+  local notes
+  if [[ -n "${commit_lines}" ]]; then
+    notes="## Changes"$'\n\n'"${commit_lines}"
+  elif [[ -n "${prev_tag}" ]]; then
+    notes="## Changes"$'\n\n'"_No new commits since ${prev_tag}._"
+  else
+    notes="## Changes"$'\n\n'"_Initial release._"
+  fi
+
+  echo "Publishing ${#assets[@]} release asset(s) to GitHub Release '${tag}' (base: ${prev_tag:-none})..."
+  git tag -f "${tag}" HEAD
+  git push origin "refs/tags/${tag}"
   if gh release view "${tag}" >/dev/null 2>&1; then
+    gh release edit "${tag}" --notes "${notes}"
     gh release upload "${tag}" "${assets[@]}" --clobber
   else
     gh release create "${tag}" "${assets[@]}" \
       --title "${tag}" \
-      --generate-notes
+      --notes "${notes}"
   fi
   echo "GitHub Release '${tag}' published."
 }
@@ -515,6 +623,6 @@ case "${TARGET}" in
     ;;
 esac
 
-if [[ -n "${PUBLISH_TAG}" ]]; then
+if [[ -n "${PUBLISH_TAG}" || "${RELEASE_MODE}" == "amend" ]]; then
   publish_github_release "${PUBLISH_TAG}"
 fi
