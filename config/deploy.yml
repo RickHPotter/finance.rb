@@ -31,31 +31,38 @@ registry:
 # Configure builder setup.
 builder:
   arch: amd64
+  dockerfile: Dockerfile.rust
 
 # Inject ENV variables into containers (secrets come from .kamal/secrets).
 #
 env:
   clear:
+    APP_ENV: production
     RAILS_ENV: production
-    SOLID_QUEUE_IN_PUMA: true
-    APPSIGNAL_APP_ENV: production
+    BIND_HOST: 0.0.0.0
+    PORT: 3000
+    STORAGE_ROOT: /rails/storage
+    APP_HOST: 30fev.com
     POSTGRES_DATABASE: finance
     POSTGRES_USERNAME: postgres
     POSTGRES_HOST: financerb-db
     POSTGRES_PORT: 5432
+    RUST_LOG: "info,finance_web=info,finance_jobs=info,sqlx=warn"
   secret:
-    - APPSIGNAL_PUSH_API_KEY
-    - RAILS_MASTER_KEY
     - SECRET_KEY_BASE
     - POSTGRES_PASSWORD
+    - SMTP_USERNAME
+    - SMTP_PASSWORD
 
 # Aliases are triggered with "bin/kamal <alias>". You can overwrite arguments on invocation:
 # "bin/kamal app logs -r job" will tail logs from the first server in the job section.
 #
 aliases:
-  console: app exec --interactive --reuse "bin/rails console"
   shell: app exec --interactive --reuse "bash"
   logs: app logs -f
+  worker-once: app exec --reuse "finance-jobs --once"
+  daily-backup: app exec --reuse "finance-jobs --daily-backup"
+  due-payments: app exec --reuse "finance-jobs --due-payments"
 
 # Use a different ssh user than root
 #

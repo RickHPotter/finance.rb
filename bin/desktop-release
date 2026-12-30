@@ -23,13 +23,13 @@ Options:
   --publish TAG   Create or update GitHub Release TAG with all built installers via `gh`
   --new           Create a new release tagged at HEAD with commit notes since the previous release (default)
   --amend         Move the existing/latest release tag to HEAD, append new commit notes, and replace assets
-  API_BASE_URL    Backend API base URL (default: $VITE_API_BASE_URL or https://rust.30fev.com)
+  API_BASE_URL    Backend API base URL (default: $VITE_API_BASE_URL or https://30fev.com)
 
 Examples:
   bin/desktop-release linux
-  bin/desktop-release linux --new --publish v0.1.0 https://rust.30fev.com
+  bin/desktop-release linux --new --publish v0.1.0 https://30fev.com
   bin/desktop-release windows --local https://30fev.com
-  bin/desktop-release android https://rust.30fev.com
+  bin/desktop-release android https://30fev.com
   bin/desktop-release all --local --if-available --new --publish v0.1.0
   bin/desktop-release all --local --if-available --amend
   bin/desktop-release publish v0.1.0
@@ -41,7 +41,7 @@ LOCAL_MODE=false
 IF_AVAILABLE=false
 RELEASE_MODE="new"
 PUBLISH_TAG=""
-API_BASE_URL="${VITE_API_BASE_URL:-https://rust.30fev.com}"
+API_BASE_URL="${VITE_API_BASE_URL:-https://30fev.com}"
 
 while [[ "$#" -gt 0 ]]; do
   case "$1" in
