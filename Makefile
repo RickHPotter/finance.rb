@@ -2,7 +2,7 @@
 	build-web build-desktop build-api build test migrate \
 	desktop-linux desktop-windows desktop-android desktop-all desktop-publish \
 	kamal kamal-homolog kamal-rust deploy-rust deploy-homolog \
-	prod-backup homolog-refresh dev-refresh-homolog dev-refresh-prod
+	prod-backup homolog-refresh refresh-from-prod dev-refresh-homolog dev-refresh-prod
 
 help:
 	@echo "Development Targets:"
@@ -36,6 +36,7 @@ help:
 	@echo "  make kamal-rust          Run Kamal for rust (CMD='logs')"
 	@echo "  make prod-backup         Snapshot production DB + ActiveStorage locally"
 	@echo "  make homolog-refresh     Refresh homolog DB from production"
+	@echo "  make refresh-from-prod   Refresh both local dev and homolog DBs from production"
 	@echo "  make dev-refresh-homolog Refresh local dev DB + storage from homolog"
 	@echo "  make dev-refresh-prod    Refresh local dev DB + storage from production"
 
@@ -108,6 +109,8 @@ prod-backup:
 
 homolog-refresh:
 	bin/homolog-refresh --force
+
+refresh-from-prod: dev-refresh-prod homolog-refresh
 
 dev-refresh-homolog:
 	bin/dev-refresh-from-homolog --force
