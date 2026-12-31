@@ -95,6 +95,8 @@ export function SettingsPage({
   const [defaultCardDateOrder, setDefaultCardDateOrder] = useState<
     "card_installment_date" | "card_transaction_date"
   >("card_installment_date");
+  const [region, setRegion] = useState<"br" | "us" | "iso">("br");
+  const [timeFormat, setTimeFormat] = useState<"24h" | "12h">("24h");
 
   const [newContextName, setNewContextName] = useState("");
   const [newContextDescription, setNewContextDescription] = useState("");
@@ -177,6 +179,14 @@ export function SettingsPage({
           ? "card_transaction_date"
           : "card_installment_date",
       );
+      setRegion(
+        profileQuery.data.preference.region === "us"
+          ? "us"
+          : profileQuery.data.preference.region === "iso"
+            ? "iso"
+            : "br",
+      );
+      setTimeFormat(profileQuery.data.preference.time_format === "12h" ? "12h" : "24h");
     }
   }, [profileQuery.data]);
 
@@ -220,6 +230,8 @@ export function SettingsPage({
             : null,
           default_cash_transaction_date_order: defaultCashDateOrder,
           default_card_transaction_date_order: defaultCardDateOrder,
+          region,
+          time_format: timeFormat,
         },
       }),
     onSuccess: async () => {
@@ -564,12 +576,43 @@ export function SettingsPage({
                         ]}
                       />
                     </div>
-                    <div className="space-y-1.5 sm:col-span-2 lg:col-span-2">
+                    <div className="space-y-1.5">
                       <Label htmlFor="timezone-input">{t.timezoneLabel}</Label>
                       <Input
                         id="timezone-input"
                         value={timezone}
                         onChange={(e) => setTimezone(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="region-select">{t.regionLabel}</Label>
+                      <Select
+                        id="region-select"
+                        ariaLabel={t.regionLabel}
+                        searchable={false}
+                        value={region}
+                        onValueChange={(v) =>
+                          setRegion(v === "us" ? "us" : v === "iso" ? "iso" : "br")
+                        }
+                        options={[
+                          { value: "br", label: "BR (DD/MM/YYYY, 1.234,56)" },
+                          { value: "us", label: "US (MM/DD/YYYY, 1,234.56)" },
+                          { value: "iso", label: "ISO (YYYY-MM-DD, 1,234.56)" },
+                        ]}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="time-format-select">{t.timeFormatLabel}</Label>
+                      <Select
+                        id="time-format-select"
+                        ariaLabel={t.timeFormatLabel}
+                        searchable={false}
+                        value={timeFormat}
+                        onValueChange={(v) => setTimeFormat(v === "12h" ? "12h" : "24h")}
+                        options={[
+                          { value: "24h", label: "24h (23:59)" },
+                          { value: "12h", label: "12h (11:59 PM)" },
+                        ]}
                       />
                     </div>
                   </div>

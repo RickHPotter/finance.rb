@@ -163,7 +163,8 @@ pub use repos::piggy_banks::{
 };
 pub use repos::profile::{
     PreferencePatch, ProfilePatch, ProfileValidationError, compute_display_name, is_valid_landing_page,
-    is_valid_locale, is_valid_timezone, update_profile_and_preference,
+    is_valid_locale, is_valid_region, is_valid_time_format, is_valid_timezone,
+    update_profile_and_preference,
 };
 pub use repos::push_subscriptions::{
     DueInstallmentItem, DuePaymentsSummary, PushSubscriptionError, PushSubscriptionRow,

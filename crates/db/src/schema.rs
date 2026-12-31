@@ -76,6 +76,8 @@ pub const REQUIRED_SCHEMA_CONTRACT: &[ColumnExpectation] = &[
     ColumnExpectation { table: "user_preferences", column: "active_context_id", data_type: "integer" },
     ColumnExpectation { table: "user_preferences", column: "theme", data_type: "character varying" },
     ColumnExpectation { table: "user_preferences", column: "landing_page", data_type: "character varying" },
+    ColumnExpectation { table: "user_preferences", column: "time_format", data_type: "character varying" },
+    ColumnExpectation { table: "user_preferences", column: "region", data_type: "character varying" },
     // contexts
     ColumnExpectation { table: "contexts", column: "id", data_type: "bigint" },
     ColumnExpectation { table: "contexts", column: "user_id", data_type: "bigint" },

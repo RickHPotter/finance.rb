@@ -121,6 +121,8 @@ pub struct UserPreferenceDto {
     pub default_cash_transaction_date_order: String,
     #[ts(type = "number | null")]
     pub default_cash_transaction_user_bank_account_id: Option<i64>,
+    pub time_format: String,
+    pub region: String,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -195,6 +197,8 @@ impl From<&UserPreferenceRecord> for UserPreferenceDto {
             default_cash_transaction_user_bank_account_id: p
                 .default_cash_transaction_user_bank_account_id
                 .map(i64::from),
+            time_format: p.time_format.clone(),
+            region: p.region.clone(),
         }
     }
 }
@@ -586,6 +590,8 @@ mod tests {
             default_cash_transaction_user_bank_account_id: Some(9),
             default_card_transaction_date_order: "card_installment_date".to_owned(),
             default_cash_transaction_date_order: "cash_installment_date".to_owned(),
+            time_format: "24h".to_owned(),
+            region: "br".to_owned(),
         };
         let pref_dto = UserPreferenceDto::from(&pref);
         assert_eq!(pref_dto.active_context_id, Some(3));

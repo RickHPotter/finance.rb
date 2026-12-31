@@ -44,6 +44,8 @@ pub struct UserPreferenceRecord {
     pub default_cash_transaction_user_bank_account_id: Option<i32>,
     pub default_card_transaction_date_order: String,
     pub default_cash_transaction_date_order: String,
+    pub time_format: String,
+    pub region: String,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -121,7 +123,8 @@ pub async fn find_preference_by_user_id(
         "SELECT id, user_id, theme, landing_page, active_context_id, \
                 exchange_default_bound_type, row_color_mode, \
                 default_cash_transaction_user_bank_account_id, \
-                default_card_transaction_date_order, default_cash_transaction_date_order \
+                default_card_transaction_date_order, default_cash_transaction_date_order, \
+                time_format, region \
          FROM user_preferences \
          WHERE user_id = $1 \
          LIMIT 1",

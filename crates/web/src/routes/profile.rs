@@ -46,6 +46,10 @@ pub struct PreferencePatchRequest {
     pub default_cash_transaction_date_order: Option<String>,
     #[ts(type = "number | null", optional)]
     pub default_cash_transaction_user_bank_account_id: Option<Option<i64>>,
+    #[ts(optional)]
+    pub time_format: Option<String>,
+    #[ts(optional)]
+    pub region: Option<String>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -81,6 +85,8 @@ fn map_validation_error(err: ProfileValidationError) -> ApiError {
         ProfileValidationError::InvalidRowColorMode => "invalid_row_color_mode",
         ProfileValidationError::InvalidCardDateOrder => "invalid_card_transaction_date_order",
         ProfileValidationError::InvalidCashDateOrder => "invalid_cash_transaction_date_order",
+        ProfileValidationError::InvalidTimeFormat => "invalid_time_format",
+        ProfileValidationError::InvalidRegion => "invalid_region",
         ProfileValidationError::InvalidBankAccount => "invalid_bank_account",
     };
     ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::Validation, key)
@@ -121,6 +127,8 @@ pub async fn update(
         default_cash_transaction_date_order: p.default_cash_transaction_date_order,
         default_cash_transaction_user_bank_account_id: p
             .default_cash_transaction_user_bank_account_id,
+        time_format: p.time_format,
+        region: p.region,
     });
 
     let (profile, preference) = update_profile_and_preference(
@@ -171,5 +179,11 @@ mod tests {
 
         let landing_err = map_validation_error(ProfileValidationError::InvalidLandingPage);
         assert_eq!(landing_err.error_key, "invalid_landing_page");
+
+        let time_err = map_validation_error(ProfileValidationError::InvalidTimeFormat);
+        assert_eq!(time_err.error_key, "invalid_time_format");
+
+        let region_err = map_validation_error(ProfileValidationError::InvalidRegion);
+        assert_eq!(region_err.error_key, "invalid_region");
     }
 }

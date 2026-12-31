@@ -12,6 +12,8 @@ pub const EXCHANGE_BOUND_TYPES: &[&str] = &["standalone", "card_bound"];
 pub const ROW_COLOR_MODES: &[&str] = &["badges_only", "row_coloured"];
 pub const CARD_DATE_ORDERS: &[&str] = &["card_installment_date", "card_transaction_date"];
 pub const CASH_DATE_ORDERS: &[&str] = &["cash_installment_date", "cash_transaction_date"];
+pub const TIME_FORMATS: &[&str] = &["24h", "12h"];
+pub const REGIONS: &[&str] = &["br", "us", "iso"];
 pub const LANDING_PAGES: &[&str] = &[
     "cash_transactions",
     "card_transactions",
@@ -40,6 +42,8 @@ pub enum ProfileValidationError {
     InvalidRowColorMode,
     InvalidCardDateOrder,
     InvalidCashDateOrder,
+    InvalidTimeFormat,
+    InvalidRegion,
     InvalidBankAccount,
 }
 
@@ -61,6 +65,8 @@ pub struct PreferencePatch {
     pub default_card_transaction_date_order: Option<String>,
     pub default_cash_transaction_date_order: Option<String>,
     pub default_cash_transaction_user_bank_account_id: Option<Option<i64>>,
+    pub time_format: Option<String>,
+    pub region: Option<String>,
 }
 
 #[must_use]
@@ -83,6 +89,16 @@ pub fn compute_display_name(first_name: Option<&str>, last_name: Option<&str>) -
 #[must_use]
 pub fn is_valid_locale(locale: &str) -> bool {
     SUPPORTED_LOCALES.contains(&locale)
+}
+
+#[must_use]
+pub fn is_valid_time_format(raw: &str) -> bool {
+    TIME_FORMATS.contains(&raw)
+}
+
+#[must_use]
+pub fn is_valid_region(raw: &str) -> bool {
+    REGIONS.contains(&raw)
 }
 
 #[must_use]
@@ -159,6 +175,16 @@ pub fn validate_preference_patch(patch: &PreferencePatch) -> Result<(), ProfileV
     {
         return Err(ProfileValidationError::InvalidCashDateOrder);
     }
+    if let Some(ref time_format) = patch.time_format
+        && !is_valid_time_format(time_format)
+    {
+        return Err(ProfileValidationError::InvalidTimeFormat);
+    }
+    if let Some(ref region) = patch.region
+        && !is_valid_region(region)
+    {
+        return Err(ProfileValidationError::InvalidRegion);
+    }
     Ok(())
 }
 
@@ -223,7 +249,8 @@ async fn ensure_and_update_preference(
              RETURNING id, user_id, theme, landing_page, active_context_id, \
                        exchange_default_bound_type, row_color_mode, \
                        default_cash_transaction_user_bank_account_id, \
-                       default_card_transaction_date_order, default_cash_transaction_date_order",
+                       default_card_transaction_date_order, default_cash_transaction_date_order, \
+                       time_format, region",
         )
         .bind(user_id)
         .fetch_one(&mut **tx)
@@ -253,18 +280,22 @@ async fn ensure_and_update_preference(
         Some(None) => None,
         None => preference.default_cash_transaction_user_bank_account_id,
     };
+    let time_format = patch.time_format.unwrap_or(preference.time_format);
+    let region = patch.region.unwrap_or(preference.region);
 
     sqlx::query_as::<_, UserPreferenceRecord>(
         "UPDATE user_preferences \
          SET theme = $1, landing_page = $2, exchange_default_bound_type = $3, \
              row_color_mode = $4, default_card_transaction_date_order = $5, \
              default_cash_transaction_date_order = $6, \
-             default_cash_transaction_user_bank_account_id = $7, updated_at = NOW() \
-         WHERE user_id = $8 \
+             default_cash_transaction_user_bank_account_id = $7, \
+             time_format = $8, region = $9, updated_at = NOW() \
+         WHERE user_id = $10 \
          RETURNING id, user_id, theme, landing_page, active_context_id, \
                    exchange_default_bound_type, row_color_mode, \
                    default_cash_transaction_user_bank_account_id, \
-                   default_card_transaction_date_order, default_cash_transaction_date_order",
+                   default_card_transaction_date_order, default_cash_transaction_date_order, \
+                   time_format, region",
     )
     .bind(theme)
     .bind(landing_page)
@@ -273,6 +304,8 @@ async fn ensure_and_update_preference(
     .bind(card_order)
     .bind(cash_order)
     .bind(bank_account_id)
+    .bind(time_format)
+    .bind(region)
     .bind(user_id)
     .fetch_one(&mut **tx)
     .await

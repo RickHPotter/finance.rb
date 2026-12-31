@@ -9,8 +9,27 @@ import { getTranslations } from "@/lib/i18n";
 import { todayIsoDate } from "@/lib/money";
 
 const VALID_24H_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const VALID_12H_TIME_RE = /^(0?[1-9]|1[0-2]):([0-5]\d)$/;
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const MINUTE_PRESETS = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+
+function to12hDisplay(time24: string): { text: string; meridiem: "AM" | "PM" } {
+  const { hour, minute } = parseTimeHHMM(time24);
+  const meridiem: "AM" | "PM" = hour >= 12 ? "PM" : "AM";
+  const h12 = hour % 12 === 0 ? 12 : hour % 12;
+  return {
+    text: `${String(h12).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
+    meridiem,
+  };
+}
+
+function from12hTo24h(text12: string, meridiem: "AM" | "PM"): string | null {
+  const m = VALID_12H_TIME_RE.exec(text12.trim());
+  if (!m) return null;
+  let hour = Number(m[1]) % 12;
+  if (meridiem === "PM") hour += 12;
+  return formatTimeHHMM(hour, Number(m[2]));
+}
 
 function currentLocalTimeHHMM(): string {
   const now = new Date();
@@ -129,8 +148,9 @@ export function DatetimePickerInput({
   showTime?: boolean;
   hideLabel?: boolean;
 }) {
-  const { locale } = useAuth();
+  const { locale, me } = useAuth();
   const isPt = locale === "pt-BR";
+  const is12h = me?.preference?.time_format === "12h";
   const intlLocale = isPt ? "pt-BR" : "en-US";
   const t = getTranslations(locale);
 
@@ -139,7 +159,8 @@ export function DatetimePickerInput({
   const explicitTime = value.split("T")[1]?.slice(0, 5) ?? "";
   const hasExplicitTime = Boolean(explicitTime);
   const timePart = explicitTime || defaultTime;
-  const [timeDraft, setTimeDraft] = useState(timePart);
+  const current12h = to12hDisplay(timePart);
+  const [timeDraft, setTimeDraft] = useState(is12h ? current12h.text : timePart);
 
   const [pickerMode, setPickerMode] = useState<"calendar" | "clock" | null>(null);
   const [viewYear, setViewYear] = useState(() => parseIsoParts(datePart || todayIsoDate()).year);
@@ -149,8 +170,8 @@ export function DatetimePickerInput({
   const [draftMinute, setDraftMinute] = useState(() => parseTimeHHMM(timePart).minute);
 
   useEffect(() => {
-    setTimeDraft(timePart);
-  }, [timePart]);
+    setTimeDraft(is12h ? to12hDisplay(timePart).text : timePart);
+  }, [timePart, is12h]);
 
   useEffect(() => {
     if (showTime && datePart && !hasExplicitTime) {
@@ -256,41 +277,68 @@ export function DatetimePickerInput({
           />
         </div>
         {showTime && (
-          <div className="relative flex w-[5.5rem] shrink-0 items-center">
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={() => openPicker("clock")}
-              aria-label={isPt ? "Abrir relógio" : "Open time picker"}
-              title={isPt ? "Abrir relógio" : "Open time picker"}
-              className="absolute left-1 z-10 inline-flex h-7 w-6 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-            <Input
-              id={`${id}-time`}
-              type="text"
-              inputMode="numeric"
-              maxLength={5}
-              placeholder="HH:MM"
-              aria-label={isPt ? "Hora" : "Time"}
-              value={timeDraft}
-              onFocus={(e) => e.currentTarget.select()}
-              onChange={(e) => {
-                const next = normalizeTimeDraft(e.target.value);
-                setTimeDraft(next);
-                if (VALID_24H_TIME_RE.test(next)) {
-                  onChange(`${datePart || todayIsoDate()}T${next}`);
-                }
-              }}
-              onBlur={() => {
-                if (!VALID_24H_TIME_RE.test(timeDraft)) {
-                  setTimeDraft(timePart);
-                }
-              }}
-              required={required}
-              className="pl-7 pr-1.5 font-mono"
-            />
+          <div className="flex shrink-0 items-center gap-1">
+            <div className="relative flex w-[5.5rem] shrink-0 items-center">
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => openPicker("clock")}
+                aria-label={isPt ? "Abrir relógio" : "Open time picker"}
+                title={isPt ? "Abrir relógio" : "Open time picker"}
+                className="absolute left-1 z-10 inline-flex h-7 w-6 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              >
+                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <Input
+                id={`${id}-time`}
+                type="text"
+                inputMode="numeric"
+                maxLength={5}
+                placeholder={is12h ? "hh:mm" : "HH:MM"}
+                aria-label={isPt ? "Hora" : "Time"}
+                value={timeDraft}
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => {
+                  const next = normalizeTimeDraft(e.target.value);
+                  setTimeDraft(next);
+                  if (is12h) {
+                    const converted = from12hTo24h(next, current12h.meridiem);
+                    if (converted) {
+                      onChange(`${datePart || todayIsoDate()}T${converted}`);
+                    }
+                  } else if (VALID_24H_TIME_RE.test(next)) {
+                    onChange(`${datePart || todayIsoDate()}T${next}`);
+                  }
+                }}
+                onBlur={() => {
+                  if (is12h) {
+                    if (!from12hTo24h(timeDraft, current12h.meridiem)) {
+                      setTimeDraft(current12h.text);
+                    }
+                  } else if (!VALID_24H_TIME_RE.test(timeDraft)) {
+                    setTimeDraft(timePart);
+                  }
+                }}
+                required={required}
+                className="pl-7 pr-1.5 font-mono"
+              />
+            </div>
+            {is12h && (
+              <button
+                type="button"
+                aria-label={isPt ? "Alternar AM/PM" : "Toggle AM/PM"}
+                onClick={() => {
+                  const nextMeridiem = current12h.meridiem === "AM" ? "PM" : "AM";
+                  const converted = from12hTo24h(current12h.text, nextMeridiem);
+                  if (converted) {
+                    onChange(`${datePart || todayIsoDate()}T${converted}`);
+                  }
+                }}
+                className="h-10 rounded-md border border-border bg-background px-2 font-mono text-xs font-semibold hover:bg-accent"
+              >
+                {current12h.meridiem}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -430,9 +478,18 @@ export function DatetimePickerInput({
           {pickerMode === "clock" && (
             <div className="space-y-4">
               <div className="flex items-center justify-center gap-3 rounded-lg border border-border bg-muted/30 py-3 font-mono text-2xl font-bold tabular-nums">
-                <span>{String(draftHour).padStart(2, "0")}</span>
+                <span>
+                  {is12h
+                    ? String(draftHour % 12 === 0 ? 12 : draftHour % 12).padStart(2, "0")
+                    : String(draftHour).padStart(2, "0")}
+                </span>
                 <span className="text-muted-foreground">:</span>
                 <span>{String(draftMinute).padStart(2, "0")}</span>
+                {is12h && (
+                  <span className="ml-1 text-base font-semibold text-muted-foreground">
+                    {draftHour >= 12 ? "PM" : "AM"}
+                  </span>
+                )}
               </div>
 
               <div className="space-y-1.5">

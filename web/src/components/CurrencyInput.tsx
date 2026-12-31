@@ -34,9 +34,17 @@ export function CurrencyInput({
   inputClassName?: string;
   endAdornment?: ReactNode;
 }) {
-  const { locale } = useAuth();
+  const { locale, me } = useAuth();
   const t = getTranslations(locale);
-  const intlLocale = locale === "pt-BR" ? "pt-BR" : "en-US";
+  const region = me?.preference?.region;
+  const intlLocale: "pt-BR" | "en-US" =
+    region === "us" || region === "iso"
+      ? "en-US"
+      : region === "br"
+        ? "pt-BR"
+        : locale === "pt-BR"
+          ? "pt-BR"
+          : "en-US";
   const signLocked = forceExpense || forceIncome;
 
   const formatGroupedAbsCents = (absCents: number) =>
