@@ -139,6 +139,13 @@ pub use repos::investments::{
     delete_investment, find_investment, list_investment_types, list_investments_index,
     update_investment,
 };
+pub use repos::ledger_shares::{
+    LedgerAccess, LedgerShareError, LedgerShareRecord, SharedLedgerBookResult, SharedLedgerFilter,
+    SharedLedgerInstallmentRow, SharedLedgerKind, SharedLedgerMonthSummary, create_ledger_share,
+    digest_share_token, list_ledger_shares_for_entity, query_shared_ledger_book,
+    resolve_external_share_access, resolve_internal_entity_access, resolve_public_alias_access,
+    revoke_ledger_share, rotate_ledger_share,
+};
 pub use repos::line_items::{
     LineItemError, LineItemInput, LineItemRow, ReplaceLineItemsInput, list_line_items_for_tx,
     replace_line_items_for_tx,

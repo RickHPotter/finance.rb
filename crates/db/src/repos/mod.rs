@@ -19,6 +19,7 @@ pub mod friendships;
 pub mod health_check;
 pub mod identity;
 pub mod investments;
+pub mod ledger_shares;
 pub mod line_items;
 pub mod monthly_analysis;
 pub mod piggy_bank_reconciliations;

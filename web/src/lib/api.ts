@@ -1606,3 +1606,153 @@ export function applyAllocationMutationApi(
     body: JSON.stringify(payload),
   });
 }
+
+export interface LedgerShareDto {
+  public_id: string;
+  entity_id: number;
+  context_id: number;
+  state: string;
+  expires_at: string | null;
+  revoked_at: string | null;
+  last_accessed_at: string | null;
+  access_count: number;
+  created_at: string;
+}
+
+export interface LedgerShareListResponse {
+  shares: LedgerShareDto[];
+}
+
+export interface LedgerShareTokenResponse {
+  share: LedgerShareDto;
+  token: string;
+  share_path: string;
+}
+
+export interface SharedLedgerMonthDto {
+  month_year: number;
+  count: number;
+  total_cents: number;
+}
+
+export interface SharedLedgerRowDto {
+  installment_id: number;
+  transaction_id: number;
+  date: string;
+  description: string;
+  comment: string | null;
+  number: number;
+  total_installments: number;
+  price_cents: number;
+  paid: boolean;
+  category_names: string[];
+  owner_label: string | null;
+}
+
+export interface SharedLedgerBookResponse {
+  entity_name: string;
+  entity_avatar_name: string;
+  entity_public_id: string;
+  kind: "cash" | "card" | string;
+  is_external_share: boolean;
+  months: SharedLedgerMonthDto[];
+  selected_month_year: number | null;
+  total_count: number;
+  total_cents: number;
+  page: number;
+  per_page: number;
+  rows: SharedLedgerRowDto[];
+}
+
+export interface SharedLedgerQueryParams {
+  kind?: "cash" | "card";
+  month_year?: number;
+  search?: string;
+  paid?: boolean;
+  pending?: boolean;
+  page?: number;
+  per_page?: number;
+}
+
+function buildSharedLedgerQuery(params: SharedLedgerQueryParams = {}): string {
+  const sp = new URLSearchParams();
+  if (params.kind) sp.set("kind", params.kind);
+  if (params.month_year) sp.set("month_year", String(params.month_year));
+  if (params.search?.trim()) sp.set("search", params.search.trim());
+  if (params.paid !== undefined) sp.set("paid", String(params.paid));
+  if (params.pending !== undefined) sp.set("pending", String(params.pending));
+  if (params.page) sp.set("page", String(params.page));
+  if (params.per_page) sp.set("per_page", String(params.per_page));
+  const qs = sp.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export function listEntityLedgerShares(entityId: number): Promise<LedgerShareListResponse> {
+  return apiFetch<LedgerShareListResponse>(`/api/v1/entities/${entityId}/ledger_shares`);
+}
+
+export function createEntityLedgerShare(
+  entityId: number,
+  expiresAt?: string | null,
+): Promise<LedgerShareTokenResponse> {
+  return apiFetch<LedgerShareTokenResponse>(`/api/v1/entities/${entityId}/ledger_shares`, {
+    method: "POST",
+    body: JSON.stringify(expiresAt ? { expires_at: expiresAt } : {}),
+  });
+}
+
+export function rotateEntityLedgerShare(
+  entityId: number,
+  publicId: string,
+): Promise<LedgerShareTokenResponse> {
+  return apiFetch<LedgerShareTokenResponse>(
+    `/api/v1/entities/${entityId}/ledger_shares/${publicId}/rotate`,
+    { method: "PATCH" },
+  );
+}
+
+export function revokeEntityLedgerShare(
+  entityId: number,
+  publicId: string,
+): Promise<LedgerShareDto> {
+  return apiFetch<LedgerShareDto>(`/api/v1/entities/${entityId}/ledger_shares/${publicId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchPublicAliasLedger(
+  alias: string,
+  params: SharedLedgerQueryParams = {},
+): Promise<SharedLedgerBookResponse> {
+  const res = await fetch(
+    `${apiBaseUrl()}/api/v1/public/ledgers/alias/${encodeURIComponent(alias)}${buildSharedLedgerQuery(params)}`,
+    { headers: { Accept: "application/json" } },
+  );
+  if (!res.ok) {
+    throw new ApiError(res.status, null);
+  }
+  return (await res.json()) as SharedLedgerBookResponse;
+}
+
+export async function fetchExternalSharedLedger(
+  shareToken: string,
+  params: SharedLedgerQueryParams = {},
+): Promise<SharedLedgerBookResponse> {
+  const res = await fetch(
+    `${apiBaseUrl()}/api/v1/public/ledgers/shared/${encodeURIComponent(shareToken)}${buildSharedLedgerQuery(params)}`,
+    { headers: { Accept: "application/json" } },
+  );
+  if (!res.ok) {
+    throw new ApiError(res.status, null);
+  }
+  return (await res.json()) as SharedLedgerBookResponse;
+}
+
+export function fetchInternalEntityLedger(
+  entityPublicId: string,
+  params: SharedLedgerQueryParams = {},
+): Promise<SharedLedgerBookResponse> {
+  return apiFetch<SharedLedgerBookResponse>(
+    `/api/v1/ledgers/internal/${encodeURIComponent(entityPublicId)}${buildSharedLedgerQuery(params)}`,
+  );
+}

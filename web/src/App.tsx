@@ -34,6 +34,7 @@ import { LoginPage } from "@/routes/LoginPage";
 import { MonthlyAnalysisPage } from "@/routes/MonthlyAnalysisPage";
 import { PiggyBanksPage } from "@/routes/PiggyBanksPage";
 import { SettingsPage } from "@/routes/SettingsPage";
+import { SharedLedgerPage } from "@/routes/SharedLedgerPage";
 import { StatusPage } from "@/routes/StatusPage";
 import { SubscriptionsPage } from "@/routes/SubscriptionsPage";
 
@@ -61,12 +62,19 @@ function ShellLayout() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
+  const isPublicSharedBook =
+    pathname === "/lalas" ||
+    pathname.startsWith("/lalas/") ||
+    pathname.startsWith("/shared/") ||
+    /^\/[^/]+\/external\/[^/]+/.test(pathname);
+
   const isAuthScreen =
     pathname === "/login" ||
     (!isLoading &&
       !isAuthenticated &&
       pathname !== "/healthcheck" &&
-      pathname !== "/donate");
+      pathname !== "/donate" &&
+      !isPublicSharedBook);
 
   return (
     <RouteNavProvider onNavigate={(to) => void navigate({ href: to })}>
@@ -714,6 +722,119 @@ const donateRoute = createRoute({
   component: DonationPage,
 });
 
+const lalasRootRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/lalas",
+  component: () => <SharedLedgerPage source={{ mode: "alias", alias: "lalas" }} initialKind="cash" />,
+});
+
+const lalasCashRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/lalas/cash_transactions",
+  component: () => <SharedLedgerPage source={{ mode: "alias", alias: "lalas" }} initialKind="cash" />,
+});
+
+const lalasCashMonthRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/lalas/cash_transactions/month_year",
+  component: () => <SharedLedgerPage source={{ mode: "alias", alias: "lalas" }} initialKind="cash" />,
+});
+
+const lalasCardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/lalas/card_transactions",
+  component: () => <SharedLedgerPage source={{ mode: "alias", alias: "lalas" }} initialKind="card" />,
+});
+
+const lalasCardMonthRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/lalas/card_transactions/month_year",
+  component: () => <SharedLedgerPage source={{ mode: "alias", alias: "lalas" }} initialKind="card" />,
+});
+
+const sharedRootRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/shared/$shareToken",
+  component: () => {
+    const { shareToken } = sharedRootRoute.useParams();
+    return <SharedLedgerPage source={{ mode: "shared", shareToken }} initialKind="cash" />;
+  },
+});
+
+const sharedCashRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/shared/$shareToken/cash_transactions",
+  component: () => {
+    const { shareToken } = sharedCashRoute.useParams();
+    return <SharedLedgerPage source={{ mode: "shared", shareToken }} initialKind="cash" />;
+  },
+});
+
+const sharedCardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/shared/$shareToken/card_transactions",
+  component: () => {
+    const { shareToken } = sharedCardRoute.useParams();
+    return <SharedLedgerPage source={{ mode: "shared", shareToken }} initialKind="card" />;
+  },
+});
+
+const internalRootRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/internal/$entityPublicId",
+  component: () => {
+    const { entityPublicId } = internalRootRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <SharedLedgerPage source={{ mode: "internal", entityPublicId }} initialKind="cash" />
+      </ProtectedRoute>
+    );
+  },
+});
+
+const internalCashRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/internal/$entityPublicId/cash_transactions",
+  component: () => {
+    const { entityPublicId } = internalCashRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <SharedLedgerPage source={{ mode: "internal", entityPublicId }} initialKind="cash" />
+      </ProtectedRoute>
+    );
+  },
+});
+
+const internalCardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/internal/$entityPublicId/card_transactions",
+  component: () => {
+    const { entityPublicId } = internalCardRoute.useParams();
+    return (
+      <ProtectedRoute>
+        <SharedLedgerPage source={{ mode: "internal", entityPublicId }} initialKind="card" />
+      </ProtectedRoute>
+    );
+  },
+});
+
+function LegacyExternalRouteView() {
+  const searchStr = useRouterState({
+    select: (s) => (typeof s.location.searchStr === "string" ? s.location.searchStr : ""),
+  });
+  const token = new URLSearchParams(searchStr).get("share_token");
+  if (token) {
+    return <Navigate to="/shared/$shareToken" params={{ shareToken: token }} replace />;
+  }
+  return <SharedLedgerPage source={{ mode: "shared", shareToken: "" }} initialKind="cash" />;
+}
+
+const legacyExternalRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/$userSlug/external/$entitySlug",
+  component: LegacyExternalRouteView,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
@@ -769,6 +890,18 @@ const routeTree = rootRoute.addChildren([
   fiscalImportsRoute,
   fiscalImportsNewRoute,
   donateRoute,
+  lalasRootRoute,
+  lalasCashRoute,
+  lalasCashMonthRoute,
+  lalasCardRoute,
+  lalasCardMonthRoute,
+  sharedRootRoute,
+  sharedCashRoute,
+  sharedCardRoute,
+  internalRootRoute,
+  internalCashRoute,
+  internalCardRoute,
+  legacyExternalRoute,
 ]);
 
 const router = createRouter({ routeTree });

@@ -18,6 +18,7 @@ pub mod fiscal_imports;
 pub mod friendships;
 pub mod health;
 pub mod investments;
+pub mod ledger_shares;
 pub mod line_items;
 pub mod monthly_analysis;
 pub mod piggy_banks;

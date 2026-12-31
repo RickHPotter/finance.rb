@@ -45,6 +45,7 @@ pub struct UpdateEntityRequest {
 pub struct EntityDto {
     #[ts(type = "number")]
     pub id: i64,
+    pub public_id: String,
     pub entity_name: String,
     pub built_in: bool,
     pub active: bool,
@@ -127,6 +128,7 @@ impl From<&EntityDetailRecord> for EntityDto {
     fn from(e: &EntityDetailRecord) -> Self {
         Self {
             id: e.id,
+            public_id: e.public_id.to_string(),
             entity_name: e.entity_name.clone(),
             built_in: e.built_in,
             active: e.active,

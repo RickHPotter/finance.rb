@@ -15,9 +15,8 @@ use crate::error::ApiError;
 use crate::routes::{
     allocation_mutations, attachments, audits, auth, balances, budgets, card_transactions,
     cards_and_banks, cash_transactions, categories, contexts, contract, conversations, entities,
-    exchanges, fiscal_drafts, fiscal_imports, friendships, health, investments, line_items,
-    monthly_analysis,
-    piggy_banks, profile, references, reminders, subscriptions,
+    exchanges, fiscal_drafts, fiscal_imports, friendships, health, investments, ledger_shares,
+    line_items, monthly_analysis, piggy_banks, profile, references, reminders, subscriptions,
 };
 use crate::spa::serve_embedded_spa;
 use crate::state::AppState;
@@ -231,6 +230,30 @@ fn ledger_routes() -> Router<AppState> {
         .route(
             "/entities/{id}/merge",
             post(entities::merge_apply),
+        )
+        .route(
+            "/entities/{id}/ledger_shares",
+            get(ledger_shares::index).post(ledger_shares::create),
+        )
+        .route(
+            "/entities/{id}/ledger_shares/{public_id}/rotate",
+            patch(ledger_shares::rotate),
+        )
+        .route(
+            "/entities/{id}/ledger_shares/{public_id}",
+            axum::routing::delete(ledger_shares::destroy),
+        )
+        .route(
+            "/ledgers/internal/{entity_public_id}",
+            get(ledger_shares::internal_entity_book),
+        )
+        .route(
+            "/public/ledgers/alias/{alias}",
+            get(ledger_shares::public_alias_book),
+        )
+        .route(
+            "/public/ledgers/shared/{share_token}",
+            get(ledger_shares::external_share_book),
         )
         .route("/budgets", get(budgets::index).post(budgets::create))
         .route("/budgets/bulk", post(budgets::bulk_update))

@@ -10,6 +10,7 @@ import {
   type ResourceStatusFilter,
 } from "@/components/DataResourceTable";
 import { EntityAvatar, invalidateEntityAvatarCache } from "@/components/EntityAvatar";
+import { EntityLedgerSharesCard } from "@/components/EntityLedgerSharesCard";
 import {
   ActiveStatusCard,
   FormActionRow,
@@ -786,6 +787,13 @@ export function EntitiesPage({
                   emphasis
                 />
               </div>
+            </ShowSectionCard>
+
+            <ShowSectionCard title={isPt ? "Livro Compartilhado / Links" : "Shared Book / Links"}>
+              <EntityLedgerSharesCard
+                entityId={detail.id}
+                entityPublicId={detail.public_id}
+              />
             </ShowSectionCard>
 
             <ShowSectionCard title={isPt ? "Tendência de Alocação" : "Allocation Trend"}>

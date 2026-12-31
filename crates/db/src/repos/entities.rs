@@ -18,6 +18,7 @@ use crate::repos::cash_transactions::recalculate_context_balances_tx;
 #[derive(Debug, Clone, FromRow)]
 pub struct EntityDetailRecord {
     pub id: i64,
+    pub public_id: Uuid,
     pub user_id: i64,
     pub entity_name: String,
     pub built_in: bool,
@@ -107,7 +108,7 @@ struct BudgetEntRow {
 }
 
 const ENTITY_SELECT: &str = "\
-    SELECT id, user_id, entity_name, built_in, active, friendship_id, avatar_name, \
+    SELECT id, public_id, user_id, entity_name, built_in, active, friendship_id, avatar_name, \
            (SELECT asa.id FROM active_storage_attachments asa \
             WHERE asa.record_type = 'Entity' AND asa.record_id = entities.id AND asa.name = 'avatar' \
             ORDER BY asa.id DESC LIMIT 1) AS custom_avatar_attachment_id, \
