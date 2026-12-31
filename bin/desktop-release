@@ -112,11 +112,34 @@ resolve_semver_from_tag() {
   fi
 }
 
+TAURI_SIGNING_CONFIG_ARGS=()
+
+load_tauri_signing_key() {
+  TAURI_SIGNING_CONFIG_ARGS=()
+  if [[ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]]; then
+    export TAURI_SIGNING_PRIVATE_KEY
+    export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
+    return 0
+  fi
+
+  local key_path="${TAURI_SIGNING_KEY_PATH:-${HOME}/.config/finance-tauri/updater.key}"
+  if [[ -f "${key_path}" ]]; then
+    export TAURI_SIGNING_PRIVATE_KEY="$(cat "${key_path}")"
+    export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
+    echo "Loaded Tauri updater signing key from ${key_path}."
+    return 0
+  fi
+
+  echo "WARN: TAURI_SIGNING_PRIVATE_KEY not set and ${key_path} not found; building without updater artifacts." >&2
+  TAURI_SIGNING_CONFIG_ARGS+=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
+}
+
 build_linux_local() {
   local out_dir="${OUT_ROOT}/linux"
   mkdir -p "${out_dir}"
-  rm -f "${out_dir}"/*.deb "${out_dir}"/*.AppImage
-  local config_args=()
+  rm -f "${out_dir}"/*.deb "${out_dir}"/*.AppImage "${out_dir}"/*.sig
+  load_tauri_signing_key
+  local config_args=("${TAURI_SIGNING_CONFIG_ARGS[@]}")
   local semver
   semver="$(resolve_semver_from_tag)"
   if [[ -n "${semver}" ]]; then
@@ -127,6 +150,7 @@ build_linux_local() {
 
   find src-tauri/target/release/bundle/deb -maxdepth 1 -name '*.deb' -exec cp -f {} "${out_dir}/" \; 2>/dev/null || true
   find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' -exec cp -f {} "${out_dir}/" \; 2>/dev/null || true
+  find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage.sig' -exec cp -f {} "${out_dir}/" \; 2>/dev/null || true
 
   echo "Linux bundles saved to ${out_dir}:"
   ls -lh "${out_dir}"
@@ -170,7 +194,8 @@ build_windows_local() {
 
   local out_dir="${OUT_ROOT}/windows"
   mkdir -p "${out_dir}"
-  rm -f "${out_dir}"/*.exe "${out_dir}"/*.msi
+  rm -f "${out_dir}"/*.exe "${out_dir}"/*.msi "${out_dir}"/*.sig
+  load_tauri_signing_key
   echo "Cross-compiling Windows Tauri NSIS bundle (.exe) for API=${API_BASE_URL}..."
 
   # Arch/Omarchy's `nsis` package builds only `amd64-unicode` stubs/plugins, while
@@ -203,7 +228,7 @@ WRAPPER
     chmod +x "${wrapper_dir}/makensis"
   fi
 
-  local config_args=()
+  local config_args=("${TAURI_SIGNING_CONFIG_ARGS[@]}")
   local semver
   semver="$(resolve_semver_from_tag)"
   if [[ -n "${semver}" ]]; then
@@ -222,6 +247,7 @@ WRAPPER
   fi
 
   find src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis -maxdepth 1 -name '*.exe' -exec cp -f {} "${out_dir}/" \; 2>/dev/null || true
+  find src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis -maxdepth 1 -name '*.exe.sig' -exec cp -f {} "${out_dir}/" \; 2>/dev/null || true
 
   echo "Windows bundles saved to ${out_dir}:"
   ls -lh "${out_dir}"
@@ -511,6 +537,7 @@ publish_github_release() {
       fi
     done <<< "${new_lines}"
 
+    local notes_for_manifest="${existing_body}"
     if [[ -n "${to_append}" ]]; then
       local merged_notes
       if [[ -n "${existing_body}" ]]; then
@@ -518,7 +545,15 @@ publish_github_release() {
       else
         merged_notes="## Changes"$'\n\n'"${to_append}"
       fi
+      notes_for_manifest="${merged_notes}"
       gh release edit "${tag}" --notes "${merged_notes}"
+    fi
+    rm -f "${OUT_ROOT}/latest.json"
+    if [[ -x "bin/generate-updater-manifest" ]]; then
+      bin/generate-updater-manifest --tag "${tag}" --assets-dir "${OUT_ROOT}" --output "${OUT_ROOT}/latest.json" --notes "${notes_for_manifest}"
+      if [[ -f "${OUT_ROOT}/latest.json" ]]; then
+        assets+=("${OUT_ROOT}/latest.json")
+      fi
     fi
     gh release upload "${tag}" "${assets[@]}" --clobber
     echo "GitHub Release '${tag}' amended."
@@ -541,6 +576,14 @@ publish_github_release() {
     notes="## Changes"$'\n\n'"_No new commits since ${prev_tag}._"
   else
     notes="## Changes"$'\n\n'"_Initial release._"
+  fi
+
+  rm -f "${OUT_ROOT}/latest.json"
+  if [[ -x "bin/generate-updater-manifest" ]]; then
+    bin/generate-updater-manifest --tag "${tag}" --assets-dir "${OUT_ROOT}" --output "${OUT_ROOT}/latest.json" --notes "${notes}"
+    if [[ -f "${OUT_ROOT}/latest.json" ]]; then
+      assets+=("${OUT_ROOT}/latest.json")
+    fi
   fi
 
   echo "Publishing ${#assets[@]} release asset(s) to GitHub Release '${tag}' (base: ${prev_tag:-none})..."

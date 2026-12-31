@@ -63,3 +63,4 @@ config/credentials.yml.enc
 /web/dist
 /web/dev-dist
 /dist
+*.tsbuildinfo

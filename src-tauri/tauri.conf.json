@@ -25,6 +25,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": ["nsis", "msi", "deb", "appimage"],
     "icon": [
       "icons/32x32.png",
@@ -34,5 +35,16 @@
       "icons/icon.ico",
       "icons/icon.png"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDkxQTdGMjAyNDhEOTcyOEUKUldTT2N0bElBdktua2FLU1NJVUVpVXFLUWVralUyVmhWMkxBU2JGR2V6RUV4Ym8zaG9FaHdjNkQK",
+      "endpoints": [
+        "https://github.com/RickHPotter/finance.rb/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

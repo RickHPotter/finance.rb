@@ -35,10 +35,85 @@ fn toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
     }
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopUpdateInfo {
+    pub version: String,
+    pub current_version: String,
+    pub body: Option<String>,
+    pub date: Option<String>,
+}
+
+#[tauri::command]
+async fn check_for_update(app: tauri::AppHandle) -> Result<Option<DesktopUpdateInfo>, String> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_updater::UpdaterExt;
+
+        let update = app
+            .updater()
+            .map_err(|err| err.to_string())?
+            .check()
+            .await
+            .map_err(|err| err.to_string())?;
+
+        Ok(update.map(|u| DesktopUpdateInfo {
+            version: u.version,
+            current_version: u.current_version,
+            body: u.body,
+            date: u.date.map(|d| d.to_string()),
+        }))
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle) -> Result<bool, String> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_updater::UpdaterExt;
+
+        let Some(update) = app
+            .updater()
+            .map_err(|err| err.to_string())?
+            .check()
+            .await
+            .map_err(|err| err.to_string())?
+        else {
+            return Ok(false);
+        };
+
+        update
+            .download_and_install(|_chunk_len, _content_len| {}, || {})
+            .await
+            .map_err(|err| err.to_string())?;
+        app.restart();
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+        Ok(false)
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![set_zoom_level, toggle_fullscreen])
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build());
+    builder
+        .invoke_handler(tauri::generate_handler![
+            set_zoom_level,
+            toggle_fullscreen,
+            check_for_update,
+            install_update
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Finance desktop application");
 }
@@ -58,5 +133,19 @@ mod tests {
         assert!((clamp_zoom_scale(9.0) - MAX_ZOOM_SCALE).abs() < f64::EPSILON);
         assert!((clamp_zoom_scale(f64::NAN) - 1.0).abs() < f64::EPSILON);
         assert!((clamp_zoom_scale(1.2) - 1.2).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn desktop_update_info_serializes_camel_case() {
+        let info = DesktopUpdateInfo {
+            version: "0.3.0".to_string(),
+            current_version: "0.2.0".to_string(),
+            body: Some("Bug fixes".to_string()),
+            date: None,
+        };
+        let json = serde_json::to_string(&info).expect("serialize DesktopUpdateInfo");
+        assert!(json.contains("\"currentVersion\":\"0.2.0\""));
+        assert!(json.contains("\"version\":\"0.3.0\""));
+        assert!(json.contains("\"body\":\"Bug fixes\""));
     }
 }
