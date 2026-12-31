@@ -510,7 +510,7 @@ export function SettingsPage({
                 <Badge variant="outline" className="gap-1.5 px-2.5 py-1 text-xs">
                   <Globe2 className="size-3" />
                   <span>
-                    {profileLocale} · {timezone}
+                    {profileLocale} · {timezone} · {region.toUpperCase()} · {timeFormat}
                   </span>
                 </Badge>
               </div>

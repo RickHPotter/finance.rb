@@ -21,6 +21,8 @@ use crate::state::AppState;
 pub struct SharedLedgerQueryParams {
     pub kind: Option<String>,
     pub month_year: Option<i32>,
+    pub month_years: Option<String>,
+    pub all_months: Option<bool>,
     pub search: Option<String>,
     pub paid: Option<bool>,
     pub pending: Option<bool>,
@@ -212,10 +214,20 @@ fn map_share_error(err: LedgerShareError) -> ApiError {
     }
 }
 
+fn parse_month_years_csv(raw: Option<&str>) -> Vec<i32> {
+    raw.unwrap_or_default()
+        .split(',')
+        .filter_map(|s| s.trim().parse::<i32>().ok())
+        .filter(|m| *m >= 190_001 && (1..=12).contains(&(m % 100)))
+        .collect()
+}
+
 fn build_filter(params: &SharedLedgerQueryParams) -> SharedLedgerFilter {
     SharedLedgerFilter {
         kind: SharedLedgerKind::parse(params.kind.as_deref()),
         month_year: params.month_year,
+        month_years: parse_month_years_csv(params.month_years.as_deref()),
+        all_months: params.all_months.unwrap_or(false),
         search: params.search.clone(),
         paid: params.paid,
         pending: params.pending,

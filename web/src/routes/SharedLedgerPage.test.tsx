@@ -49,19 +49,28 @@ describe("SharedLedgerPage", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders public alias book and switches between Cash and Card", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify(sampleBook), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      }),
+  it("renders MonthYearSelector, responsive article cards, and switches Cash/Card and Select All", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify(sampleBook), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
     );
 
     renderPage(<SharedLedgerPage source={{ mode: "alias", alias: "lalas" }} />);
 
     expect(await screen.findByText("Lala")).toBeInTheDocument();
-    expect(screen.getByText("Dinner split")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Select All" })).toBeInTheDocument();
+    expect(screen.getByRole("article")).toHaveTextContent("Dinner split");
     expect(screen.getAllByText("Pending").length).toBeGreaterThanOrEqual(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "Select All" }));
+    await waitFor(() => {
+      const lastUrl = String(fetchMock.mock.calls.at(-1)?.[0] ?? "");
+      expect(lastUrl).toContain("all_months=true");
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "Card" }));
     await waitFor(() => {

@@ -83,6 +83,8 @@ pub struct LedgerAccess {
 pub struct SharedLedgerFilter {
     pub kind: SharedLedgerKind,
     pub month_year: Option<i32>,
+    pub month_years: Vec<i32>,
+    pub all_months: bool,
     pub search: Option<String>,
     pub paid: Option<bool>,
     pub pending: Option<bool>,
@@ -496,6 +498,40 @@ fn select_default_month(
     months.last().map(|m| m.month_year)
 }
 
+fn resolve_period_selection(
+    months: &[SharedLedgerMonthSummary],
+    filter: &SharedLedgerFilter,
+) -> (Option<i32>, Vec<i32>, i64, i64) {
+    if filter.all_months {
+        let total_count = months.iter().map(|m| m.count).sum();
+        let total_cents = months.iter().map(|m| m.total_cents).sum();
+        return (None, Vec::new(), total_count, total_cents);
+    }
+    if !filter.month_years.is_empty() {
+        let mut selected = filter.month_years.clone();
+        selected.sort_unstable();
+        selected.dedup();
+        let total_count = months
+            .iter()
+            .filter(|m| selected.contains(&m.month_year))
+            .map(|m| m.count)
+            .sum();
+        let total_cents = months
+            .iter()
+            .filter(|m| selected.contains(&m.month_year))
+            .map(|m| m.total_cents)
+            .sum();
+        let first = selected.first().copied();
+        return (first, selected, total_count, total_cents);
+    }
+    let single = select_default_month(months, filter.month_year);
+    let summary = single.and_then(|my| months.iter().find(|m| m.month_year == my));
+    let total_count = summary.map_or(0, |m| m.count);
+    let total_cents = summary.map_or(0, |m| m.total_cents);
+    let list = single.into_iter().collect();
+    (single, list, total_count, total_cents)
+}
+
 pub async fn query_shared_ledger_book(
     pool: &PgPool,
     access: &LedgerAccess,
@@ -511,7 +547,7 @@ pub async fn query_shared_ledger_book(
         .filter(|s| !s.is_empty())
         .map(|s| format!("%{}%", s.to_lowercase()));
 
-    let (months, selected_month_year, rows) = match filter.kind {
+    let (months, selected_month_year, total_count, total_cents, rows) = match filter.kind {
         SharedLedgerKind::Cash => {
             query_shared_cash_book(
                 pool,
@@ -536,11 +572,6 @@ pub async fn query_shared_ledger_book(
         }
     };
 
-    let selected_summary =
-        selected_month_year.and_then(|my| months.iter().find(|m| m.month_year == my));
-    let total_count = selected_summary.map_or(0, |m| m.count);
-    let total_cents = selected_summary.map_or(0, |m| m.total_cents);
-
     Ok(SharedLedgerBookResult {
         entity_name: access.entity_name.clone(),
         entity_avatar_name: access.entity_avatar_name.clone(),
@@ -557,6 +588,14 @@ pub async fn query_shared_ledger_book(
     })
 }
 
+type SharedBookQueryOutput = (
+    Vec<SharedLedgerMonthSummary>,
+    Option<i32>,
+    i64,
+    i64,
+    Vec<SharedLedgerInstallmentRow>,
+);
+
 #[allow(clippy::too_many_lines)]
 async fn query_shared_cash_book(
     pool: &PgPool,
@@ -565,7 +604,7 @@ async fn query_shared_cash_book(
     search_pattern: Option<&str>,
     per_page: i64,
     offset: i64,
-) -> Result<(Vec<SharedLedgerMonthSummary>, Option<i32>, Vec<SharedLedgerInstallmentRow>), DbError> {
+) -> Result<SharedBookQueryOutput, DbError> {
     let bank_filter = if access.is_external_share {
         None
     } else {
@@ -613,10 +652,14 @@ async fn query_shared_cash_book(
     .fetch_all(pool)
     .await?;
 
-    let selected = select_default_month(&months, filter.month_year);
-    let rows = if let Some(my) = selected {
-        let year = my / 100;
-        let month = my % 100;
+    let (selected, selected_list, total_count, total_cents) =
+        resolve_period_selection(&months, filter);
+    let month_filter: Option<Vec<i32>> = if filter.all_months {
+        None
+    } else {
+        Some(selected_list)
+    };
+    let rows = if filter.all_months || month_filter.as_ref().is_some_and(|l| !l.is_empty()) {
         sqlx::query_as::<_, SharedLedgerInstallmentRow>(
             "SELECT i.id AS installment_id, \
                     ct.id AS transaction_id, \
@@ -639,7 +682,7 @@ async fn query_shared_cash_book(
              INNER JOIN cash_transactions ct ON ct.id = i.cash_transaction_id \
              LEFT JOIN user_bank_accounts uba ON uba.id = ct.user_bank_account_id \
              WHERE ct.context_id = $1 \
-               AND i.year = $7 AND i.month = $8 \
+               AND ($7::int[] IS NULL OR (i.year * 100 + i.month) = ANY($7)) \
                AND EXISTS ( \
                    SELECT 1 FROM entity_transactions et \
                    WHERE et.transactable_type = 'CashTransaction' \
@@ -658,7 +701,7 @@ async fn query_shared_cash_book(
                AND ($5::boolean IS NULL OR COALESCE(i.paid, false) = $5) \
                AND ($6::text IS NULL OR LOWER(ct.description) LIKE $6) \
              ORDER BY i.date ASC, i.id ASC \
-             LIMIT $9 OFFSET $10",
+             LIMIT $8 OFFSET $9",
         )
         .bind(access.context_id)
         .bind(access.entity_id)
@@ -666,8 +709,7 @@ async fn query_shared_cash_book(
         .bind(bank_filter)
         .bind(paid_filter)
         .bind(search_pattern)
-        .bind(year)
-        .bind(month)
+        .bind(month_filter.as_deref())
         .bind(per_page)
         .bind(offset)
         .fetch_all(pool)
@@ -676,7 +718,7 @@ async fn query_shared_cash_book(
         Vec::new()
     };
 
-    Ok((months, selected, rows))
+    Ok((months, selected, total_count, total_cents, rows))
 }
 
 async fn query_shared_card_book(
@@ -686,7 +728,7 @@ async fn query_shared_card_book(
     search_pattern: Option<&str>,
     per_page: i64,
     offset: i64,
-) -> Result<(Vec<SharedLedgerMonthSummary>, Option<i32>, Vec<SharedLedgerInstallmentRow>), DbError> {
+) -> Result<SharedBookQueryOutput, DbError> {
     let months = sqlx::query_as::<_, SharedLedgerMonthSummary>(
         "SELECT (i.year * 100 + i.month)::int AS month_year, \
                 COUNT(i.id)::bigint AS count, \
@@ -721,10 +763,14 @@ async fn query_shared_card_book(
     .fetch_all(pool)
     .await?;
 
-    let selected = select_default_month(&months, filter.month_year);
-    let rows = if let Some(my) = selected {
-        let year = my / 100;
-        let month = my % 100;
+    let (selected, selected_list, total_count, total_cents) =
+        resolve_period_selection(&months, filter);
+    let month_filter: Option<Vec<i32>> = if filter.all_months {
+        None
+    } else {
+        Some(selected_list)
+    };
+    let rows = if filter.all_months || month_filter.as_ref().is_some_and(|l| !l.is_empty()) {
         sqlx::query_as::<_, SharedLedgerInstallmentRow>(
             "SELECT i.id AS installment_id, \
                     ct.id AS transaction_id, \
@@ -747,7 +793,7 @@ async fn query_shared_card_book(
              INNER JOIN card_transactions ct ON ct.id = i.card_transaction_id \
              LEFT JOIN user_cards uc ON uc.id = ct.user_card_id \
              WHERE ct.context_id = $1 \
-               AND i.year = $6 AND i.month = $7 \
+               AND ($6::int[] IS NULL OR (i.year * 100 + i.month) = ANY($6)) \
                AND EXISTS ( \
                    SELECT 1 FROM entity_transactions et \
                    WHERE et.transactable_type = 'CardTransaction' \
@@ -765,15 +811,14 @@ async fn query_shared_card_book(
                AND ($4::bigint IS NULL OR ct.user_card_id = $4) \
                AND ($5::text IS NULL OR LOWER(ct.description) LIKE $5) \
              ORDER BY i.date ASC, i.id ASC \
-             LIMIT $8 OFFSET $9",
+             LIMIT $7 OFFSET $8",
         )
         .bind(access.context_id)
         .bind(access.entity_id)
         .bind(access.user_id)
         .bind(filter.user_card_id)
         .bind(search_pattern)
-        .bind(year)
-        .bind(month)
+        .bind(month_filter.as_deref())
         .bind(per_page)
         .bind(offset)
         .fetch_all(pool)
@@ -782,5 +827,5 @@ async fn query_shared_card_book(
         Vec::new()
     };
 
-    Ok((months, selected, rows))
+    Ok((months, selected, total_count, total_cents, rows))
 }

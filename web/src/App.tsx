@@ -68,6 +68,7 @@ function ShellLayout() {
     pathname.startsWith("/lalas/") ||
     pathname.startsWith("/shared/") ||
     /^\/[^/]+\/external\/[^/]+/.test(pathname);
+  const isSharedBookRoute = isPublicSharedBook || pathname.startsWith("/internal/");
 
   const isAuthScreen =
     pathname === "/login" ||
@@ -81,7 +82,7 @@ function ShellLayout() {
     <RouteNavProvider onNavigate={(to) => void navigate({ href: to })}>
       <AppShell
         isAuthScreen={isAuthScreen}
-        navSlot={isAuthenticated ? <AppTabs /> : undefined}
+        navSlot={isAuthenticated && !isSharedBookRoute ? <AppTabs /> : undefined}
       >
         <DesktopZoomController />
         <DesktopUpdateController />

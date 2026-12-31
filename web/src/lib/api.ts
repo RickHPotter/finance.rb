@@ -1667,6 +1667,8 @@ export interface SharedLedgerBookResponse {
 export interface SharedLedgerQueryParams {
   kind?: "cash" | "card";
   month_year?: number;
+  month_years?: number[];
+  all_months?: boolean;
   search?: string;
   paid?: boolean;
   pending?: boolean;
@@ -1677,7 +1679,12 @@ export interface SharedLedgerQueryParams {
 function buildSharedLedgerQuery(params: SharedLedgerQueryParams = {}): string {
   const sp = new URLSearchParams();
   if (params.kind) sp.set("kind", params.kind);
-  if (params.month_year) sp.set("month_year", String(params.month_year));
+  if (params.all_months) sp.set("all_months", "true");
+  else if (params.month_years && params.month_years.length > 0) {
+    sp.set("month_years", params.month_years.join(","));
+  } else if (params.month_year) {
+    sp.set("month_year", String(params.month_year));
+  }
   if (params.search?.trim()) sp.set("search", params.search.trim());
   if (params.paid !== undefined) sp.set("paid", String(params.paid));
   if (params.pending !== undefined) sp.set("pending", String(params.pending));
