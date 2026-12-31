@@ -96,6 +96,7 @@ async fn seed_user(pool: &PgPool) -> (i64, String, i64) {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn shared_and_public_ledger_lifecycle() {
     let config = test_config();
     let pool = connect_pool(&config, PoolSettings::default())

@@ -580,7 +580,7 @@ mod tests {
 
         let event = rx.try_recv().expect("receive invalidation");
         assert_eq!(event.kind, "cash_changed");
-        assert!(event.conversation_public_id.is_empty());
+        assert_eq!(event.conversation_public_id, "");
         assert!(event.recipient_user_ids.contains(&10));
         assert!(event.recipient_user_ids.contains(&42));
         assert!(!event.recipient_user_ids.contains(&99));

@@ -1729,7 +1729,10 @@ export async function fetchPublicAliasLedger(
     { headers: { Accept: "application/json" } },
   );
   if (!res.ok) {
-    throw new ApiError(res.status, null);
+    throw new ApiClientError(res.status, {
+      code: res.status === 404 ? "not_found" : "internal",
+      error_key: "shared_ledger_unavailable",
+    });
   }
   return (await res.json()) as SharedLedgerBookResponse;
 }
@@ -1743,7 +1746,10 @@ export async function fetchExternalSharedLedger(
     { headers: { Accept: "application/json" } },
   );
   if (!res.ok) {
-    throw new ApiError(res.status, null);
+    throw new ApiClientError(res.status, {
+      code: res.status === 404 ? "not_found" : "internal",
+      error_key: "shared_ledger_unavailable",
+    });
   }
   return (await res.json()) as SharedLedgerBookResponse;
 }

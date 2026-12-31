@@ -145,6 +145,7 @@ fn data_routes() -> Router<AppState> {
         )
 }
 
+#[allow(clippy::too_many_lines)]
 fn ledger_routes() -> Router<AppState> {
     Router::new()
         .route(

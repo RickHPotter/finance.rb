@@ -2,7 +2,7 @@
 
 ## Status
 
-In Progress — Slice 1 (Desktop UX & Self-Updater) is done and pushed; Slices 2–5 are pending.
+Completed — all 5 slices implemented, verified, and ready for `v0.3.0` release.
 
 ## Goal
 
@@ -15,11 +15,11 @@ Deliver the immediate post-cutover desktop/web improvements, restore shared & pu
 - Implemented Tauri v2 self-updater for Linux (`.AppImage`) and Windows (NSIS `.exe`) with `check_for_update` / `install_update`, `DesktopUpdateController`, `bin/generate-updater-manifest`, `bin/desktop-release` signing integration, and `.github/workflows/rust_ci.yml` manifest publishing (`93923e1d`).
 - Closes former Sprint 7 Idea #4 (*Self-Updating Desktop Apps*).
 
-### Slice 2 — UI & Embedded Asset Fixes (Pending)
+### Slice 2 — UI & Embedded Asset Fixes (Done)
 - **Shorter footer**: Reduce vertical height/padding of `web/src/components/AppFooter.tsx` while preserving controls and readability.
 - **Missing cat avatars in `/entities/new`**: `crates/web/src/spa.rs` looks up `uri.path()` directly in `EmbeddedSpaAssets::get(...)` without percent-decoding `%20`, causing avatar filenames containing spaces (e.g., `avatars/cats/animal (1).png`) to fall back to `index.html`. Percent-decode the request path before embedded asset lookup (with safe path validation) and add regression tests.
 
-### Slice 3 — Shared & Public Ledger Books (Pending)
+### Slice 3 — Shared & Public Ledger Books (Done)
 - Port Rails `app/controllers/ledgers/*` and `ledger_shares` functionality to Rust + React:
   - `/lalas` (public alias book)
   - `/shared/:share_token` (token-gated external shared book)
@@ -28,12 +28,12 @@ Deliver the immediate post-cutover desktop/web improvements, restore shared & pu
   - `ledger_shares` create / rotate / revoke actions on Entities.
 - Preserve existing `ledger_shares` PostgreSQL schema, `token_digest` SHA-256 verification, revocation semantics, and `access_count` tracking.
 
-### Slice 4 — Profile Preference: Region & Time Format (24h vs 12h) (Pending)
+### Slice 4 — Profile Preference: Region & Time Format (24h vs 12h) (Done)
 - Moved from Sprint 7 Idea #1.
 - Add `time_format` (`"24h"` / `"12h"`) or `region` (`"br"` / `"us"` / `"iso"`) to `user_preferences` (defaulting to `"24h"`).
 - Expose the preference in `/settings` (`Profile - Me`) and propagate it to `DatetimePickerInput`, date/time table formatters, and `CurrencyInput` decimal separator defaults.
 
-### Slice 5 — Cross-User Live SSE Invalidation (Pending)
+### Slice 5 — Cross-User Live SSE Invalidation (Done)
 - Moved from Sprint 7 Idea #2.
 - Reuse the single per-tab `/api/v1/conversations/stream` SSE connection.
 - Emit lightweight JSON invalidation pings (`cash_changed`, `card_changed`, `conversation_changed`) to affected friend channels when shared writes, actionable messages, or paid-state syncs commit.
