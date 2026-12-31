@@ -1,36 +1,39 @@
 # Sprint 7 Backlog — Ideas
 
-## 1. Profile Preference: Region & Time Format (24h vs 12h)
-- **Context**: In `orochimaru-13`, `DatetimePickerInput` (`showTime`) uses a 24-hour `HH:MM` text input (`23:59`) matching Rails `Views::Shared::DatetimeInput` because native `<input type="time">` renders 12-hour AM/PM in `en-US` browser locales and blocks direct `23:59` entry.
-- **Why deferred**: While Rails and Rust share the PostgreSQL schema contract (`user_preferences`), adding a new preference column (`region` or `time_format`) is out of scope for the current parity sprint.
+## 1. Entity Types
+- **Context**: All entities currently live in a flat list without a type/category distinction.
 - **Proposed Sprint 7 work**:
-  - Add `time_format` (`"24h"` / `"12h"`) or `region` (`"br"` / `"us"` / `"iso"`) to `user_preferences` (defaulting to `"24h"`).
-  - Expose it in `/settings` (`Profile - Me` preferences) and propagate it to `DatetimePickerInput`, date/time table formatters, and `CurrencyInput` decimal separator defaults.
+  - Introduce entity types (e.g., `family`, `friends`, `userCards`) to classify and filter entities cleanly.
+  - Expose entity type selection on entity forms and filtering/grouping across entity lists and transaction views.
 
-## 2. Cross-User Live SSE Invalidation
-- **Context**: Today only Conversations subscribes to `/api/v1/conversations/stream` for real-time cross-user updates. When a friend creates, edits, or pays a shared transaction (`CashTransaction` / `CardTransaction` / actionable message / shared paid-state sync), the other user's open ledger tabs only update on window focus (after `staleTime`) or by re-clicking the active tab.
-- **Why deferred**: Cross-user live invalidation is outside the current parity pass, and its runtime cost on both host and client is negligible when reusing the existing Tokio broadcast SSE channel.
+## 2. Rewrite Piggy Bank (`Investments#index`)
+- **Context**: The current Piggy Bank implementation inside `Investments#index` is insufficient and poorly structured.
 - **Proposed Sprint 7 work**:
-  - Reuse the **single** per-tab `/api/v1/conversations/stream` SSE connection (no extra streams per page).
-  - Emit lightweight JSON invalidation pings (e.g., `cash_changed`, `card_changed`, `conversation_changed`) to the affected friend's user channel when shared writes, actionable messages, or paid-state syncs commit.
-  - Subscribe at the app shell level and call `queryClient.invalidateQueries` only for the specific affected query keys (e.g., `cash_installments`, `card_installments`, `conversations`, `due-payments`) so open `#new`/`#edit` forms keep their local draft state without disruption.
+  - Redesign and rewrite the Piggy Bank workflow and UI in `Investments#index` so balances, contributions, reconciliations, and goals are clear and reliable.
 
-## 3. Web Push (VAPID) Delivery in `finance-jobs --due-payments`
+## 3. Monthly Analysis (`/analysis`) Improvements
+- **Context**: `https://30fev.com/analysis` covers the core monthly breakdown, but its clarity and utility can be improved.
+- **Proposed Sprint 7 work**:
+  - Improve charts, category/period breakdowns, comparisons, and overall usability on `/analysis`.
+
+## 4. Tablet & Phone Responsiveness Tests and Fixes
+- **Context**: Complex ledger, filter, and modal screens need systematic verification on smaller viewports.
+- **Proposed Sprint 7 work**:
+  - Audit, add responsive test coverage for, and fix layout/interaction issues across tablet and phone viewports.
+
+## 5. Richer "Go Back" Navigation State
+- **Context**: Navigating from a filtered list (e.g., `cashTransactions#index`) into a single record and going back loses the previously applied filters.
+- **Proposed Sprint 7 work**:
+  - Persist list view context (filters, search terms, period selection) in URL query params and/or navigation state so returning from detail/edit views restores the exact list state.
+
+## 6. Web Push (VAPID) Delivery in `finance-jobs --due-payments`
 - **Context**: `finance-jobs --due-payments` already sends localized EN/PT-BR HTML + plain-text email digests via SMTP, and push subscription CRUD plus `/api/v1/reminders/due_payments` are already implemented in Rust.
 - **Why deferred**: Email reminders cover the production cutover; VAPID Web Push dispatch is not a blocker for migrating off Rails.
 - **Proposed Sprint 7 work**:
   - Add VAPID key configuration (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`) to `AppConfig` and `.kamal/secrets`.
   - Dispatch Web Push payloads (and clean up expired subscriptions) alongside the email digest inside `finance-jobs --due-payments`.
 
-## 4. Self-Updating Desktop Apps (Tauri Updater)
-- **Context**: Today desktop installers (`.deb`, `.AppImage`, `.exe`) and the Android APK are published to GitHub Releases manually via `make deploy-rust`, and users must download and reinstall each new version.
-- **Proposed Sprint 7 work**:
-  - Add `tauri-plugin-updater` and `tauri-plugin-process` to `src-tauri` (plus JS bindings in `web/`).
-  - Generate a Tauri signing keypair, store `TAURI_SIGNING_PRIVATE_KEY` (and optional password) securely, and add the public key + GitHub Releases `latest.json` endpoint to `src-tauri/tauri.conf.json`.
-  - Update `bin/desktop-release` (and `.github/workflows/rust_ci.yml`) to emit signed updater artifacts (`.sig`) and upload `latest.json` alongside each release.
-  - Check for updates on desktop startup (and/or from Settings) and prompt the user to install and relaunch.
-
-## 5. Retire Legacy Rails App & Files
+## 7. Retire Legacy Rails App & Files
 - **Context**: Automatic Rails CI (`.github/workflows/continuous_integration.yml`) has been switched to manual `workflow_dispatch` now that Rust parity and scheduled jobs (`--daily-backup`, `--due-payments`) are complete.
 - **Why deferred**: Keep legacy Rails files intact as a fallback until the Rust production deployment on `30fev.com` runs cleanly for a few days.
 - **Proposed Sprint 7 work**:
