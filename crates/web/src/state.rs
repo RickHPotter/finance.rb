@@ -33,4 +33,15 @@ impl AppState {
     pub fn publish_conversation_event(&self, event: ConversationEvent) {
         let _ = self.conversation_tx.send(event);
     }
+
+    pub fn publish_user_invalidation(&self, kind: &str, recipient_user_ids: Vec<i64>) {
+        if recipient_user_ids.is_empty() {
+            return;
+        }
+        self.publish_conversation_event(ConversationEvent {
+            conversation_public_id: String::new(),
+            kind: kind.to_owned(),
+            recipient_user_ids,
+        });
+    }
 }

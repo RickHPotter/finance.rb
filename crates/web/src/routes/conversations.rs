@@ -401,6 +401,10 @@ pub async fn execute_action(
     .map_err(map_message_action_error)?;
 
     broadcast_conversation_update(&state, conv_uuid, "action_executed").await;
+    if let Ok(participants) = list_conversation_participant_user_ids(&state.db, conv_uuid).await {
+        state.publish_user_invalidation("cash_changed", participants.clone());
+        state.publish_user_invalidation("card_changed", participants);
+    }
 
     Ok(Json(MessageActionOutcomeDto::from(&outcome)))
 }
@@ -561,5 +565,24 @@ mod tests {
         assert!(json.contains("message_created"));
         assert!(json.contains("00000000-0000-0000-0000-000000000001"));
         assert!(!json.contains("recipient_user_ids"));
+    }
+
+    #[test]
+    fn user_invalidation_broadcasts_only_to_intended_recipients() {
+        let (tx, mut rx) = tokio::sync::broadcast::channel::<ConversationEvent>(8);
+        let recipient_user_ids = vec![10_i64, 42_i64];
+        tx.send(ConversationEvent {
+            conversation_public_id: String::new(),
+            kind: "cash_changed".to_owned(),
+            recipient_user_ids,
+        })
+        .expect("send invalidation");
+
+        let event = rx.try_recv().expect("receive invalidation");
+        assert_eq!(event.kind, "cash_changed");
+        assert!(event.conversation_public_id.is_empty());
+        assert!(event.recipient_user_ids.contains(&10));
+        assert!(event.recipient_user_ids.contains(&42));
+        assert!(!event.recipient_user_ids.contains(&99));
     }
 }

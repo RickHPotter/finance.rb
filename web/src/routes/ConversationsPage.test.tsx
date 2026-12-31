@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { LiveSyncController } from "@/components/LiveSyncController";
 import { setAccessToken } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth-context";
 import { ConversationsPage } from "@/routes/ConversationsPage";
@@ -224,6 +225,7 @@ describe("ConversationsPage", () => {
     render(
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
+          <LiveSyncController />
           <ConversationsPage />
         </AuthProvider>
       </QueryClientProvider>,
@@ -443,6 +445,7 @@ describe("ConversationsPage", () => {
     render(
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
+          <LiveSyncController />
           <ConversationsPage />
         </AuthProvider>
       </QueryClientProvider>,
@@ -628,6 +631,7 @@ describe("ConversationsPage", () => {
     render(
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
+          <LiveSyncController />
           <ConversationsPage />
         </AuthProvider>
       </QueryClientProvider>,

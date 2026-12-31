@@ -629,6 +629,52 @@ pub async fn show(
     Ok(Json(detail_response(&state, parent, installments).await?))
 }
 
+async fn affected_friend_user_ids(
+    state: &AppState,
+    actor_user_id: i64,
+    transactable_type: &str,
+    tx_id: Option<i64>,
+) -> Vec<i64> {
+    let mut ids = vec![actor_user_id];
+    let friends: Result<Vec<i64>, _> = if let Some(id) = tx_id {
+        sqlx::query_scalar(
+            "SELECT DISTINCT CASE WHEN f.user_id = $1 THEN f.friend_id ELSE f.user_id END \
+             FROM entity_transactions et \
+             INNER JOIN entities e ON e.id = et.entity_id \
+             INNER JOIN friendships f ON f.id = e.friendship_id \
+             WHERE et.transactable_type = $2 AND et.transactable_id = $3 \
+               AND f.state = 'accepted'",
+        )
+        .bind(actor_user_id)
+        .bind(transactable_type)
+        .bind(id)
+        .fetch_all(&state.db)
+        .await
+    } else {
+        sqlx::query_scalar(
+            "SELECT DISTINCT CASE WHEN f.user_id = $1 THEN f.friend_id ELSE f.user_id END \
+             FROM friendships f \
+             WHERE f.state = 'accepted' AND (f.user_id = $1 OR f.friend_id = $1)",
+        )
+        .bind(actor_user_id)
+        .fetch_all(&state.db)
+        .await
+    };
+    if let Ok(extra) = friends {
+        for uid in extra {
+            if !ids.contains(&uid) {
+                ids.push(uid);
+            }
+        }
+    }
+    ids
+}
+
+async fn broadcast_cash_changed(state: &AppState, actor_user_id: i64, tx_id: Option<i64>) {
+    let recipients = affected_friend_user_ids(state, actor_user_id, "CashTransaction", tx_id).await;
+    state.publish_user_invalidation("cash_changed", recipients);
+}
+
 pub async fn create(
     State(state): State<AppState>,
     active: ActiveContext,
@@ -677,10 +723,10 @@ pub async fn create(
     .await?
     .map_err(map_cash_tx_error)?;
 
-    Ok((
-        StatusCode::CREATED,
-        Json(detail_response(&state, parent, installments).await?),
-    ))
+    let tx_id = parent.id;
+    let body = detail_response(&state, parent, installments).await?;
+    broadcast_cash_changed(&state, active.user_id, Some(tx_id)).await;
+    Ok((StatusCode::CREATED, Json(body)))
 }
 
 pub async fn update(
@@ -733,7 +779,10 @@ pub async fn update(
     .ok_or_else(|| ApiError::not_found("cash_transaction"))?
     .map_err(map_cash_tx_error)?;
 
-    Ok(Json(detail_response(&state, parent, installments).await?))
+    let tx_id = parent.id;
+    let body = detail_response(&state, parent, installments).await?;
+    broadcast_cash_changed(&state, active.user_id, Some(tx_id)).await;
+    Ok(Json(body))
 }
 
 pub async fn toggle_installment_paid(
@@ -748,7 +797,10 @@ pub async fn toggle_installment_paid(
             .await?
             .ok_or_else(|| ApiError::not_found("cash_installment"))?;
 
-    Ok(Json(detail_response(&state, parent, installments).await?))
+    let tx_id = parent.id;
+    let body = detail_response(&state, parent, installments).await?;
+    broadcast_cash_changed(&state, active.user_id, Some(tx_id)).await;
+    Ok(Json(body))
 }
 
 #[derive(Debug, Deserialize)]
@@ -854,6 +906,7 @@ pub async fn pay_multiple(
         );
         map_cash_tx_error(err)
     })?;
+    broadcast_cash_changed(&state, active.user_id, None).await;
     Ok(Json(BulkCashInstallmentUpdateResponse { updated_count }))
 }
 
@@ -898,6 +951,7 @@ pub async fn transfer_multiple(
     )
     .await?
     .map_err(map_cash_tx_error)?;
+    broadcast_cash_changed(&state, active.user_id, None).await;
     Ok(Json(BulkCashInstallmentUpdateResponse { updated_count }))
 }
 
@@ -909,6 +963,8 @@ pub async fn destroy(
 ) -> Result<StatusCode, ApiError> {
     active.ensure_writable()?;
 
+    let pre_recipients =
+        affected_friend_user_ids(&state, active.user_id, "CashTransaction", Some(id)).await;
     delete_cash_transaction(
         &state.db,
         active.user_id,
@@ -920,6 +976,7 @@ pub async fn destroy(
     .ok_or_else(|| ApiError::not_found("cash_transaction"))?
     .map_err(map_cash_tx_error)?;
 
+    state.publish_user_invalidation("cash_changed", pre_recipients);
     Ok(StatusCode::NO_CONTENT)
 }
 

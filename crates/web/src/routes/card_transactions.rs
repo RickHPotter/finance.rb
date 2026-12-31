@@ -813,16 +813,16 @@ pub async fn pay_in_advance(
     .map_err(map_card_tx_error)?;
 
     let (cats, ents) = fetch_card_allocations_for_tx_ids(&state.db, &[parent.id]).await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(build_detail_response(
-            &parent,
-            &installments,
-            &cats,
-            &ents,
-            &CardTransactionShowExtras::default(),
-        )),
-    ))
+    let tx_id = parent.id;
+    let body = build_detail_response(
+        &parent,
+        &installments,
+        &cats,
+        &ents,
+        &CardTransactionShowExtras::default(),
+    );
+    broadcast_card_changed(&state, active.user_id, Some(tx_id)).await;
+    Ok((StatusCode::CREATED, Json(body)))
 }
 
 pub async fn show(
@@ -849,6 +849,50 @@ pub async fn show(
         &ents,
         &extras,
     )))
+}
+
+async fn affected_card_friend_user_ids(
+    state: &AppState,
+    actor_user_id: i64,
+    tx_id: Option<i64>,
+) -> Vec<i64> {
+    let mut ids = vec![actor_user_id];
+    let friends: Result<Vec<i64>, _> = if let Some(id) = tx_id {
+        sqlx::query_scalar(
+            "SELECT DISTINCT CASE WHEN f.user_id = $1 THEN f.friend_id ELSE f.user_id END \
+             FROM entity_transactions et \
+             INNER JOIN entities e ON e.id = et.entity_id \
+             INNER JOIN friendships f ON f.id = e.friendship_id \
+             WHERE et.transactable_type = 'CardTransaction' AND et.transactable_id = $2 \
+               AND f.state = 'accepted'",
+        )
+        .bind(actor_user_id)
+        .bind(id)
+        .fetch_all(&state.db)
+        .await
+    } else {
+        sqlx::query_scalar(
+            "SELECT DISTINCT CASE WHEN f.user_id = $1 THEN f.friend_id ELSE f.user_id END \
+             FROM friendships f \
+             WHERE f.state = 'accepted' AND (f.user_id = $1 OR f.friend_id = $1)",
+        )
+        .bind(actor_user_id)
+        .fetch_all(&state.db)
+        .await
+    };
+    if let Ok(extra) = friends {
+        for uid in extra {
+            if !ids.contains(&uid) {
+                ids.push(uid);
+            }
+        }
+    }
+    ids
+}
+
+async fn broadcast_card_changed(state: &AppState, actor_user_id: i64, tx_id: Option<i64>) {
+    let recipients = affected_card_friend_user_ids(state, actor_user_id, tx_id).await;
+    state.publish_user_invalidation("card_changed", recipients);
 }
 
 pub async fn create(
@@ -894,16 +938,16 @@ pub async fn create(
     .map_err(map_card_tx_error)?;
 
     let (cats, ents) = fetch_card_allocations_for_tx_ids(&state.db, &[parent.id]).await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(build_detail_response(
-            &parent,
-            &installments,
-            &cats,
-            &ents,
-            &CardTransactionShowExtras::default(),
-        )),
-    ))
+    let tx_id = parent.id;
+    let body = build_detail_response(
+        &parent,
+        &installments,
+        &cats,
+        &ents,
+        &CardTransactionShowExtras::default(),
+    );
+    broadcast_card_changed(&state, active.user_id, Some(tx_id)).await;
+    Ok((StatusCode::CREATED, Json(body)))
 }
 
 pub async fn update(
@@ -949,13 +993,16 @@ pub async fn update(
     .map_err(map_card_tx_error)?;
 
     let (cats, ents) = fetch_card_allocations_for_tx_ids(&state.db, &[parent.id]).await?;
-    Ok(Json(build_detail_response(
+    let tx_id = parent.id;
+    let body = build_detail_response(
         &parent,
         &installments,
         &cats,
         &ents,
         &CardTransactionShowExtras::default(),
-    )))
+    );
+    broadcast_card_changed(&state, active.user_id, Some(tx_id)).await;
+    Ok(Json(body))
 }
 
 pub async fn toggle_installment_paid(
@@ -971,13 +1018,16 @@ pub async fn toggle_installment_paid(
             .ok_or_else(|| ApiError::not_found("card_installment"))?;
 
     let (cats, ents) = fetch_card_allocations_for_tx_ids(&state.db, &[parent.id]).await?;
-    Ok(Json(build_detail_response(
+    let tx_id = parent.id;
+    let body = build_detail_response(
         &parent,
         &installments,
         &cats,
         &ents,
         &CardTransactionShowExtras::default(),
-    )))
+    );
+    broadcast_card_changed(&state, active.user_id, Some(tx_id)).await;
+    Ok(Json(body))
 }
 
 pub async fn destroy(
@@ -988,6 +1038,7 @@ pub async fn destroy(
 ) -> Result<StatusCode, ApiError> {
     active.ensure_writable()?;
 
+    let pre_recipients = affected_card_friend_user_ids(&state, active.user_id, Some(id)).await;
     delete_card_transaction(
         &state.db,
         active.user_id,
@@ -999,6 +1050,7 @@ pub async fn destroy(
     .ok_or_else(|| ApiError::not_found("card_transaction"))?
     .map_err(map_card_tx_error)?;
 
+    state.publish_user_invalidation("card_changed", pre_recipients);
     Ok(StatusCode::NO_CONTENT)
 }
 

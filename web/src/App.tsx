@@ -14,6 +14,7 @@ import { AppShell } from "@/components/AppShell";
 import { AppTabs } from "@/components/AppTabs";
 import { DesktopUpdateController } from "@/components/DesktopUpdateController";
 import { DesktopZoomController } from "@/components/DesktopZoomController";
+import { LiveSyncController } from "@/components/LiveSyncController";
 import { RouteNavProvider } from "@/components/ScreenChrome";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { NotificationProvider } from "@/lib/notifications";
@@ -84,6 +85,7 @@ function ShellLayout() {
       >
         <DesktopZoomController />
         <DesktopUpdateController />
+        <LiveSyncController />
         <Outlet />
       </AppShell>
     </RouteNavProvider>

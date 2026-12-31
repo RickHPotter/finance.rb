@@ -16,7 +16,6 @@ import {
   resolveConversationApi,
   sendMessageApi,
   setConversationFlagApi,
-  subscribeConversationStream,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, translateErrorKey } from "@/lib/i18n";
@@ -55,23 +54,6 @@ export function ConversationsPage() {
   const [messageFilter, setMessageFilter] = useState<AssistantMessageFilter>("pending");
   const [messageSides, setMessageSides] = useState<MessageSide[]>(["theirs", "mine"]);
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
-  const selectedPublicIdRef = useRef<string | null>(selectedPublicId);
-  selectedPublicIdRef.current = selectedPublicId;
-
-  useEffect(() => {
-    const controller = new AbortController();
-    subscribeConversationStream((event) => {
-      void queryClient.invalidateQueries({ queryKey: ["conversations"] });
-      if (selectedPublicIdRef.current === event.conversation_public_id) {
-        void queryClient.invalidateQueries({
-          queryKey: ["conversation", event.conversation_public_id],
-        });
-      }
-    }, controller.signal);
-    return () => {
-      controller.abort();
-    };
-  }, [queryClient]);
 
   const queryFilter = showArchived ? "archived" : "active";
   const listQuery = useQuery({
