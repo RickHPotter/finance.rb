@@ -340,10 +340,22 @@ async fn recreate_row_from_json_tx(
         .execute(&mut **tx)
         .await?;
 
-    let seq_sql = format!(
-        "SELECT setval(pg_get_serial_sequence('{qt}', 'id'), GREATEST((SELECT COALESCE(MAX(id), 1) FROM {qt}), 1))"
-    );
-    let _ = sqlx::query(&seq_sql).execute(&mut **tx).await;
+    if let Some(recreated_id) = cleaned.get("id").and_then(Value::as_i64)
+        && recreated_id > 0
+    {
+        let seq_sql = format!(
+            "SELECT CASE \
+                 WHEN seq IS NOT NULL AND $1 > COALESCE(pg_sequence_last_value(seq::regclass), 0) \
+                 THEN setval(seq, $1, true) \
+                 ELSE NULL \
+             END \
+             FROM (SELECT pg_get_serial_sequence('{qt}', 'id') AS seq) s"
+        );
+        let _ = sqlx::query(&seq_sql)
+            .bind(recreated_id)
+            .execute(&mut **tx)
+            .await;
+    }
     Ok(())
 }
 
