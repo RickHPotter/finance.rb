@@ -38,3 +38,8 @@
 - **Why deferred**: Keep legacy Rails files intact as a fallback until the Rust production deployment on `30fev.com` runs cleanly for a few days.
 - **Proposed Sprint 7 work**:
   - Remove `app/`, `config/routes.rb`, `Gemfile*`, Rails `Dockerfile`, `.github/workflows/continuous_integration.yml`, and Rails-only scripts/rake tasks once production stability is confirmed.
+
+## 8. Consolidate Card and Account Balance Dashboard (#94)
+- **Context**: Carried over from Sprint 5 (Naruto) — [Issue #94](https://github.com/RickHPotter/finance.rb/issues/94) remains open.
+- **Proposed Sprint 7 work**:
+  - Present a single Balance Dashboard answering "how much money do I effectively have, and how much credit is available?" in one screen, grouping all active credit cards, pre-paid cards, and bank accounts under their respective sections.
