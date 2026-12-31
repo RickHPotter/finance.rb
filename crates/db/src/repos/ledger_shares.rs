@@ -1,9 +1,11 @@
 use chrono::{Datelike, NaiveDateTime, Utc};
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgPool};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::pool::DbError;
+use crate::repos::card_transactions::{TxCategoryChip, TxEntityChip, fetch_allocations_for_tx_ids};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LedgerShareError {
@@ -155,6 +157,8 @@ pub struct SharedLedgerBookResult {
     pub page: i64,
     pub per_page: i64,
     pub rows: Vec<SharedLedgerInstallmentRow>,
+    pub categories_by_tx: HashMap<i64, Vec<TxCategoryChip>>,
+    pub entities_by_tx: HashMap<i64, Vec<TxEntityChip>>,
 }
 
 #[must_use]
@@ -572,6 +576,14 @@ pub async fn query_shared_ledger_book(
         }
     };
 
+    let owner_type = match filter.kind {
+        SharedLedgerKind::Cash => "CashTransaction",
+        SharedLedgerKind::Card => "CardTransaction",
+    };
+    let tx_ids: Vec<i64> = rows.iter().map(|r| r.transaction_id).collect();
+    let (categories_by_tx, entities_by_tx) =
+        fetch_allocations_for_tx_ids(pool, owner_type, &tx_ids).await?;
+
     Ok(SharedLedgerBookResult {
         entity_name: access.entity_name.clone(),
         entity_avatar_name: access.entity_avatar_name.clone(),
@@ -585,6 +597,8 @@ pub async fn query_shared_ledger_book(
         page,
         per_page,
         rows,
+        categories_by_tx,
+        entities_by_tx,
     })
 }
 

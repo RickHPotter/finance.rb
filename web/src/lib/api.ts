@@ -107,6 +107,8 @@ import type { SubscriptionDto } from "@/types/generated/SubscriptionDto";
 import type { SubscriptionListResponse } from "@/types/generated/SubscriptionListResponse";
 import type { SwitchContextResponse } from "@/types/generated/SwitchContextResponse";
 import type { TransitionSubscriptionRequest } from "@/types/generated/TransitionSubscriptionRequest";
+import type { TxCategoryChipDto } from "@/types/generated/TxCategoryChipDto";
+import type { TxEntityChipDto } from "@/types/generated/TxEntityChipDto";
 import type { UpdateBudgetRequest } from "@/types/generated/UpdateBudgetRequest";
 import type { UpdateCardTransactionRequest } from "@/types/generated/UpdateCardTransactionRequest";
 import type { UpdateCashTransactionRequest } from "@/types/generated/UpdateCashTransactionRequest";
@@ -1646,6 +1648,8 @@ export interface SharedLedgerRowDto {
   price_cents: number;
   paid: boolean;
   category_names: string[];
+  categories?: TxCategoryChipDto[];
+  entities?: TxEntityChipDto[];
   owner_label: string | null;
 }
 

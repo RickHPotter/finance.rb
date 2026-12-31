@@ -31,6 +31,29 @@ const sampleBook = {
       price_cents: 15000,
       paid: false,
       category_names: ["EXCHANGE RETURN"],
+      categories: [
+        {
+          id: 5,
+          category_name: "EXCHANGE RETURN",
+          built_in: true,
+          colour: "#0ea5e9",
+          resolved_text_colour: "#ffffff",
+          parent_category_id: null,
+          parent_category_name: null,
+          parent_built_in: false,
+        },
+      ],
+      entities: [
+        {
+          id: 8,
+          entity_name: "Alice",
+          avatar_name: "people/1.png",
+          avatar_attachment_id: null,
+          exchanges_count: 1,
+          price_to_be_returned: 7500,
+          exchange_bound_type: "standalone",
+        },
+      ],
       owner_label: "Main Bank",
     },
   ],
@@ -49,7 +72,7 @@ describe("SharedLedgerPage", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders MonthYearSelector, responsive article cards, and switches Cash/Card and Select All", async () => {
+  it("renders MonthYearSelector, colored article cards with categories/entities/return amount, and switches Cash/Card and Select All", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(() =>
       Promise.resolve(
         new Response(JSON.stringify(sampleBook), {
@@ -63,7 +86,12 @@ describe("SharedLedgerPage", () => {
 
     expect(await screen.findByText("Lala")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Select All" })).toBeInTheDocument();
-    expect(screen.getByRole("article")).toHaveTextContent("Dinner split");
+    const article = screen.getByRole("article");
+    expect(article).toHaveTextContent("Dinner split");
+    expect(article).toHaveStyle({ backgroundColor: "rgb(14, 165, 233)", color: "rgb(255, 255, 255)" });
+    expect(article).toHaveTextContent("LEND RETURN");
+    expect(article).toHaveTextContent("Alice");
+    expect(article).toHaveTextContent("R$ 75.00");
     expect(screen.getAllByText("Pending").length).toBeGreaterThanOrEqual(2);
 
     fireEvent.click(screen.getByRole("button", { name: "Select All" }));

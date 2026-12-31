@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BookOpen, CreditCard, Search, Wallet } from "lucide-react";
+import { rowColourStyle } from "@/components/CardTransactionWidgets";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { MonthYearHeader, MonthYearSelector } from "@/components/MonthYearSelector";
 import {
@@ -10,6 +11,7 @@ import {
   type SharedLedgerBookResponse,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { translateCategoryName } from "@/lib/i18n";
 import { formatCents } from "@/lib/money";
 
 export type SharedLedgerSource =
@@ -167,7 +169,7 @@ export function SharedLedgerPage({
 
   if (bookQuery.isLoading) {
     return (
-      <div className="mx-auto w-full max-w-5xl rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground shadow-sm">
+      <div className="w-full rounded-2xl border border-border bg-card p-6 text-center text-sm text-muted-foreground shadow-sm">
         {isPt ? "Carregando livro compartilhado..." : "Loading shared book..."}
       </div>
     );
@@ -175,7 +177,7 @@ export function SharedLedgerPage({
 
   if (bookQuery.isError || !bookQuery.data) {
     return (
-      <div className="mx-auto w-full max-w-2xl rounded-2xl border border-border bg-card p-8 text-center shadow-sm">
+      <div className="mx-auto w-full max-w-2xl rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
         <BookOpen className="mx-auto mb-3 h-8 w-8 text-muted-foreground" aria-hidden="true" />
         <h1 className="text-lg font-bold text-foreground">
           {isPt ? "Livro compartilhado indisponível" : "Shared book unavailable"}
@@ -203,14 +205,14 @@ export function SharedLedgerPage({
           : "No entries";
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4">
-      <div className="rounded-2xl border border-border bg-card p-3.5 shadow-sm sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
+    <div className="w-full space-y-3">
+      <div className="rounded-xl border border-border bg-card p-2.5 shadow-sm sm:p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             <EntityAvatar
               name={book.entity_name}
               avatarName={book.entity_avatar_name}
-              sizeClass="size-11 sm:size-12"
+              sizeClass="size-10 sm:size-11"
               iconClass="h-5 w-5"
             />
             <div className="min-w-0">
@@ -236,7 +238,7 @@ export function SharedLedgerPage({
                 setKind("cash");
                 resetPeriod();
               }}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                 kind === "cash"
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:text-foreground"
@@ -251,7 +253,7 @@ export function SharedLedgerPage({
                 setKind("card");
                 resetPeriod();
               }}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                 kind === "card"
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:text-foreground"
@@ -263,7 +265,7 @@ export function SharedLedgerPage({
           </div>
         </div>
 
-        <div className="mt-4">
+        <div className="mt-3">
           <MonthYearSelector
             year={viewYear}
             month={null}
@@ -293,7 +295,7 @@ export function SharedLedgerPage({
         </div>
 
         <form
-          className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center"
+          className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center"
           onSubmit={(e) => {
             e.preventDefault();
             setSearchTerm(searchInput);
@@ -342,93 +344,171 @@ export function SharedLedgerPage({
         </form>
       </div>
 
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         <MonthYearHeader periodLabel={periodLabel} totalCents={book.total_cents} />
 
         {book.rows.length === 0 ? (
-          <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground shadow-sm">
+          <div className="rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground shadow-sm">
             {isPt
               ? "Nenhum lançamento encontrado para os filtros selecionados."
               : "No entries found for the selected filters."}
           </div>
         ) : (
-          <div className="space-y-2.5">
-            {book.rows.map((row) => (
-              <article
-                key={row.installment_id}
-                className="rounded-xl border border-border bg-card p-3.5 shadow-sm transition-colors hover:bg-muted/20 sm:p-4"
-              >
-                <div className="grid gap-2.5 md:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto] md:items-center md:gap-4">
-                  <div className="min-w-0 text-left">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground md:hidden">
-                      {isPt ? "Descrição" : "Description"}
-                    </p>
-                    <p className="break-words font-semibold text-foreground">{row.description}</p>
-                    {row.comment ? (
-                      <p className="mt-0.5 break-words text-xs text-muted-foreground">
-                        {row.comment}
-                      </p>
-                    ) : null}
-                  </div>
+          <div className="space-y-2">
+            {book.rows.map((row) => {
+              const categories = row.categories ?? [];
+              const entities = row.entities ?? [];
+              const colourStyle = rowColourStyle(categories, "row_coloured");
+              const isColoured = Boolean(colourStyle);
+              const labelClass = isColoured
+                ? "text-current opacity-75"
+                : "text-muted-foreground";
+              const valueClass = isColoured ? "text-current" : "text-foreground";
 
-                  <div className="grid grid-cols-3 gap-2 md:contents">
-                    <div className="min-w-0 text-left md:text-right">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        {isPt ? "Data" : "Date"}
+              return (
+                <article
+                  key={row.installment_id}
+                  style={colourStyle}
+                  className={`rounded-xl border shadow-sm transition-opacity hover:opacity-95 ${
+                    isColoured ? "border-black/15" : "border-border bg-card"
+                  }`}
+                >
+                  <div className="grid gap-2 p-2.5 sm:p-3.5 md:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto] md:items-center md:gap-4">
+                    <div className="min-w-0 text-left">
+                      <p
+                        className={`text-[11px] font-semibold uppercase tracking-wide md:hidden ${labelClass}`}
+                      >
+                        {isPt ? "Descrição" : "Description"}
                       </p>
-                      <p className="mt-0.5 whitespace-nowrap text-xs text-foreground sm:text-sm">
-                        {formatDate(row.date, intlLocale)}
+                      <p className={`break-words font-semibold ${valueClass}`}>
+                        {row.description}
                       </p>
+                      {row.comment ? (
+                        <p className={`mt-0.5 break-words text-xs ${labelClass}`}>
+                          {row.comment}
+                        </p>
+                      ) : null}
                     </div>
 
-                    <div className="min-w-0 text-left md:text-right">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        {isPt ? "Parcela" : "Inst."}
-                      </p>
-                      <p className="mt-0.5 whitespace-nowrap text-xs text-foreground sm:text-sm">
-                        {row.number}/{row.total_installments}
-                      </p>
+                    <div className="grid grid-cols-3 gap-2 md:contents">
+                      <div className="min-w-0 text-left md:text-right">
+                        <p
+                          className={`text-[11px] font-semibold uppercase tracking-wide ${labelClass}`}
+                        >
+                          {isPt ? "Data" : "Date"}
+                        </p>
+                        <p className={`mt-0.5 whitespace-nowrap text-xs sm:text-sm ${valueClass}`}>
+                          {formatDate(row.date, intlLocale)}
+                        </p>
+                      </div>
+
+                      <div className="min-w-0 text-left md:text-right">
+                        <p
+                          className={`text-[11px] font-semibold uppercase tracking-wide ${labelClass}`}
+                        >
+                          {isPt ? "Parcela" : "Inst."}
+                        </p>
+                        <p className={`mt-0.5 whitespace-nowrap text-xs sm:text-sm ${valueClass}`}>
+                          {row.number}/{row.total_installments}
+                        </p>
+                      </div>
+
+                      <div className="min-w-0 text-left md:text-right">
+                        <p
+                          className={`text-[11px] font-semibold uppercase tracking-wide ${labelClass}`}
+                        >
+                          {kind === "card"
+                            ? isPt
+                              ? "Cartão"
+                              : "Card"
+                            : isPt
+                              ? "Conta"
+                              : "Account"}
+                        </p>
+                        <p className={`mt-0.5 truncate text-xs sm:text-sm ${valueClass}`}>
+                          {row.owner_label ?? "-"}
+                        </p>
+                      </div>
                     </div>
 
-                    <div className="min-w-0 text-left md:text-right">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        {kind === "card"
-                          ? isPt
-                            ? "Cartão"
-                            : "Card"
-                          : isPt
-                            ? "Conta"
-                            : "Account"}
-                      </p>
-                      <p className="mt-0.5 truncate text-xs text-foreground sm:text-sm">
-                        {row.owner_label ?? "-"}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-2 md:flex-col md:items-end md:justify-center md:gap-1 md:border-t-0 md:pt-0">
-                    <span className="whitespace-nowrap font-mono text-sm font-bold text-foreground sm:text-base">
-                      {formatCents(row.price_cents, intlLocale)}
-                    </span>
-                    <span
-                      className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                        row.paid
-                          ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                          : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                    <div
+                      className={`flex items-center justify-between gap-3 border-t pt-2 md:flex-col md:items-end md:justify-center md:gap-1 md:border-t-0 md:pt-0 ${
+                        isColoured ? "border-current/20" : "border-border/60"
                       }`}
                     >
-                      {row.paid
-                        ? isPt
-                          ? "Pago"
-                          : "Paid"
-                        : isPt
-                          ? "Pendente"
-                          : "Pending"}
-                    </span>
+                      <span
+                        className={`whitespace-nowrap font-mono text-sm font-bold sm:text-base ${valueClass}`}
+                      >
+                        {formatCents(row.price_cents, intlLocale)}
+                      </span>
+                      <span
+                        className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                          isColoured
+                            ? "border border-current/25 bg-black/15 text-current"
+                            : row.paid
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                        }`}
+                      >
+                        {row.paid
+                          ? isPt
+                            ? "Pago"
+                            : "Paid"
+                          : isPt
+                            ? "Pendente"
+                            : "Pending"}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              </article>
-            ))}
+
+                  {(categories.length > 0 || entities.length > 0) && (
+                    <div
+                      className={`flex flex-wrap items-center gap-1.5 border-t px-2.5 py-2 sm:px-3.5 ${
+                        isColoured ? "border-current/20 bg-black/5" : "border-border/60 bg-muted/20"
+                      }`}
+                    >
+                      {categories.map((cat) => (
+                        <span
+                          key={cat.id}
+                          style={{
+                            backgroundColor: cat.colour,
+                            color: cat.resolved_text_colour,
+                          }}
+                          className="inline-flex items-center rounded-md border border-black/15 px-2 py-0.5 text-[11px] font-semibold"
+                        >
+                          {translateCategoryName(cat.category_name, cat.built_in, locale)}
+                        </span>
+                      ))}
+                      {entities.map((ent) => (
+                        <span
+                          key={ent.id}
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                            isColoured
+                              ? "border-current/25 bg-white/85 text-slate-900"
+                              : "border-border bg-background text-foreground"
+                          }`}
+                        >
+                          <EntityAvatar
+                            name={ent.entity_name}
+                            avatarName={ent.avatar_name}
+                            avatarAttachmentId={ent.avatar_attachment_id}
+                            sizeClass="size-4"
+                            iconClass="h-2.5 w-2.5"
+                            alt=""
+                          />
+                          <span>{ent.entity_name}</span>
+                          {ent.price_to_be_returned !== 0 && (
+                            <span className="rounded bg-emerald-600/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200">
+                              {formatCents(ent.price_to_be_returned, intlLocale)}
+                            </span>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
           </div>
         )}
       </div>

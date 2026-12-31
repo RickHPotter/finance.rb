@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use crate::context::ActiveContext;
 use crate::error::ApiError;
+use crate::routes::card_transactions::{TxCategoryChipDto, TxEntityChipDto};
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -111,6 +112,8 @@ pub struct SharedLedgerRowDto {
     pub price_cents: i32,
     pub paid: bool,
     pub category_names: Vec<String>,
+    pub categories: Vec<TxCategoryChipDto>,
+    pub entities: Vec<TxEntityChipDto>,
     pub owner_label: Option<String>,
 }
 
@@ -137,6 +140,8 @@ pub struct SharedLedgerBookResponse {
 
 impl From<SharedLedgerBookResult> for SharedLedgerBookResponse {
     fn from(book: SharedLedgerBookResult) -> Self {
+        let categories_by_tx = book.categories_by_tx;
+        let entities_by_tx = book.entities_by_tx;
         Self {
             entity_name: book.entity_name,
             entity_avatar_name: book.entity_avatar_name,
@@ -160,18 +165,28 @@ impl From<SharedLedgerBookResult> for SharedLedgerBookResponse {
             rows: book
                 .rows
                 .into_iter()
-                .map(|r| SharedLedgerRowDto {
-                    installment_id: r.installment_id,
-                    transaction_id: r.transaction_id,
-                    date: r.date.to_string(),
-                    description: r.description,
-                    comment: r.comment,
-                    number: r.number,
-                    total_installments: r.total_installments,
-                    price_cents: r.price_cents,
-                    paid: r.paid,
-                    category_names: r.category_names,
-                    owner_label: r.owner_label,
+                .map(|r| {
+                    let categories = categories_by_tx
+                        .get(&r.transaction_id)
+                        .map_or_default(|list| list.iter().map(TxCategoryChipDto::from).collect());
+                    let entities = entities_by_tx
+                        .get(&r.transaction_id)
+                        .map_or_default(|list| list.iter().map(TxEntityChipDto::from).collect());
+                    SharedLedgerRowDto {
+                        installment_id: r.installment_id,
+                        transaction_id: r.transaction_id,
+                        date: r.date.to_string(),
+                        description: r.description,
+                        comment: r.comment,
+                        number: r.number,
+                        total_installments: r.total_installments,
+                        price_cents: r.price_cents,
+                        paid: r.paid,
+                        category_names: r.category_names,
+                        categories,
+                        entities,
+                        owner_label: r.owner_label,
+                    }
                 })
                 .collect(),
         }
