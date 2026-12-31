@@ -39,7 +39,7 @@ export function LocaleButtons() {
         type="button"
         aria-pressed={active}
         onClick={() => void setAppLocale(target)}
-        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-sm text-white transition-colors hover:bg-gray-600 ${
+        className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs text-white transition-colors hover:bg-gray-600 ${
           active ? "bg-slate-700/80 font-semibold" : ""
         }`}
       >
@@ -83,8 +83,8 @@ export function AppFooter() {
       title={t.switchThemeTitle}
       aria-pressed={isDark}
       onClick={() => void toggleTheme()}
-      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm transition-colors hover:border-sky-400 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-sky-500 dark:hover:text-sky-300 ${
-        compact ? "h-8 py-1" : "min-h-10 py-1.5"
+      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 shadow-sm transition-colors hover:border-sky-400 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-sky-500 dark:hover:text-sky-300 ${
+        compact ? "h-7 py-0.5" : "min-h-9 py-1"
       }`}
     >
       <span aria-hidden="true">◐</span>
@@ -95,9 +95,9 @@ export function AppFooter() {
   return (
     <>
       {/* Mobile footer */}
-      <footer className="mx-auto block w-full max-w-[1420px] px-2 pt-2 pb-[calc(env(safe-area-inset-bottom)+5rem)] antialiased md:hidden">
-        <div className="flex w-full items-center justify-between px-4 py-2 text-sm text-white">
-          <Link to="/donate" className="flex items-center gap-2 p-2 hover:text-slate-200">
+      <footer className="mx-auto block w-full max-w-[1420px] px-2 pt-1 pb-[calc(env(safe-area-inset-bottom)+4.5rem)] antialiased md:hidden">
+        <div className="flex w-full items-center justify-between px-4 py-1 text-sm text-white">
+          <Link to="/donate" className="flex items-center gap-2 p-1.5 hover:text-slate-200">
             <span>{t.donateLabel}</span>
             <Heart className="h-4 w-4 text-rose-400" />
           </Link>
@@ -108,7 +108,7 @@ export function AppFooter() {
                 logout();
                 void navigate({ to: "/login" });
               }}
-              className="flex items-center gap-2 p-2 hover:text-slate-200"
+              className="flex items-center gap-2 p-1.5 hover:text-slate-200"
             >
               <span>{t.signOut}</span>
               <LogOut className="h-4 w-4" />
@@ -116,16 +116,16 @@ export function AppFooter() {
           )}
         </div>
 
-        <div className="flex items-center justify-center py-2">
+        <div className="flex items-center justify-center py-1">
           {themeSwitcher("theme_toggle_mobile")}
         </div>
 
-        <div className="flex items-center justify-center py-2">
+        <div className="flex items-center justify-center py-1">
           <LocaleButtons />
         </div>
 
         {me?.active_context && (
-          <div className="flex items-center justify-center gap-1.5 py-2 text-xs text-gray-400">
+          <div className="flex items-center justify-center gap-1.5 py-1 text-xs text-gray-400">
             <span className="text-[11px] uppercase text-gray-500">
               {t.contextShortLabel}:
             </span>
@@ -138,13 +138,13 @@ export function AppFooter() {
         <button
           type="button"
           onClick={() => void handlePushSubscribe()}
-          className="mx-auto mb-2 flex pt-6 text-xs text-slate-300 hover:text-white"
+          className="mx-auto mb-1 flex pt-3 text-xs text-slate-300 hover:text-white"
           aria-label="Enable push notifications"
         >
           🔔
         </button>
 
-        <div className="mb-2 flex justify-center">
+        <div className="mb-1 flex justify-center">
           <a
             className="flex items-center text-sm text-gray-400 hover:text-gray-200"
             href={DOCS_URL}
@@ -158,12 +158,12 @@ export function AppFooter() {
 
       {/* Desktop sticky footer bar */}
       <footer className="sticky bottom-0 z-40 hidden w-full border-t border-slate-700/70 bg-slate-950/90 backdrop-blur-md antialiased md:block">
-        <div className="mx-auto flex w-full max-w-[1420px] flex-wrap items-center justify-between gap-2 px-3 py-2">
-          <div className="flex items-center gap-2">
+        <div className="mx-auto flex w-full max-w-[1420px] flex-wrap items-center justify-between gap-1.5 px-3 py-1">
+          <div className="flex items-center gap-1.5">
             {isAuthenticated && me?.active_context && (
               <div
                 id="desktop_context_info"
-                className="flex h-8 items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900/80 px-3 text-xs text-gray-400"
+                className="flex h-7 items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900/80 px-2.5 text-xs text-gray-400"
               >
                 <span className="text-[11px] uppercase text-gray-500">
                   {t.contextShortLabel}:
@@ -177,7 +177,7 @@ export function AppFooter() {
             <button
               type="button"
               onClick={() => void handlePushSubscribe()}
-              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-slate-700/80 bg-slate-900/80 text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-slate-700/80 bg-slate-900/80 text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
               aria-label="Enable push notifications"
               title="Enable push notifications"
             >
@@ -185,17 +185,17 @@ export function AppFooter() {
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <Link
               id="desktop_donate"
               to="/donate"
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900/80 px-3 text-xs font-medium text-white transition-colors hover:bg-slate-800"
+              className="inline-flex h-7 items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900/80 px-2.5 text-xs font-medium text-white transition-colors hover:bg-slate-800"
             >
               <Heart className="h-3.5 w-3.5 text-rose-400" />
               <span>{t.donateLabel}</span>
             </Link>
             <a
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900/80 px-3 text-xs font-medium text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
+              className="inline-flex h-7 items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900/80 px-2.5 text-xs font-medium text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
               href={DOCS_URL}
               target="_blank"
               rel="noreferrer"
@@ -206,7 +206,7 @@ export function AppFooter() {
             <LocaleButtons />
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {isAuthenticated && <CalculatorWidget inline />}
             <div id="desktop_logout" className="flex items-center">
               {isAuthenticated ? (
@@ -216,7 +216,7 @@ export function AppFooter() {
                     logout();
                     void navigate({ to: "/login" });
                   }}
-                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900/80 px-3 text-xs font-medium text-white transition-colors hover:bg-slate-800"
+                  className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900/80 px-2.5 text-xs font-medium text-white transition-colors hover:bg-slate-800"
                 >
                   <span>{t.signOut}</span>
                   <LogOut className="h-3.5 w-3.5" />
@@ -224,7 +224,7 @@ export function AppFooter() {
               ) : (
                 <Link
                   to="/login"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900/80 px-3 text-xs font-medium text-white transition-colors hover:bg-slate-800"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900/80 px-2.5 text-xs font-medium text-white transition-colors hover:bg-slate-800"
                 >
                   <span>{t.signIn}</span>
                   <LogIn className="h-3.5 w-3.5" />
