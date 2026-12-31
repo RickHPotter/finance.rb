@@ -13,7 +13,23 @@ describe("DesktopZoomController", () => {
   it("is a no-op outside Tauri webview", () => {
     render(<DesktopZoomController />);
     fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "F11" });
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("toggles fullscreen on plain F11 inside Tauri and ignores repeat or modified presses", () => {
+    const invoke = vi.fn().mockResolvedValue(true);
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = { invoke };
+
+    render(<DesktopZoomController />);
+
+    fireEvent.keyDown(window, { key: "F11" });
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenLastCalledWith("toggle_fullscreen");
+
+    fireEvent.keyDown(window, { key: "F11", repeat: true });
+    fireEvent.keyDown(window, { key: "F11", ctrlKey: true });
+    expect(invoke).toHaveBeenCalledTimes(1);
   });
 
   it("zooms in, out, resets, clamps, and persists inside Tauri", () => {

@@ -75,6 +75,22 @@ export function DesktopZoomController() {
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key === "F11" &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !event.shiftKey
+      ) {
+        event.preventDefault();
+        if (!event.repeat) {
+          void invoke("toggle_fullscreen").catch(() => {
+            // Ignore invoke failures in mocked/older hosts
+          });
+        }
+        return;
+      }
+
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
 
       const { key, code } = event;
