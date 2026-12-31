@@ -3,6 +3,7 @@ name: "Rust, React & Tauri CI"
 on:
   push:
     branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
     inputs:
