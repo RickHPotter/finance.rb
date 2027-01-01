@@ -16,7 +16,13 @@
         "width": 1200,
         "height": 800,
         "minWidth": 390,
-        "minHeight": 640
+        "minHeight": 640,
+        "resizable": true,
+        "maximizable": true,
+        "minimizable": true,
+        "closable": true,
+        "decorations": true,
+        "center": true
       }
     ],
     "security": {

@@ -64,4 +64,57 @@ describe("DesktopZoomController", () => {
     render(<DesktopZoomController />);
     expect(invoke).toHaveBeenCalledWith("set_zoom_level", { scale: 1.3 });
   });
+
+  it("exits fullscreen on Escape when no input or dialog is active", () => {
+    const invoke = vi.fn().mockResolvedValue(true);
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = { invoke };
+
+    render(<DesktopZoomController />);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenLastCalledWith("exit_fullscreen");
+
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.appendChild(dialog);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(invoke).toHaveBeenCalledTimes(1);
+    dialog.remove();
+
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.focus();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(invoke).toHaveBeenCalledTimes(1);
+    input.remove();
+  });
+
+  it("handles Ctrl+Q quit and Meta+ArrowUp maximize", () => {
+    const invoke = vi.fn().mockResolvedValue(true);
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = { invoke };
+
+    render(<DesktopZoomController />);
+
+    fireEvent.keyDown(window, { key: "ArrowUp", metaKey: true });
+    expect(invoke).toHaveBeenLastCalledWith("toggle_maximize");
+
+    fireEvent.keyDown(window, { key: "q", ctrlKey: true });
+    expect(invoke).toHaveBeenLastCalledWith("quit_app");
+  });
+
+  it("navigates history on Alt+ArrowLeft and Alt+ArrowRight", () => {
+    const invoke = vi.fn().mockResolvedValue(true);
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = { invoke };
+    const backSpy = vi.spyOn(window.history, "back").mockImplementation(() => {});
+    const forwardSpy = vi.spyOn(window.history, "forward").mockImplementation(() => {});
+
+    render(<DesktopZoomController />);
+
+    fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
+    expect(backSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(window, { key: "ArrowRight", altKey: true });
+    expect(forwardSpy).toHaveBeenCalledTimes(1);
+  });
 });

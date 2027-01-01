@@ -1,14 +1,24 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DesktopUpdateController } from "@/components/DesktopUpdateController";
+import {
+  DesktopUpdateController,
+  triggerDesktopUpdateCheck,
+} from "@/components/DesktopUpdateController";
+
+const pushToastMock = vi.fn();
 
 vi.mock("@/lib/auth-context", () => ({
   useAuth: () => ({ locale: "en" }),
 }));
 
+vi.mock("@/lib/notifications", () => ({
+  useNotifications: () => ({ pushToast: pushToastMock }),
+}));
+
 describe("DesktopUpdateController", () => {
   afterEach(() => {
     cleanup();
+    pushToastMock.mockReset();
     delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
     vi.restoreAllMocks();
   });
@@ -103,5 +113,41 @@ describe("DesktopUpdateController", () => {
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Later"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("shows up-to-date toast when manual check returns null", async () => {
+    const invoke = vi.fn().mockResolvedValue(null);
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = { invoke };
+
+    render(<DesktopUpdateController />);
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledTimes(1);
+    });
+    expect(pushToastMock).not.toHaveBeenCalled();
+
+    triggerDesktopUpdateCheck();
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledTimes(2);
+      expect(pushToastMock).toHaveBeenCalledWith(
+        "info",
+        "You are already on the latest version.",
+      );
+    });
+  });
+
+  it("re-opens dismissed prompt when manual check finds an update", async () => {
+    const invoke = vi.fn().mockResolvedValue({
+      version: "0.3.1",
+      currentVersion: "0.3.0",
+    });
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = { invoke };
+
+    render(<DesktopUpdateController />);
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Later"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    triggerDesktopUpdateCheck();
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Update available: v0.3.1");
   });
 });

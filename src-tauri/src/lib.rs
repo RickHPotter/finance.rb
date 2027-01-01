@@ -1,3 +1,6 @@
+#[cfg(desktop)]
+use tauri::Manager;
+
 pub const APP_IDENTIFIER: &str = "com.fev30.finance";
 pub const MIN_ZOOM_SCALE: f64 = 0.5;
 pub const MAX_ZOOM_SCALE: f64 = 2.5;
@@ -33,6 +36,60 @@ fn toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
         let _ = &window;
         Ok(false)
     }
+}
+
+#[tauri::command]
+fn exit_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
+    #[cfg(desktop)]
+    {
+        if window.is_fullscreen().map_err(|err| err.to_string())? {
+            window.set_fullscreen(false).map_err(|err| err.to_string())?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = &window;
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+fn toggle_maximize(window: tauri::WebviewWindow) -> Result<bool, String> {
+    #[cfg(desktop)]
+    {
+        let is_max = window.is_maximized().map_err(|err| err.to_string())?;
+        if is_max {
+            window.unmaximize().map_err(|err| err.to_string())?;
+        } else {
+            window.maximize().map_err(|err| err.to_string())?;
+        }
+        Ok(!is_max)
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = &window;
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+fn minimize_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    #[cfg(desktop)]
+    window.minimize().map_err(|err| err.to_string())?;
+    #[cfg(not(desktop))]
+    let _ = &window;
+    Ok(())
+}
+
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    #[cfg(desktop)]
+    app.exit(0);
+    #[cfg(not(desktop))]
+    let _ = app;
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -105,12 +162,24 @@ pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
     let builder = builder
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build());
     builder
         .invoke_handler(tauri::generate_handler![
             set_zoom_level,
             toggle_fullscreen,
+            exit_fullscreen,
+            toggle_maximize,
+            minimize_window,
+            quit_app,
             check_for_update,
             install_update
         ])

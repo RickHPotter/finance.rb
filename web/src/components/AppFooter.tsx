@@ -1,6 +1,10 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Bell, BookOpen, Heart, LogIn, LogOut } from "lucide-react";
+import { Bell, BookOpen, Heart, LogIn, LogOut, RefreshCw } from "lucide-react";
 import { CalculatorWidget } from "@/components/CalculatorWidget";
+import {
+  isTauriDesktop,
+  triggerDesktopUpdateCheck,
+} from "@/components/DesktopUpdateController";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations, type Locale } from "@/lib/i18n";
 import { useNotifications } from "@/lib/notifications";
@@ -183,6 +187,17 @@ export function AppFooter() {
             >
               <Bell className="h-3.5 w-3.5" />
             </button>
+            {isTauriDesktop() && (
+              <button
+                type="button"
+                onClick={triggerDesktopUpdateCheck}
+                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-slate-700/80 bg-slate-900/80 text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
+                aria-label={t.desktopUpdateCheckAction}
+                title={t.desktopUpdateCheckAction}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5">

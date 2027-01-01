@@ -74,16 +74,23 @@ export function DesktopZoomController() {
       applyZoom(initialZoom, false);
     }
 
+    const isEditableElement = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target.isContentEditable
+      );
+    };
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key === "F11" &&
-        !event.ctrlKey &&
-        !event.metaKey &&
-        !event.altKey &&
-        !event.shiftKey
-      ) {
+      const { key, code, ctrlKey, metaKey, altKey, shiftKey, repeat } = event;
+
+      if (key === "F11" && !ctrlKey && !metaKey && !altKey && !shiftKey) {
         event.preventDefault();
-        if (!event.repeat) {
+        if (!repeat) {
           void invoke("toggle_fullscreen").catch(() => {
             // Ignore invoke failures in mocked/older hosts
           });
@@ -91,9 +98,70 @@ export function DesktopZoomController() {
         return;
       }
 
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (key === "Escape" && !ctrlKey && !metaKey && !altKey && !shiftKey) {
+        if (
+          !repeat &&
+          !isEditableElement(document.activeElement) &&
+          !document.querySelector('[role="dialog"]')
+        ) {
+          void invoke("exit_fullscreen").catch(() => {
+            // Ignore invoke failures in mocked/older hosts
+          });
+        }
+        return;
+      }
 
-      const { key, code } = event;
+      if (key === "F5" && !ctrlKey && !metaKey && !altKey && !shiftKey) {
+        event.preventDefault();
+        if (!repeat) {
+          window.location.reload();
+        }
+        return;
+      }
+
+      if (altKey && !ctrlKey && !metaKey && !shiftKey) {
+        if (key === "ArrowLeft") {
+          event.preventDefault();
+          if (!repeat) window.history.back();
+          return;
+        }
+        if (key === "ArrowRight") {
+          event.preventDefault();
+          if (!repeat) window.history.forward();
+          return;
+        }
+      }
+
+      if (metaKey && !ctrlKey && !altKey && !shiftKey && key === "ArrowUp") {
+        event.preventDefault();
+        if (!repeat) {
+          void invoke("toggle_maximize").catch(() => {
+            // Ignore invoke failures in mocked/older hosts
+          });
+        }
+        return;
+      }
+
+      if (ctrlKey && !metaKey && !altKey && !shiftKey && key.toLowerCase() === "q") {
+        event.preventDefault();
+        if (!repeat) {
+          void invoke("quit_app").catch(() => {
+            // Ignore invoke failures in mocked/older hosts
+          });
+        }
+        return;
+      }
+
+      if (!(ctrlKey || metaKey) || altKey) return;
+
+      if (!shiftKey && key.toLowerCase() === "r") {
+        event.preventDefault();
+        if (!repeat) {
+          window.location.reload();
+        }
+        return;
+      }
+
       if (key === "+" || key === "=" || code === "NumpadAdd") {
         event.preventDefault();
         applyZoom(zoomRef.current + ZOOM_STEP, true);

@@ -1,7 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Download, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { getTranslations } from "@/lib/i18n";
+import { useNotifications } from "@/lib/notifications";
+
+const MANUAL_CHECK_EVENT = "finance:check-desktop-update";
 
 interface TauriInternals {
   invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -21,43 +24,81 @@ function getTauriInvoke(): TauriInternals["invoke"] | null {
   return typeof internals?.invoke === "function" ? internals.invoke : null;
 }
 
+export function isTauriDesktop(): boolean {
+  return getTauriInvoke() !== null;
+}
+
+export function triggerDesktopUpdateCheck(): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(MANUAL_CHECK_EVENT));
+}
+
 export function DesktopUpdateController() {
   const { locale } = useAuth();
+  const { pushToast } = useNotifications();
   const t = getTranslations(locale);
   const [update, setUpdate] = useState<DesktopUpdateInfo | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
+  const runCheck = useCallback(
+    async (manual: boolean, isCancelled: () => boolean) => {
+      const invoke = getTauriInvoke();
+      if (!invoke) return;
+
+      if (manual) {
+        setDismissed(false);
+        setErrorText(null);
+      }
+
+      try {
+        const result = await invoke("check_for_update");
+        if (isCancelled()) return;
+        if (result && typeof result === "object") {
+          const candidate = result as Partial<DesktopUpdateInfo>;
+          if (
+            typeof candidate.version === "string" &&
+            typeof candidate.currentVersion === "string"
+          ) {
+            setUpdate({
+              version: candidate.version,
+              currentVersion: candidate.currentVersion,
+              body: typeof candidate.body === "string" ? candidate.body : null,
+              date: typeof candidate.date === "string" ? candidate.date : null,
+            });
+            return;
+          }
+        }
+        if (manual) {
+          pushToast("info", t.desktopUpdateUpToDate);
+        }
+      } catch {
+        if (!isCancelled() && manual) {
+          pushToast("error", t.desktopUpdateCheckFailed);
+        }
+      }
+    },
+    [pushToast, t.desktopUpdateCheckFailed, t.desktopUpdateUpToDate],
+  );
+
   useEffect(() => {
     const invoke = getTauriInvoke();
     if (!invoke) return;
 
     let cancelled = false;
-    void invoke("check_for_update")
-      .then((result) => {
-        if (cancelled || !result || typeof result !== "object") return;
-        const candidate = result as Partial<DesktopUpdateInfo>;
-        if (
-          typeof candidate.version === "string" &&
-          typeof candidate.currentVersion === "string"
-        ) {
-          setUpdate({
-            version: candidate.version,
-            currentVersion: candidate.currentVersion,
-            body: typeof candidate.body === "string" ? candidate.body : null,
-            date: typeof candidate.date === "string" ? candidate.date : null,
-          });
-        }
-      })
-      .catch(() => {
-        // Ignore offline/network/mocked host update check errors
-      });
+    void runCheck(false, () => cancelled);
+
+    const onManualCheck = () => {
+      void runCheck(true, () => cancelled);
+    };
+    window.addEventListener(MANUAL_CHECK_EVENT, onManualCheck);
 
     return () => {
       cancelled = true;
+      window.removeEventListener(MANUAL_CHECK_EVENT, onManualCheck);
     };
-  }, []);
+  }, [runCheck]);
 
   if (!update || dismissed) return null;
 
