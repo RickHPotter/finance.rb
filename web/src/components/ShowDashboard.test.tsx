@@ -294,6 +294,7 @@ describe("Group A (#show) Dashboard Parity", () => {
   });
 
   it("toggles ShowSectionCard content and switches ReferencesYearCarousel years", () => {
+    vi.spyOn(Date.prototype, "getFullYear").mockReturnValue(2026);
     renderWithProviders(
       <>
         <ShowSectionCard title="Breakdown" defaultOpen={false}>
@@ -360,6 +361,7 @@ describe("Group A (#show) Dashboard Parity", () => {
   });
 
   it("renders A2 UserCardsPage #show with Summary, References carousel, Card Movement, and Categories/Entities", async () => {
+    vi.spyOn(Date.prototype, "getFullYear").mockReturnValue(2026);
     setAccessToken("test-token");
     mockShowFetch();
     renderWithProviders(<UserCardsPage view="show" userCardId={5} />);
