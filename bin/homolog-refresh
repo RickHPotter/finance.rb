@@ -91,16 +91,16 @@ docker exec -i -e PGPASSWORD="$HOMOLOG_POSTGRES_PASSWORD" "$HOMOLOG_DB_CONTAINER
     --dbname="$HOMOLOG_DB_NAME" \
     --set=ON_ERROR_STOP=1
 
-HOMOLOG_WEB_CONTAINER=$(docker ps \
+RUST_WEB_CONTAINER=$(docker ps \
   --filter "label=service=$HOMOLOG_APP_SERVICE" \
-  --filter "label=destination=homolog" \
+  --filter "label=destination=rust" \
   --filter "label=role=web" \
   --format "{{.Names}}" | head -n 1)
 
-if [ -n "$HOMOLOG_WEB_CONTAINER" ]; then
-  docker exec "$HOMOLOG_WEB_CONTAINER" bin/rails db:migrate
+if [ -n "$RUST_WEB_CONTAINER" ]; then
+  docker exec "$RUST_WEB_CONTAINER" finance-web --migrate
 else
-  echo "WARNING: no running homolog web container found; skipping bin/rails db:migrate" >&2
+  echo "WARNING: no running rust web container found; skipping finance-web --migrate" >&2
 fi
 EOF
 

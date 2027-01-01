@@ -1,0 +1,29 @@
+[workspace]
+
+[package]
+name = "finance-desktop"
+version = "0.3.1"
+description = "Finance desktop shell for Windows and Linux"
+edition = "2024"
+license = "AGPL-3.0"
+
+[lib]
+name = "finance_desktop"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-process = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
+tauri-plugin-window-state = "2"
+
+[lints.rust]
+unsafe_code = "forbid"

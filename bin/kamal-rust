@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ -f ".env.rust" ]]; then
+  ENV_FILE=".env.rust"
+elif [[ -f ".env.homolog" ]]; then
+  ENV_FILE=".env.homolog"
+else
+  echo "Neither .env.rust nor .env.homolog found" >&2
+  exit 1
+fi
+
+set -a
+source "${ENV_FILE}"
+set +a
+
+if [[ "${1:-}" == "deploy" && "${SKIP_DESKTOP_RELEASE:-0}" != "1" ]]; then
+  RELEASE_MODE="${RELEASE_MODE:-new}"
+  API_URL="${API_URL:-https://30fev.com}"
+  if [[ "${RELEASE_MODE}" == "amend" ]]; then
+    echo "Amending latest GitHub Release${RELEASE_TAG:+ '${RELEASE_TAG}'} with local desktop installers + Android APK (set SKIP_DESKTOP_RELEASE=1 to skip)..."
+    if [[ -n "${RELEASE_TAG:-}" ]]; then
+      bin/desktop-release all --local --if-available --amend --publish "${RELEASE_TAG}" "${API_URL}"
+    else
+      bin/desktop-release all --local --if-available --amend "${API_URL}"
+    fi
+  else
+    RELEASE_TAG="${RELEASE_TAG:-desktop-$(date -u +%Y%m%d-%H%M%S)}"
+    echo "Building local desktop installers + Android APK (when SDK is installed) and publishing new GitHub Release '${RELEASE_TAG}' (set SKIP_DESKTOP_RELEASE=1 to skip)..."
+    bin/desktop-release all --local --if-available --new --publish "${RELEASE_TAG}" "${API_URL}"
+  fi
+fi
+
+exec kamal "$@" -d rust

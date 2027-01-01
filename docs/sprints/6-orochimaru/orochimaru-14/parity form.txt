@@ -1,0 +1,128 @@
+A1. Data - Accounts
+A2. Data - Cards
+A3. Data - Categories
+A4. Data - Entities
+
+BX. Card - <User-Card>
+BY. Card - Search
+
+C1. Cash - Cash Transactions (PIX)
+C2. Cash - Budgets
+C3. Cash - Investments
+C4. Cash - Subscriptions
+
+D1. Hub - Balance
+D2. Hub - Contexts
+D3. Hub - HealthCheck
+D4. Hub - Audit
+
+E1. Profile - Me
+E2. Profile - Friendships
+E3. Profile - Conversations
+
+---
+
+SHARED (DONE)
+A any, B any, C any, D2, E1
+1. `OutdoorInput` (`web/src/components/FormPrimitives.tsx`): mirrors `outdoor_input_class` with blinking `█` placeholder cursor and darkened placeholder contrast (`placeholder:text-slate-600 dark:placeholder:text-slate-700`).
+2. `FormModeBadge` (`web/src/components/FormPrimitives.tsx`) inside a compact `FormScreenShell` header (`px-6 py-2.5`): displays `Creating` / `Updating` / `Duplicating` (`Criando` / `Atualizando` / `Duplicando` in `pt-BR`) instead of `"Add ..."` / `"Edit: ..."`.
+3. `ActiveStatusCard` (`web/src/components/FormPrimitives.tsx`): dedicated full-width horizontal toggle strip (`role="switch"`) with label, helper description, and live `Active`/`Inactive` status text.
+4. `FormActionRow` (`web/src/components/FormPrimitives.tsx`): centered action row with `"Save"` (`"Salvar"`) for both `#new` and `#edit`, plus `"Delete"` (`"Excluir"`) on `#edit`.
+
+A1 (DONE)
+1. First row: bank account name in `OutdoorInput`.
+2. Second row: 3-column grid with Bank (`Select`), Agency (`Input`), and Account number (`Input`). Initial balance removed.
+3. Third row: dedicated `ActiveStatusCard` switch row.
+4. Fourth row: `FormActionRow` with `"Save"` on `#new`/`#edit` and `"Delete"` (with confirmation dialog) on `#edit`.
+
+A2 (DONE)
+1. First row: user card name in `OutdoorInput`.
+2. Second row: 2-column grid with Card Brand (`Select`), Card Type (`Select`).
+3. Third row: 4-column grid with Closing Date (`DatetimePickerInput`), Due Date (`DatetimePickerInput`), Minimum Spend (`CurrencyInput`), and Credit Limit (`CurrencyInput`) — or Bank Account (`Select`) when debit.
+4. Fourth row: dedicated `ActiveStatusCard` switch row.
+5. Fifth row: `FormActionRow` with `"Save"` on `#new`/`#edit`, `"Edit References"` (`/cards/:id/references`) on `#edit` for credit cards, and `"Delete"` (with confirmation dialog) on `#edit`.
+6. Dedicated Edit References screen (`/cards/:id/references`) with Source/Target month inputs, `combine_into_target` / `reallocate_installments` radio cards, and Billing References table; accessible from `user_cards#index` row actions right after Edit.
+
+A3 (DONE)
+1. First row: category name in `OutdoorInput`.
+2. Second row: Parent Category (`Select`, disabled with hint if it already has subcategories).
+3. Third row: full Accessible Category Colours (`ColourPickerField`) — 40-colour palette + hex/native picker, Automatic vs. Manual text colour mode cards, live WCAG AA contrast bar with 1-click suggestion, Light & Dark theme preview canvases, and 5 interaction state previews.
+4. Fourth row: dedicated `ActiveStatusCard` switch row.
+5. Fifth row: `FormActionRow` with `"Save"` on `#new`/`#edit`, and `"Delete"` (with confirmation dialog) on `#edit`.
+
+A4 (DONE)
+1. First row: entity name in `OutdoorInput`.
+2. Second row: centered `AvatarPicker` (`web/src/components/AvatarPicker.tsx`) with 7 category tabs backed by `web/public/avatars/*`.
+3. Third row: dedicated `ActiveStatusCard` switch row.
+4. Fourth row: `FormActionRow` with `"Save"` on `#new`/`#edit`, and `"Delete"` (with confirmation dialog) on `#edit`.
+5. Fifth row: Flaticon avatar credits footer (Vitaly Gorbachev, Magnific, Maxim Kulikov, Bzzrincantation, Freepik).
+
+---
+
+B (DONE)
+1. First row: Description in `OutdoorInput`.
+2. Second row: `AutoGrowTextarea` for Comment.
+3. Third row (`lg:flex-nowrap` single row on desktop): UserCard (`Select`), Category (`Select`), Entity (`Select`), Date & Time (`DatetimePickerInput`), Price (`CurrencyInput` with compact `-`/`+` toggle, thousands grouping, default `0`, and `=` sum button that snapshots installment prices without re-triggering them), and Installments count input with `"installments"` / `"parcelas"` suffix (enabled on `#edit` for credit cards).
+4. Fourth row (`TransactionAllocationsAndSplit`):
+   - Single Purchase: Category pills + Entity chips opening the unified `EntityExchangeModal` (`mode="single"`).
+   - Split Purchase: parent/allocated/remaining status strip, `Add Discount`, `Defaults` bulk modal, `Add Item`, label-free item rows with portal-rendered Category/Entity `Select`s, and a `Details` button opening the unified `EntityExchangeModal` (`mode="split"`) with all active items for that entity.
+   - Unified `EntityExchangeModal`: live-synced (no Save/Cancel buttons), share price & return price quick-fill popovers (`1/1`, `1/2`, `1/3`), exchanges count + `=` installments copy, loan return `%` + Reset / Match `%` / `Auto`, `Standalone` vs `Card-bound` toggle, and exchange cards with `←`/`→` month arrows, paid/pending dot, date picker, price input, and lock toggle.
+5. Fifth row (`TransactionInstallmentsSection`): billing-reference date calculation (`calculateCardBillingDueDate` matching Rails/Rust), horizontal carousel + expand/collapse grid, `MMM YYYY` pill header, `←`/`→` month arrows, editable price, and lock toggle; matched visually with Exchange cards (`rounded-md` shell, `rounded-sm` inner controls).
+6. Sixth row: `Create more` / `Duplicate more` chain checkbox (`#new`) or paid-history correction confirmation checkbox (`#edit`).
+7. Seventh row (`FormActionRow`): `"Save"`, `"Finish Chain"`, `"Finish Chain without Saving"` (`#new`) / `"Duplicate"` (`#edit`), `"Attachments"` modal button (with count badge), and `"Delete"` (`#edit`).
+8. Hotkeys & App-wide polish: `ESC` Quick Jump (`TransactionQuickJump`) works even when focus is on `document.body`, closes open `Select`s on `ESC`/jump, and `Select` supports keyboard `Enter` selection with focus restoration; all inputs/buttons use `rounded-sm`; `AppTabs` keeps the active `UserCard` submenu highlighted on `#show`/`#edit`; `PageCard` sizes to content instead of stretching to the viewport.
+
+---
+
+C1 (DONE)
+Mirrors **B** (`OutdoorInput`, `AutoGrowTextarea`, single-row Row 3 controls, `TransactionAllocationsAndSplit`, unified `EntityExchangeModal`, `TransactionInstallmentsSection`, `Create more`/`Duplicate more` chain checkbox, `FormActionRow` with `Attachments`, and `ESC` `TransactionQuickJump`), with Cash-specific behavior from Rails:
+1. Row 3 uses UserBankAccount (`Select`, optional) instead of UserCard.
+2. `EntityExchangeModal` uses standalone exchanges (`isCardTransaction={false}`, `isNonCreditCard`) instead of `card_bound`.
+3. `TransactionInstallmentsSection` uses calendar-month progression (no card billing reference dates) and supports toggling installment paid/unpaid status on `#edit` (with confirmation when marking paid -> unpaid).
+4. Special cash transaction types on `#edit`:
+   - Rails category+type lockout detection (`card_payment`, `card_advance`, `exchange_return`, `piggy_bank_return`), read-only allocation chips when locked, and `parse_date` datetime normalization (`%Y-%m-%dT%H:%M` / `%Y-%m-%d %H:%M` / `%Y-%m-%d`).
+   - `card_payment`: description, comment, categories/entities, price, installments, split purchase, and Duplicate are disabled/hidden; shows a link to the card's transactions.
+   - `exchange_return`: categories/entities, split purchase, and Duplicate are disabled/hidden; `#index` links `exchange_return` rows to `/cash/:id/edit` (only `card_advance` links to `/card-transactions?user_card_id=...` and `investment` to `/piggy-banks`).
+   - `piggy_bank_return`: categories/entities, price, installments, split purchase, and Duplicate are disabled/hidden.
+
+C2 (DONE)
+Mirrors Rails `app/views/budgets/form.rb` using `FormScreenShell` (`mode`: `new`/`edit`/`duplicate`), `OutdoorInput` (read-only auto-generated description), and `FormActionRow`:
+1. Period control uses multi-month `MultiSelect` (`month_years`) on `#new`/`duplicate` and `<input type="month">` on `#edit`.
+2. `CurrencyInput` (`forceExpense`, `compactSign`) with `Calculator` Adjust Budget Value modal (`+/-` delta) and disabled live-projected `Remaining Value`.
+3. Three option toggles (`inclusive`, `first_installment_only`, `active`), 2-column Categories & Entities selectors with removable colour/avatar badges, `Duplicate` link + `List` matched-transactions modal + `Delete` confirmation on `#edit`, and `ESC` `TransactionQuickJump`.
+
+C3 (DONE)
+Mirrors Rails `app/views/investments/form.rb` using `FormScreenShell` (`mode`: `new`/`edit`/`duplicate`), `OutdoorInput` (description), and `FormActionRow`:
+1. 4-column row: `Select` User Bank Account, `Select` Investment Type, `DatetimePickerInput` (`showTime={false}`, date normalized to `YYYY-MM-DD` on submit), and `CurrencyInput` (`compactSign`).
+2. Chain continuation checkbox (`Continue duplicating/creating`) with `Save`, `Finish`, and `Finish without saving` on `#new`, plus `Duplicate` link and `Delete` confirmation on `#edit`, and `ESC` `TransactionQuickJump`.
+
+C4 (DONE)
+Mirrors Rails `app/views/subscriptions/form.rb` using `FormScreenShell` (`mode`: `new`/`edit`), `OutdoorInput` (description), `AutoGrowTextarea` (comment), and `FormActionRow`:
+1. 4-column row: `Main Category` (`Select` filtered to subscription families `SUBSCRIPTION`, `SALARY`/`SALARIO`, `OTHER`, `OTHER INCOME`, auto-syncing `subscription_kind`), `Categories` (`MultiSelect`), `Entities` (`MultiSelect`), and `Status` (`active`/`paused`/`finished`, triggering lifecycle transitions on `#edit` when changed).
+2. `TRANSACTIONS` section with count badge, total price badge, `Next` and `New` modal buttons (creating & attaching Cash or Card transactions on `#edit`), and scrollable attached transactions list with links.
+3. Conditional `Delete` (`can_be_destroyed`) with `ConfirmDeleteDialog` and `ESC` `TransactionQuickJump`.
+
+---
+
+D1 (N/A)
+No `#new`/`#edit` form.
+
+D2 (DONE)
+Mirrors Rails `app/views/contexts/new.rb` using `FormScreenShell` (`mode="new"`), `OutdoorInput` (context name), `AutoGrowTextarea` (description), **Clone from** `Select`, and `FormActionRow`.
+
+D3 (N/A)
+No `#new`/`#edit` form.
+
+D4 (N/A)
+No `#new`/`#edit` form.
+
+---
+
+E1
+Check ruby on rails version and keep updating this after our small improvements.
+
+E2 (N/A)
+No `#new`/`#edit` form.
+
+E3 (N/A)
+No `#new`/`#edit` form.

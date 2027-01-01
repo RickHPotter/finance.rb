@@ -368,6 +368,9 @@ Explicitly out of scope:
 
 ### NARUTO-06: Consolidate card and account balance dashboard
 
+Status: **postponed to Sprint 7** (skipping Sprint 6, which is dedicated to the
+Rust rewrite in [SPRINT_6.md](SPRINT_6.md)).
+
 Goal: present recorded bank balances, available credit, and pre-paid spending in one
 screen, grouping active credit cards, pre-paid cards, and bank accounts under their
 respective sections. V1 cannot answer exact liquid funds: pre-paid remaining value
@@ -582,9 +585,11 @@ bulk operations, and verified rollback coverage so salary and subscriptions live
 the same domain without ambiguity. `NARUTO-05` removes the assumption that every card
 is a credit card, cleanly separating pre-paid and debit instruments from billing cycle
 logic and making the data model accurate before the balance dashboard reads it.
-`NARUTO-06` assembles a context-scoped overview of credit available, pre-paid
-spending, and recorded bank balances with a user-defined cofrinho reserve; it is not
-an exact liquid-position calculation until top-ups and debit posting are designed.
+`NARUTO-06` is **postponed to Sprint 7** (skipping Sprint 6, which is dedicated to
+the Rust rewrite). When delivered in Sprint 7, it will assemble a context-scoped
+overview of credit available, pre-paid spending, and recorded bank balances with a
+user-defined cofrinho reserve; it is not an exact liquid-position calculation until
+top-ups and debit posting are designed.
 `NARUTO-07` extends fiscal import to NF-e while investigating the fields and
 adjustments required for accurate totals. `NARUTO-08` adds OCR-assisted drafts from
 screenshots and photographed documents, including a fallback for damaged cupoms.

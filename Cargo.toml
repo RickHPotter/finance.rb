@@ -1,0 +1,67 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/domain",
+  "crates/db",
+  "crates/web",
+  "crates/jobs",
+  "crates/fiscal",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0"
+publish = false
+
+[workspace.dependencies]
+axum = { version = "0.8", features = ["multipart"] }
+base64 = "0.22"
+bcrypt = "0.17"
+bytes = "1"
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+dotenvy = "0.15"
+flate2 = "1"
+hex = "0.4"
+hmac = "0.12"
+http-body-util = "0.1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
+jsonwebtoken = "9"
+lettre = { version = "0.11", default-features = false, features = ["tokio1-rustls-tls", "smtp-transport", "builder", "hostname"] }
+md-5 = "0.10"
+mime_guess = "2"
+object_store = "0.11"
+percent-encoding = "2.3"
+quick-xml = "0.37"
+regex = "1"
+rust-embed = "8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "chrono", "uuid", "json", "macros", "migrate"] }
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["trace", "request-id", "compression-gzip", "cors", "fs"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+ts-rs = { version = "10", features = ["no-serde-warnings"] }
+url = "2"
+uuid = { version = "1", features = ["serde", "v4"] }
+
+finance-db = { path = "crates/db" }
+finance-domain = { path = "crates/domain" }
+finance-fiscal = { path = "crates/fiscal" }
+finance-jobs = { path = "crates/jobs" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"

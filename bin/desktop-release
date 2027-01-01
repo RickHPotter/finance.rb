@@ -1,0 +1,694 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: bin/desktop-release <linux|windows|android|all|publish> [options] [API_BASE_URL]
+
+Builds locally or fetches Tauri v2 desktop/mobile installers with VITE_API_BASE_URL baked in,
+and optionally publishes them directly to a GitHub Release via `gh` (no CI wait).
+
+Targets:
+  linux     Build .deb and .AppImage locally into dist/desktop/linux/
+  windows   Build/fetch Windows installer into dist/desktop/windows/
+              - Default: dispatch GitHub Actions workflow (rust_ci.yml) via `gh`
+              - --local: cross-compile locally via x86_64-pc-windows-gnu + NSIS
+  android   Build Android APK locally into dist/desktop/android/ (requires JDK + Android SDK/NDK)
+  all       Build/fetch Linux, Windows, and Android installers
+  publish   Upload existing dist/desktop/{linux,windows,android}/* files to a GitHub Release
+
+Options:
+  --local         Force local cross-compilation for Windows (requires mingw-w64 + nsis)
+  --if-available  When building `all --local`, skip Windows/Android if tools are missing
+  --publish TAG   Create or update GitHub Release TAG with all built installers via `gh`
+  --new           Create a new release tagged at HEAD with commit notes since the previous release (default)
+  --amend         Move the existing/latest release tag to HEAD, append new commit notes, and replace assets
+  API_BASE_URL    Backend API base URL (default: $VITE_API_BASE_URL or https://30fev.com)
+
+Examples:
+  bin/desktop-release linux
+  bin/desktop-release linux --new --publish v0.1.0 https://30fev.com
+  bin/desktop-release windows --local https://30fev.com
+  bin/desktop-release android https://30fev.com
+  bin/desktop-release all --local --if-available --new --publish v0.1.0
+  bin/desktop-release all --local --if-available --amend
+  bin/desktop-release publish v0.1.0
+EOF
+}
+
+TARGET=""
+LOCAL_MODE=false
+IF_AVAILABLE=false
+RELEASE_MODE="new"
+PUBLISH_TAG=""
+API_BASE_URL="${VITE_API_BASE_URL:-https://30fev.com}"
+
+while [[ "$#" -gt 0 ]]; do
+  case "$1" in
+    -h|--help|help)
+      usage
+      exit 0
+      ;;
+    --local)
+      LOCAL_MODE=true
+      shift
+      ;;
+    --if-available)
+      IF_AVAILABLE=true
+      shift
+      ;;
+    --new)
+      RELEASE_MODE="new"
+      shift
+      ;;
+    --amend)
+      RELEASE_MODE="amend"
+      shift
+      ;;
+    --publish)
+      shift
+      if [[ "$#" -eq 0 ]]; then
+        echo "ERROR: --publish requires a TAG argument" >&2
+        exit 1
+      fi
+      PUBLISH_TAG="$1"
+      shift
+      ;;
+    linux|windows|android|all|publish)
+      TARGET="$1"
+      shift
+      ;;
+    http://*|https://*)
+      API_BASE_URL="$1"
+      shift
+      ;;
+    *)
+      if [[ "${TARGET}" == "publish" && -z "${PUBLISH_TAG}" ]]; then
+        PUBLISH_TAG="$1"
+        shift
+      else
+        echo "ERROR: Unknown argument: $1" >&2
+        usage >&2
+        exit 1
+      fi
+      ;;
+  esac
+done
+
+if [[ -z "${TARGET}" ]]; then
+  usage >&2
+  exit 1
+fi
+
+OUT_ROOT="dist/desktop"
+
+resolve_semver_from_tag() {
+  local raw_tag="${PUBLISH_TAG}"
+  if [[ -z "${raw_tag}" && "${RELEASE_MODE}" == "amend" ]]; then
+    raw_tag="$(latest_release_tag)"
+  fi
+  if [[ "${raw_tag}" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+  fi
+}
+
+TAURI_SIGNING_CONFIG_ARGS=()
+
+load_tauri_signing_key() {
+  TAURI_SIGNING_CONFIG_ARGS=()
+  if [[ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]]; then
+    export TAURI_SIGNING_PRIVATE_KEY
+    export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
+    return 0
+  fi
+
+  local key_path="${TAURI_SIGNING_KEY_PATH:-${HOME}/.config/finance-tauri/updater.key}"
+  if [[ -f "${key_path}" ]]; then
+    export TAURI_SIGNING_PRIVATE_KEY="$(cat "${key_path}")"
+    export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
+    echo "Loaded Tauri updater signing key from ${key_path}."
+    return 0
+  fi
+
+  echo "WARN: TAURI_SIGNING_PRIVATE_KEY not set and ${key_path} not found; building without updater artifacts." >&2
+  TAURI_SIGNING_CONFIG_ARGS+=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
+}
+
+build_linux_local() {
+  local out_dir="${OUT_ROOT}/linux"
+  mkdir -p "${out_dir}"
+  rm -f "${out_dir}"/*.deb "${out_dir}"/*.AppImage "${out_dir}"/*.sig
+  load_tauri_signing_key
+  local config_args=("${TAURI_SIGNING_CONFIG_ARGS[@]}")
+  local semver
+  semver="$(resolve_semver_from_tag)"
+  if [[ -n "${semver}" ]]; then
+    config_args+=(--config "{\"version\":\"${semver}\"}")
+  fi
+  echo "Building Linux Tauri bundles (.deb, .AppImage) for API=${API_BASE_URL}${semver:+ (v${semver})}..."
+  VITE_API_BASE_URL="${API_BASE_URL}" cargo tauri build --bundles deb,appimage "${config_args[@]}"
+
+  find src-tauri/target/release/bundle/deb -maxdepth 1 -name '*.deb' -exec cp -f {} "${out_dir}/" \; 2>/dev/null || true
+  find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' -exec cp -f {} "${out_dir}/" \; 2>/dev/null || true
+  find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage.sig' -exec cp -f {} "${out_dir}/" \; 2>/dev/null || true
+
+  echo "Linux bundles saved to ${out_dir}:"
+  ls -lh "${out_dir}"
+}
+
+windows_cross_missing() {
+  local missing=()
+  if ! rustup target list --installed | grep -q '^x86_64-pc-windows-gnu$'; then
+    missing+=("rustup target add x86_64-pc-windows-gnu")
+  fi
+  if ! command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
+    missing+=("install mingw-w64 (e.g., sudo pacman -S mingw-w64-gcc or sudo apt install gcc-mingw-w64-x86-64)")
+  fi
+  if ! command -v makensis >/dev/null 2>&1; then
+    missing+=("install NSIS (e.g., sudo pacman -S nsis or sudo apt install nsis)")
+  fi
+  if [[ "${#missing[@]}" -gt 0 ]]; then
+    printf '%s\n' "${missing[@]}"
+    return 1
+  fi
+  return 0
+}
+
+build_windows_local() {
+  local missing_out=""
+  if ! missing_out="$(windows_cross_missing)"; then
+    if [[ "${IF_AVAILABLE}" == "true" ]]; then
+      echo "INFO: Skipping local Windows cross-compile (missing prerequisites):" >&2
+      while IFS= read -r line; do
+        echo "  - ${line}" >&2
+      done <<< "${missing_out}"
+      return 0
+    fi
+    echo "ERROR: Missing prerequisites for local Windows cross-compilation:" >&2
+    while IFS= read -r line; do
+      echo "  - ${line}" >&2
+    done <<< "${missing_out}"
+    echo "Alternatively, run without --local to build on GitHub Actions windows-latest." >&2
+    exit 1
+  fi
+
+  local out_dir="${OUT_ROOT}/windows"
+  mkdir -p "${out_dir}"
+  rm -f "${out_dir}"/*.exe "${out_dir}"/*.msi "${out_dir}"/*.sig
+  load_tauri_signing_key
+  echo "Cross-compiling Windows Tauri NSIS bundle (.exe) for API=${API_BASE_URL}..."
+
+  # Arch/Omarchy's `nsis` package builds only `amd64-unicode` stubs/plugins, while
+  # Tauri's generated installer.nsi targets `x86-unicode`. When `x86-unicode` stubs
+  # are missing and `amd64-unicode` stubs exist, wrap `makensis` for this build so
+  # Tauri produces the full x64 installer with matching amd64-unicode plugins.
+  local real_makensis
+  real_makensis="$(command -v makensis)"
+  local wrapper_dir=""
+  if [[ ! -f "/usr/share/nsis/Stubs/zlib-x86-unicode" && -f "/usr/share/nsis/Stubs/zlib-amd64-unicode" ]]; then
+    wrapper_dir="$(mktemp -d)"
+    cat > "${wrapper_dir}/makensis" <<WRAPPER
+#!/usr/bin/env bash
+set -euo pipefail
+args=()
+patched=""
+cleanup() { [[ -n "\${patched}" && -f "\${patched}" ]] && rm -f "\${patched}" || true; }
+trap cleanup EXIT
+for arg in "\$@"; do
+  if [[ "\${arg}" == *.nsi && -f "\${arg}" ]]; then
+    patched="\$(dirname "\${arg}")/.tauri-amd64-\$\$.nsi"
+    sed 's/x86-unicode/amd64-unicode/g' "\${arg}" > "\${patched}"
+    args+=("\${patched}")
+  else
+    args+=("\${arg}")
+  fi
+done
+"${real_makensis}" "\${args[@]}"
+WRAPPER
+    chmod +x "${wrapper_dir}/makensis"
+  fi
+
+  local config_args=("${TAURI_SIGNING_CONFIG_ARGS[@]}")
+  local semver
+  semver="$(resolve_semver_from_tag)"
+  if [[ -n "${semver}" ]]; then
+    config_args+=(--config "{\"version\":\"${semver}\"}")
+  fi
+  if [[ -n "${wrapper_dir}" ]]; then
+    echo "INFO: Using amd64-unicode NSIS stub shim (x86-unicode stubs not present in /usr/share/nsis/Stubs)."
+    local build_rc=0
+    PATH="${wrapper_dir}:${PATH}" VITE_API_BASE_URL="${API_BASE_URL}" cargo tauri build --target x86_64-pc-windows-gnu --bundles nsis "${config_args[@]}" || build_rc=$?
+    rm -rf "${wrapper_dir}"
+    if [[ "${build_rc}" -ne 0 ]]; then
+      exit "${build_rc}"
+    fi
+  else
+    VITE_API_BASE_URL="${API_BASE_URL}" cargo tauri build --target x86_64-pc-windows-gnu --bundles nsis "${config_args[@]}"
+  fi
+
+  find src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis -maxdepth 1 -name '*.exe' -exec cp -f {} "${out_dir}/" \; 2>/dev/null || true
+  find src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis -maxdepth 1 -name '*.exe.sig' -exec cp -f {} "${out_dir}/" \; 2>/dev/null || true
+
+  echo "Windows bundles saved to ${out_dir}:"
+  ls -lh "${out_dir}"
+}
+
+resolve_android_env() {
+  if [[ -z "${JAVA_HOME:-}" ]]; then
+    if command -v mise >/dev/null 2>&1; then
+      local mise_java
+      mise_java="$(mise where java@temurin-17 2>/dev/null || mise where java 2>/dev/null || true)"
+      if [[ -n "${mise_java}" && -d "${mise_java}" ]]; then
+        export JAVA_HOME="${mise_java}"
+      fi
+    fi
+    if [[ -z "${JAVA_HOME:-}" ]] && command -v javac >/dev/null 2>&1; then
+      export JAVA_HOME="$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")"
+    fi
+  fi
+  if [[ -n "${JAVA_HOME:-}" && -d "${JAVA_HOME}/bin" ]]; then
+    export PATH="${JAVA_HOME}/bin:${PATH}"
+  fi
+
+  if [[ -z "${ANDROID_HOME:-}" && -d "${HOME}/Android/Sdk" ]]; then
+    export ANDROID_HOME="${HOME}/Android/Sdk"
+  fi
+  if [[ -z "${ANDROID_SDK_ROOT:-}" && -n "${ANDROID_HOME:-}" ]]; then
+    export ANDROID_SDK_ROOT="${ANDROID_HOME}"
+  fi
+  if [[ -n "${ANDROID_HOME:-}" ]]; then
+    export PATH="${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools:${PATH}"
+  fi
+
+  if [[ -z "${ANDROID_NDK_HOME:-}" && -n "${ANDROID_HOME:-}" && -d "${ANDROID_HOME}/ndk" ]]; then
+    local latest_ndk
+    latest_ndk="$(find "${ANDROID_HOME}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1 || true)"
+    if [[ -n "${latest_ndk}" && -d "${latest_ndk}" ]]; then
+      export ANDROID_NDK_HOME="${latest_ndk}"
+    fi
+  fi
+  if [[ -z "${NDK_HOME:-}" && -n "${ANDROID_NDK_HOME:-}" ]]; then
+    export NDK_HOME="${ANDROID_NDK_HOME}"
+  fi
+}
+
+android_missing() {
+  resolve_android_env
+  local missing=()
+  if ! command -v java >/dev/null 2>&1 && [[ -z "${JAVA_HOME:-}" ]]; then
+    missing+=("install JDK 17+ and set JAVA_HOME (e.g., sudo pacman -S jdk17-openjdk)")
+  fi
+  if [[ -z "${ANDROID_HOME:-}" || ! -d "${ANDROID_HOME}" ]]; then
+    missing+=("install Android SDK Command-Line Tools and set ANDROID_HOME")
+  fi
+  if [[ -z "${ANDROID_NDK_HOME:-}" || ! -d "${ANDROID_NDK_HOME}" ]]; then
+    missing+=("install Android NDK via sdkmanager and set ANDROID_NDK_HOME")
+  fi
+  if ! rustup target list --installed | grep -q '^aarch64-linux-android$'; then
+    missing+=("rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android")
+  fi
+  if [[ ! -d "src-tauri/gen/android" ]]; then
+    missing+=("run 'cargo tauri android init' once after Android SDK/NDK are installed")
+  fi
+  if [[ "${#missing[@]}" -gt 0 ]]; then
+    printf '%s\n' "${missing[@]}"
+    return 1
+  fi
+  return 0
+}
+
+ensure_android_keystore() {
+  local keystore_dir="${ANDROID_KEYSTORE_DIR:-${HOME}/.config/finance-android}"
+  local keystore_path="${ANDROID_KEYSTORE_PATH:-${keystore_dir}/release.keystore}"
+  local env_file="${keystore_dir}/keystore.env"
+
+  mkdir -p "${keystore_dir}"
+  chmod 700 "${keystore_dir}"
+
+  if [[ -f "${env_file}" ]]; then
+    # shellcheck disable=SC1090
+    source "${env_file}"
+  fi
+
+  ANDROID_KEYSTORE_PATH="${keystore_path}"
+  ANDROID_KEYSTORE_ALIAS="${ANDROID_KEYSTORE_ALIAS:-finance-release}"
+
+  if [[ ! -f "${ANDROID_KEYSTORE_PATH}" ]]; then
+    local keytool_bin
+    keytool_bin="$(command -v keytool || true)"
+    if [[ -z "${keytool_bin}" && -n "${JAVA_HOME:-}" && -x "${JAVA_HOME}/bin/keytool" ]]; then
+      keytool_bin="${JAVA_HOME}/bin/keytool"
+    fi
+    if [[ -z "${keytool_bin}" ]]; then
+      echo "ERROR: keytool not found; install JDK 17+ to generate Android release keystore." >&2
+      exit 1
+    fi
+
+    if [[ -z "${ANDROID_KEYSTORE_PASS:-}" ]]; then
+      if command -v openssl >/dev/null 2>&1; then
+        ANDROID_KEYSTORE_PASS="$(openssl rand -hex 24)"
+      else
+        ANDROID_KEYSTORE_PASS="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)"
+      fi
+    fi
+    ANDROID_KEY_PASS="${ANDROID_KEY_PASS:-${ANDROID_KEYSTORE_PASS}}"
+
+    echo "Generating persistent Android release keystore at ${ANDROID_KEYSTORE_PATH}..."
+    "${keytool_bin}" -genkeypair -v \
+      -storetype PKCS12 \
+      -keystore "${ANDROID_KEYSTORE_PATH}" \
+      -alias "${ANDROID_KEYSTORE_ALIAS}" \
+      -keyalg RSA \
+      -keysize 2048 \
+      -validity 10000 \
+      -storepass "${ANDROID_KEYSTORE_PASS}" \
+      -keypass "${ANDROID_KEY_PASS}" \
+      -dname "CN=Finance, OU=Mobile, O=30fev, L=Unknown, S=Unknown, C=BR"
+
+    chmod 600 "${ANDROID_KEYSTORE_PATH}"
+    umask 077
+    cat > "${env_file}" <<EOF
+ANDROID_KEYSTORE_PASS='${ANDROID_KEYSTORE_PASS}'
+ANDROID_KEY_PASS='${ANDROID_KEY_PASS}'
+ANDROID_KEYSTORE_ALIAS='${ANDROID_KEYSTORE_ALIAS}'
+EOF
+    chmod 600 "${env_file}"
+  elif [[ -z "${ANDROID_KEYSTORE_PASS:-}" ]]; then
+    echo "ERROR: Keystore exists at ${ANDROID_KEYSTORE_PATH}, but ANDROID_KEYSTORE_PASS is not set (missing ${env_file})." >&2
+    exit 1
+  fi
+
+  ANDROID_KEY_PASS="${ANDROID_KEY_PASS:-${ANDROID_KEYSTORE_PASS}}"
+  export ANDROID_KEYSTORE_PATH ANDROID_KEYSTORE_ALIAS ANDROID_KEYSTORE_PASS ANDROID_KEY_PASS
+}
+
+build_android_local() {
+  resolve_android_env
+  local missing_out=""
+  if ! missing_out="$(android_missing)"; then
+    if [[ "${IF_AVAILABLE}" == "true" ]]; then
+      echo "INFO: Skipping local Android APK build (missing prerequisites):" >&2
+      while IFS= read -r line; do
+        echo "  - ${line}" >&2
+      done <<< "${missing_out}"
+      return 0
+    fi
+    echo "ERROR: Missing prerequisites for local Android APK build:" >&2
+    while IFS= read -r line; do
+      echo "  - ${line}" >&2
+    done <<< "${missing_out}"
+    exit 1
+  fi
+
+  local build_tools_dir
+  build_tools_dir="$(find "${ANDROID_HOME}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1 || true)"
+  if [[ -z "${build_tools_dir}" || ! -x "${build_tools_dir}/zipalign" || ! -x "${build_tools_dir}/apksigner" ]]; then
+    echo "ERROR: zipalign/apksigner not found under ${ANDROID_HOME}/build-tools/." >&2
+    exit 1
+  fi
+
+  ensure_android_keystore
+
+  local out_dir="${OUT_ROOT}/android"
+  mkdir -p "${out_dir}"
+  rm -f "${out_dir}"/*.apk
+  echo "Building Android APK (Tauri v2) for API=${API_BASE_URL}..."
+  VITE_API_BASE_URL="${API_BASE_URL}" cargo tauri android build --apk
+
+  local unsigned_apk
+  unsigned_apk="$(find src-tauri/gen/android/app/build/outputs/apk -name 'app-universal-release-unsigned.apk' | head -n 1 || true)"
+  if [[ -z "${unsigned_apk}" ]]; then
+    unsigned_apk="$(find src-tauri/gen/android/app/build/outputs/apk -name '*-unsigned.apk' | head -n 1 || true)"
+  fi
+  if [[ -z "${unsigned_apk}" ]]; then
+    echo "ERROR: Could not find unsigned release APK under src-tauri/gen/android/app/build/outputs/apk." >&2
+    exit 1
+  fi
+
+  local app_version=""
+  app_version="$(resolve_semver_from_tag)"
+  if [[ -z "${app_version}" && -f "src-tauri/tauri.conf.json" ]]; then
+    app_version="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' src-tauri/tauri.conf.json | head -n 1 || true)"
+  fi
+  app_version="${app_version:-0.2.0}"
+
+  local aligned_apk
+  aligned_apk="$(mktemp --suffix=.apk)"
+  local signed_apk="${out_dir}/30Fev_${app_version}_universal.apk"
+
+  echo "Zipaligning and signing APK -> ${signed_apk}..."
+  "${build_tools_dir}/zipalign" -f -p 4 "${unsigned_apk}" "${aligned_apk}"
+  "${build_tools_dir}/apksigner" sign \
+    --ks "${ANDROID_KEYSTORE_PATH}" \
+    --ks-key-alias "${ANDROID_KEYSTORE_ALIAS}" \
+    --ks-pass "env:ANDROID_KEYSTORE_PASS" \
+    --key-pass "env:ANDROID_KEY_PASS" \
+    --v1-signing-enabled true \
+    --v2-signing-enabled true \
+    --v3-signing-enabled true \
+    --out "${signed_apk}" \
+    "${aligned_apk}"
+  rm -f "${aligned_apk}"
+
+  echo "Verifying APK signature..."
+  "${build_tools_dir}/apksigner" verify --verbose "${signed_apk}"
+
+  echo "Android APK bundles saved to ${out_dir}:"
+  ls -lh "${out_dir}"
+}
+
+latest_release_tag() {
+  local exclude_tag="${1:-}"
+  local tags=""
+  if command -v gh >/dev/null 2>&1; then
+    tags="$(gh release list --limit 10 --json tagName --jq '.[].tagName' 2>/dev/null || true)"
+  fi
+  if [[ -z "${tags}" ]]; then
+    tags="$(git tag --sort=-creatordate 2>/dev/null | head -n 10 || true)"
+  fi
+  while IFS= read -r t; do
+    [[ -z "${t}" ]] && continue
+    if [[ -n "${exclude_tag}" && "${t}" == "${exclude_tag}" ]]; then
+      continue
+    fi
+    printf '%s' "${t}"
+    return 0
+  done <<< "${tags}"
+  return 0
+}
+
+collect_commit_notes() {
+  local base_ref="${1:-}"
+  if [[ -n "${base_ref}" ]] && git rev-parse --verify "${base_ref}^{commit}" >/dev/null 2>&1; then
+    git log "${base_ref}..HEAD" --no-merges --pretty=format:"- %s (\`%h\`)"
+  else
+    git log -n 30 --no-merges --pretty=format:"- %s (\`%h\`)"
+  fi
+}
+
+publish_github_release() {
+  local tag="$1"
+  if ! command -v gh >/dev/null 2>&1; then
+    echo "ERROR: GitHub CLI (\`gh\`) is required to publish releases." >&2
+    exit 1
+  fi
+
+  shopt -s nullglob
+  local assets=("${OUT_ROOT}/linux"/* "${OUT_ROOT}/windows"/* "${OUT_ROOT}/android"/*)
+  shopt -u nullglob
+  if [[ "${#assets[@]}" -eq 0 ]]; then
+    echo "ERROR: No installer assets found in ${OUT_ROOT}/{linux,windows,android}/" >&2
+    exit 1
+  fi
+
+  if [[ "${RELEASE_MODE}" == "amend" ]]; then
+    if [[ -z "${tag}" ]]; then
+      tag="$(latest_release_tag)"
+    fi
+    if [[ -z "${tag}" ]]; then
+      echo "ERROR: No existing GitHub Release found to amend. Run with --new first." >&2
+      exit 1
+    fi
+    if ! gh release view "${tag}" >/dev/null 2>&1; then
+      echo "ERROR: GitHub Release '${tag}' does not exist to amend." >&2
+      exit 1
+    fi
+
+    local prev_commit=""
+    if git rev-parse --verify "${tag}^{commit}" >/dev/null 2>&1; then
+      prev_commit="$(git rev-parse "${tag}^{commit}")"
+    fi
+    local existing_body
+    existing_body="$(gh release view "${tag}" --json body --jq '.body // ""')"
+    local new_lines=""
+    if [[ -n "${prev_commit}" ]]; then
+      new_lines="$(collect_commit_notes "${prev_commit}")"
+    fi
+
+    echo "Amending GitHub Release '${tag}' (moving tag to HEAD) with ${#assets[@]} asset(s)..."
+    git tag -f "${tag}" HEAD
+    git push -f origin "refs/tags/${tag}"
+
+    local to_append=""
+    while IFS= read -r line; do
+      [[ -z "${line}" ]] && continue
+      if ! printf '%s\n' "${existing_body}" | grep -Fqx -- "${line}"; then
+        to_append+="${line}"$'\n'
+      fi
+    done <<< "${new_lines}"
+
+    local notes_for_manifest="${existing_body}"
+    if [[ -n "${to_append}" ]]; then
+      local merged_notes
+      if [[ -n "${existing_body}" ]]; then
+        merged_notes="${existing_body}"$'\n'"${to_append}"
+      else
+        merged_notes="## Changes"$'\n\n'"${to_append}"
+      fi
+      notes_for_manifest="${merged_notes}"
+      gh release edit "${tag}" --notes "${merged_notes}"
+    fi
+    rm -f "${OUT_ROOT}/latest.json"
+    if [[ -x "bin/generate-updater-manifest" ]]; then
+      bin/generate-updater-manifest --tag "${tag}" --assets-dir "${OUT_ROOT}" --output "${OUT_ROOT}/latest.json" --notes "${notes_for_manifest}"
+      if [[ -f "${OUT_ROOT}/latest.json" ]]; then
+        assets+=("${OUT_ROOT}/latest.json")
+      fi
+    fi
+    gh release upload "${tag}" "${assets[@]}" --clobber
+    echo "GitHub Release '${tag}' amended."
+    return 0
+  fi
+
+  if [[ -z "${tag}" ]]; then
+    echo "ERROR: Release tag is required to publish." >&2
+    exit 1
+  fi
+
+  local prev_tag
+  prev_tag="$(latest_release_tag "${tag}")"
+  local commit_lines
+  commit_lines="$(collect_commit_notes "${prev_tag}")"
+  local notes
+  if [[ -n "${commit_lines}" ]]; then
+    notes="## Changes"$'\n\n'"${commit_lines}"
+  elif [[ -n "${prev_tag}" ]]; then
+    notes="## Changes"$'\n\n'"_No new commits since ${prev_tag}._"
+  else
+    notes="## Changes"$'\n\n'"_Initial release._"
+  fi
+
+  rm -f "${OUT_ROOT}/latest.json"
+  if [[ -x "bin/generate-updater-manifest" ]]; then
+    bin/generate-updater-manifest --tag "${tag}" --assets-dir "${OUT_ROOT}" --output "${OUT_ROOT}/latest.json" --notes "${notes}"
+    if [[ -f "${OUT_ROOT}/latest.json" ]]; then
+      assets+=("${OUT_ROOT}/latest.json")
+    fi
+  fi
+
+  echo "Publishing ${#assets[@]} release asset(s) to GitHub Release '${tag}' (base: ${prev_tag:-none})..."
+  git tag -f "${tag}" HEAD
+  git push origin "refs/tags/${tag}"
+  if gh release view "${tag}" >/dev/null 2>&1; then
+    gh release edit "${tag}" --notes "${notes}"
+    gh release upload "${tag}" "${assets[@]}" --clobber
+  else
+    gh release create "${tag}" "${assets[@]}" \
+      --title "${tag}" \
+      --notes "${notes}"
+  fi
+  echo "GitHub Release '${tag}' published."
+}
+
+print_windows_instructions() {
+  cat >&2 <<EOF
+Windows build requires either:
+  1. GitHub CLI (\`gh\`): install it, run \`gh auth login\`, then re-run:
+       bin/desktop-release ${TARGET} ${API_BASE_URL}
+  2. Local cross-compilation:
+       bin/desktop-release windows --local ${API_BASE_URL}
+  3. GitHub Actions UI:
+       Run workflow "Rust, React & Tauri CI" (.github/workflows/rust_ci.yml)
+       with input api_base_url=${API_BASE_URL} and download the artifact.
+EOF
+}
+
+dispatch_ci_and_download() {
+  local want_linux="$1"
+  local want_windows="$2"
+
+  if ! command -v gh >/dev/null 2>&1; then
+    print_windows_instructions
+    return 1
+  fi
+
+  local branch
+  branch="$(git rev-parse --abbrev-ref HEAD)"
+  echo "Dispatching .github/workflows/rust_ci.yml on branch '${branch}' with api_base_url=${API_BASE_URL}..."
+  gh workflow run rust_ci.yml --ref "${branch}" -f "api_base_url=${API_BASE_URL}"
+
+  echo "Waiting for workflow run to register..."
+  sleep 5
+  local run_id
+  run_id="$(gh run list --workflow=rust_ci.yml --branch="${branch}" --event=workflow_dispatch --limit=1 --json databaseId --jq '.[0].databaseId')"
+  if [[ -z "${run_id}" || "${run_id}" == "null" ]]; then
+    echo "ERROR: Could not find dispatched workflow run ID. Check 'gh run list --workflow=rust_ci.yml'." >&2
+    exit 1
+  fi
+
+  echo "Watching workflow run ${run_id}..."
+  gh run watch "${run_id}" --exit-status
+
+  if [[ "${want_linux}" == "true" ]]; then
+    mkdir -p "${OUT_ROOT}/linux"
+    gh run download "${run_id}" --name "finance-desktop-Linux" --dir "${OUT_ROOT}/linux"
+    echo "Linux bundles downloaded to ${OUT_ROOT}/linux:"
+    ls -lh "${OUT_ROOT}/linux"
+  fi
+
+  if [[ "${want_windows}" == "true" ]]; then
+    mkdir -p "${OUT_ROOT}/windows"
+    gh run download "${run_id}" --name "finance-desktop-Windows" --dir "${OUT_ROOT}/windows"
+    echo "Windows bundles downloaded to ${OUT_ROOT}/windows:"
+    ls -lh "${OUT_ROOT}/windows"
+  fi
+}
+
+case "${TARGET}" in
+  linux)
+    build_linux_local
+    ;;
+  windows)
+    if [[ "${LOCAL_MODE}" == "true" ]]; then
+      build_windows_local
+    else
+      dispatch_ci_and_download false true
+    fi
+    ;;
+  android)
+    build_android_local
+    ;;
+  all)
+    if [[ "${LOCAL_MODE}" == "true" ]]; then
+      build_linux_local
+      build_windows_local
+      build_android_local
+    elif command -v gh >/dev/null 2>&1; then
+      dispatch_ci_and_download true true
+      build_android_local
+    else
+      build_linux_local
+      build_android_local
+      echo ""
+      print_windows_instructions
+    fi
+    ;;
+  publish)
+    publish_github_release "${PUBLISH_TAG}"
+    exit 0
+    ;;
+esac
+
+if [[ -n "${PUBLISH_TAG}" || "${RELEASE_MODE}" == "amend" ]]; then
+  publish_github_release "${PUBLISH_TAG}"
+fi

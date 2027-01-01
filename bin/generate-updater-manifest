@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Generate a Tauri v2 updater latest.json manifest from signed release artifacts."""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+from pathlib import Path
+import re
+from urllib.parse import quote
+
+SEMVER_RE = re.compile(r"^v?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)$")
+DEFAULT_REPO = "RickHPotter/finance.rb"
+
+
+def resolve_version(tag: str, explicit_version: str | None) -> str:
+    if explicit_version:
+        return explicit_version.lstrip("v")
+    match = SEMVER_RE.match(tag.strip())
+    if match:
+        return match.group(1)
+    tauri_conf = Path("src-tauri/tauri.conf.json")
+    if tauri_conf.is_file():
+        data = json.loads(tauri_conf.read_text(encoding="utf-8"))
+        version = data.get("version")
+        if isinstance(version, str) and version.strip():
+            return version.strip()
+    return "0.2.0"
+
+
+def discover_platforms(assets_dirs: list[Path], repo: str, tag: str) -> dict[str, dict[str, str]]:
+    platforms: dict[str, dict[str, str]] = {}
+    encoded_tag = quote(tag, safe="")
+
+    candidates: list[Path] = []
+    for root in assets_dirs:
+        if not root.exists():
+            continue
+        candidates.extend(sorted(p for p in root.rglob("*") if p.is_file()))
+
+    for path in candidates:
+        name = path.name
+        if name.endswith(".AppImage"):
+            sig_path = path.with_name(f"{name}.sig")
+            if sig_path.is_file() and "linux-x86_64" not in platforms:
+                platforms["linux-x86_64"] = {
+                    "signature": sig_path.read_text(encoding="utf-8").strip(),
+                    "url": f"https://github.com/{repo}/releases/download/{encoded_tag}/{quote(name)}",
+                }
+        elif name.endswith(".exe"):
+            sig_path = path.with_name(f"{name}.sig")
+            if sig_path.is_file() and "windows-x86_64" not in platforms:
+                platforms["windows-x86_64"] = {
+                    "signature": sig_path.read_text(encoding="utf-8").strip(),
+                    "url": f"https://github.com/{repo}/releases/download/{encoded_tag}/{quote(name)}",
+                }
+
+    return platforms
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Generate Tauri v2 updater latest.json from signed .AppImage/.exe artifacts."
+    )
+    parser.add_argument("--tag", required=True, help="GitHub Release tag (e.g. v0.2.1)")
+    parser.add_argument("--repo", default=DEFAULT_REPO, help="GitHub owner/repo")
+    parser.add_argument(
+        "--assets-dir",
+        action="append",
+        required=True,
+        help="Directory to scan recursively for signed artifacts (repeatable)",
+    )
+    parser.add_argument("--output", required=True, help="Output path for latest.json")
+    parser.add_argument("--notes", default="", help="Release notes text")
+    parser.add_argument("--version", default=None, help="Explicit semver version override")
+    args = parser.parse_args()
+
+    assets_dirs = [Path(d) for d in args.assets_dir]
+    platforms = discover_platforms(assets_dirs, args.repo, args.tag)
+    if not platforms:
+        print("INFO: No signed updater artifacts (.AppImage.sig / .exe.sig) found; skipping latest.json.")
+        return 0
+
+    manifest = {
+        "version": resolve_version(args.tag, args.version),
+        "notes": args.notes.strip(),
+        "pub_date": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "platforms": platforms,
+    }
+
+    output_path = Path(args.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    print(f"Generated updater manifest at {output_path} for platforms: {', '.join(sorted(platforms))}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,6 +1,7 @@
 SET statement_timeout = 0;
 SET lock_timeout = 0;
 SET idle_in_transaction_session_timeout = 0;
+SET transaction_timeout = 0;
 SET client_encoding = 'UTF8';
 SET standard_conforming_strings = on;
 SELECT pg_catalog.set_config('search_path', '', false);
@@ -1703,6 +1704,8 @@ CREATE TABLE public.user_preferences (
     default_cash_transaction_user_bank_account_id integer,
     default_card_transaction_date_order character varying DEFAULT 'card_installment_date'::character varying NOT NULL,
     default_cash_transaction_date_order character varying DEFAULT 'cash_installment_date'::character varying NOT NULL,
+    time_format character varying DEFAULT '24h'::character varying NOT NULL,
+    region character varying DEFAULT 'br'::character varying NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL
 );

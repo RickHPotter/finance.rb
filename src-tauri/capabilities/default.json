@@ -1,0 +1,9 @@
+{
+  "$schema": "https://gen.tauri.app/schema.json",
+  "identifier": "default",
+  "description": "Default capability for the Finance desktop window",
+  "windows": ["main"],
+  "permissions": [
+    "core:default"
+  ]
+}

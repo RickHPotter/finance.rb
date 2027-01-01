@@ -1,0 +1,82 @@
+A1. Data - Accounts
+A2. Data - Cards
+A3. Data - Categories
+A4. Data - Entities
+
+BX. Card - <User-Card>
+BY. Card - Search
+
+C1. Cash - Cash Transactions (PIX)
+C2. Cash - Budgets
+C3. Cash - Investments
+C4. Cash - Subscriptions
+
+D1. Hub - Balance
+D2. Hub - Contexts
+D3. Hub - HealthCheck
+D4. Hub - Audit
+
+E1. Profile - Me
+E2. Profile - Friendships
+E3. Profile - Conversations
+
+---
+
+A1
+Done (`ShowDashboardShell`, Summary stats, Account Movement chart, collapsible Categories & Entities breakdowns, History/View transactions/Edit/Delete actions).
+
+A2
+Done (`ShowDashboardShell`, Summary stats, Credit `ReferencesYearCarousel`, Card Movement chart, collapsible Categories & Entities breakdowns).
+
+A3
+Done (`ShowDashboardShell`, Details stats, Allocation Trend chart, Entities / User Bank Accounts / User Cards pie breakdowns).
+
+A4
+Done (`ShowDashboardShell` with entity avatar, Details stats, Allocation Trend chart, Categories / User Bank Accounts / User Cards pie breakdowns).
+
+---
+
+BX
+Done (`ShowDashboardShell`, status/card/composite/exchanges badges, History/View in list/Edit/Duplicate/ConfirmDeleteDialog actions, Summary + Categories/Entities allocations, `TransactionLineItemsSection`, split Card Installments vs Invoices tables with light green/red status badges and no Toggle Paid button, full-width Exchanges table with derived `cash_transaction_paid` status + Role/Bound badges, `TransactionAttachmentsSection`, and Rails-parity Links section for Subscription/Advance/Reference/Reference Descendants).
+
+BY
+Done (shared `CardTransactionsPage` `#show` dashboard).
+
+---
+
+C1
+Done (`ShowDashboardShell`, status/type/composite/exchanges badges, History/View in list/Edit/Duplicate/ConfirmDeleteDialog actions, Summary + Categories/Entities allocations, `TransactionLineItemsSection`, Installments table with light green/red pill badges and `Mark as unpaid` hidden for paid investment txs, full-width Exchanges table with derived `cash_transaction_paid` status, `TransactionAttachmentsSection`, and Links section for Subscription/Reference/Piggy Bank Return/Contributions/Descendants).
+
+C2
+Done (`ShowDashboardShell`, Active/Inclusive/First Installment Only badges, History/View in list/Edit/Duplicate/ConfirmDeleteDialog actions, Summary + Categories/Entities allocations, Definition section, Consumption + Period Progress bars, and matched Transactions breakdown table).
+
+C3
+Done (`ShowDashboardShell`, Ordinary Investment vs Piggy Bank Valuation + Investment Type + Reference Month badges, History/View Projection or Piggy Bank Return/Edit/Duplicate/ConfirmDeleteDialog actions, 4-stat Summary with sign-tinted amount, streamlined Linked Cash Projection / Piggy Bank Return card with valuation breakdown & pill allocations, and Month Entries sibling table).
+
+C4
+Done (`ShowDashboardShell`, status/kind badges, History/Edit/Lifecycle Pause-Resume-Finish/ConfirmDeleteDialog actions, Summary with Derived Total & linked transaction counts + Main Category/Categories/Entities allocations, Open Transactions table with due badges, and Paid History table).
+
+---
+
+D1
+Check ruby on rails version and keep updating this after our small improvements.
+
+D2
+Check ruby on rails version and keep updating this after our small improvements.
+
+D3
+Check ruby on rails version and keep updating this after our small improvements.
+
+D4
+Check ruby on rails version and keep updating this after our small improvements.
+
+---
+
+E1
+Check ruby on rails version and keep updating this after our small improvements.
+
+E2
+Check ruby on rails version and keep updating this after our small improvements.
+
+E3
+Check ruby on rails version and keep updating this after our small improvements.

@@ -1,0 +1,97 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@font-face {
+  font-family: "Iosevka";
+  src: url("/fonts/IosevkaTermSlabNerdFont-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --background: hsl(0 0% 100%);
+  --foreground: hsl(240 10% 3.9%);
+  --card: hsl(0 0% 100%);
+  --card-foreground: hsl(240 10% 3.9%);
+  --primary: hsl(240 5.9% 10%);
+  --primary-foreground: hsl(0 0% 98%);
+  --secondary: hsl(240 4.8% 95.9%);
+  --secondary-foreground: hsl(240 5.9% 10%);
+  --muted: hsl(240 4.8% 95.9%);
+  --muted-foreground: hsl(240 3.8% 46.1%);
+  --accent: hsl(240 4.8% 95.9%);
+  --accent-foreground: hsl(240 5.9% 10%);
+  --destructive: hsl(0 84.2% 60.2%);
+  --destructive-foreground: hsl(0 0% 98%);
+  --border: hsl(240 5.9% 90%);
+}
+
+.dark {
+  --background: hsl(222 47% 7%);
+  --foreground: hsl(210 40% 96%);
+  --card: hsl(222 47% 11%);
+  --card-foreground: hsl(210 40% 96%);
+  --primary: hsl(199 89% 48%);
+  --primary-foreground: hsl(210 40% 98%);
+  --secondary: hsl(217 33% 17%);
+  --secondary-foreground: hsl(210 40% 96%);
+  --muted: hsl(217 33% 17%);
+  --muted-foreground: hsl(215 20% 65%);
+  --accent: hsl(217 33% 19%);
+  --accent-foreground: hsl(210 40% 96%);
+  --destructive: hsl(0 63% 45%);
+  --destructive-foreground: hsl(0 0% 98%);
+  --border: hsl(217 33% 22%);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --radius-lg: 0.75rem;
+}
+
+html,
+body {
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background-color: #111827;
+  color: var(--color-foreground);
+  font-family: "Iosevka", ui-monospace, ui-sans-serif, system-ui, sans-serif;
+}
+
+button,
+a {
+  touch-action: manipulation;
+}
+
+[data-quick-jump-target="true"] {
+  outline: 2px solid rgb(251 146 60 / 0.85);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgb(251 146 60 / 0.18);
+  border-radius: 0.375rem;
+}
+
+[data-quick-jump-selected="true"] {
+  outline: 2.5px solid rgb(249 115 22 / 0.98);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px rgb(249 115 22 / 0.3);
+  border-radius: 0.375rem;
+}

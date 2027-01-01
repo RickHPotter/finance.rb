@@ -1,0 +1,39 @@
+A1. Data - Accounts
+A2. Data - Cards
+A3. Data - Categories
+A4. Data - Entities
+
+BX. Card - <User-Card>
+BY. Card - Search
+
+C1. Cash - Cash Transactions (PIX)
+C2. Cash - Budgets
+C3. Cash - Investments
+C4. Cash - Subscriptions
+
+D1. Hub - Balance
+D2. Hub - Contexts
+D3. Hub - HealthCheck
+D4. Hub - Audit
+
+E1. Profile - Me
+E2. Profile - Friendships
+E3. Profile - Conversations
+
+---
+
+E1
+1. Reworked Profile - Me (`SettingsPage.tsx`) with a Profile Overview banner card (avatar initials, live display name, email, active context, locale/timezone), organized Identity & Region + Finance & Display Preferences sections (including sex with `masculine`/`feminine`/`not_specified`, landing page with user cards, default exchange bound type, default cash bank account, and cash/card date orders).
+2. Removed the placeholder Web Push Subscriptions UI card from Profile - Me (backend push endpoints remain intact for future browser/Tauri integration).
+3. Polished Due Payment Reminders card with color-coded KPI pills (Overdue, Due today, Tomorrow), interactive rows linking to `/cash-transactions/:id/edit`, localized bucket badges, and empty state.
+
+E2
+All good.
+
+E3
+1. Fixed `notification:create` raw body display by exposing `messages.headers`, `last_message_kind`, and `last_message_headers` in the Rust conversation DTOs and formatting `message_notification_v2` / `message_paid_state_v1` payloads in `web/src/lib/message-format.ts`.
+2. Added full `human` vs `assistant` conversation kind parity:
+   - Left inbox sidebar is compact (`17.5rem`) with three rows of toggles: (1) `Active` / `Unread`, (2) `Human` / `Assistant` (both selectable, both on by default), (3) `Archived` / `Muted` (both independently toggleable, both off by default).
+   - Assistant threads hide the message composer (`send_human_message` also rejects `assistant` conversations with 422 `assistant_conversation_read_only`) and provide `Pending` (default active) / `All` + `Theirs`/`Mine` thread filters.
+   - Conversation list cards and thread headers render the assistant avatar (`people/21.png`) for `assistant` threads and the counterpart entity/profile avatar (`counterpart_avatar_name`, falling back to `people/0.png`) for `human` threads; assistant notification bubbles also render `people/21.png`, and threads auto-scroll to the bottom (latest messages) on open/filter/send.
+3. Implemented full actionable message cards and workflow actions (`Apply`/`Update`/`Delete`, `OK` acknowledge, `Reject`, `Revert`, `Auto-applied` & status badges, and sender transaction link) wired to `POST /api/v1/conversations/:id/messages/:messageId/actions`.

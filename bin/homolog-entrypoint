@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+mkdir -p "${STORAGE_ROOT:-/rails/storage}"
+
+# Pass through interactive commands like `kamal app exec ... bash` or one-off worker runs.
+if [ "$#" -gt 0 ] && [ "$1" != "finance-web" ]; then
+  exec "$@"
+fi
+
+worker_pid=""
+web_pid=""
+
+shutdown_children() {
+  local exit_code=$?
+  if [ -n "${web_pid}" ] && kill -0 "${web_pid}" 2>/dev/null; then
+    kill -TERM "${web_pid}" 2>/dev/null || true
+  fi
+  if [ -n "${worker_pid}" ] && kill -0 "${worker_pid}" 2>/dev/null; then
+    kill -TERM "${worker_pid}" 2>/dev/null || true
+  fi
+  wait || true
+  exit "${exit_code}"
+}
+
+trap shutdown_children SIGTERM SIGINT
+
+if [ "${FINANCE_DISABLE_WORKER:-false}" != "true" ]; then
+  finance-jobs &
+  worker_pid=$!
+fi
+
+finance-web &
+web_pid=$!
+
+set +e
+if [ -n "${worker_pid}" ]; then
+  wait -n "${web_pid}" "${worker_pid}"
+else
+  wait "${web_pid}"
+fi
+status=$?
+set -e
+
+if [ -n "${web_pid}" ] && kill -0 "${web_pid}" 2>/dev/null; then
+  kill -TERM "${web_pid}" 2>/dev/null || true
+fi
+if [ -n "${worker_pid}" ] && kill -0 "${worker_pid}" 2>/dev/null; then
+  kill -TERM "${worker_pid}" 2>/dev/null || true
+fi
+wait || true
+
+exit "${status}"

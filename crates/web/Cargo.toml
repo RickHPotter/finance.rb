@@ -1,0 +1,39 @@
+[package]
+name = "finance-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+axum.workspace = true
+bcrypt.workspace = true
+chrono.workspace = true
+finance-db.workspace = true
+finance-domain.workspace = true
+finance-fiscal.workspace = true
+image.workspace = true
+jsonwebtoken.workspace = true
+lettre.workspace = true
+mime_guess.workspace = true
+rust-embed.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+ts-rs.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+dotenvy.workspace = true
+finance-jobs.workspace = true
+http-body-util.workspace = true
+tower.workspace = true

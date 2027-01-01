@@ -1,7 +1,6 @@
 name: "Ruby on Rails CI"
 on:
-  push:
-    branches: ["**"]
+  workflow_dispatch:
 jobs:
   lint:
     runs-on: ubuntu-24.04
@@ -31,7 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
         ports:
           - "5432:5432"
         env:
