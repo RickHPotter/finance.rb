@@ -36,7 +36,7 @@ function Harness({
   const formRef = useRef<HTMLFormElement | null>(null);
   const fields: QuickJumpField[] = [
     {
-      key: "desc",
+      key: "description",
       label: "Description",
       targetId: "desc",
       focus: () => document.getElementById("desc")?.focus(),
@@ -305,5 +305,18 @@ describe("TransactionQuickJump", () => {
 
     fireEvent.keyDown(document, { key: "Enter" });
     expect(split.onFocusLineItem).toHaveBeenCalledWith(11);
+  });
+
+  it("selects existing description text when quick-jumping to description", () => {
+    render(<Harness />);
+    const desc = document.getElementById("desc") as HTMLInputElement;
+    desc.value = "Existing description";
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.keyDown(document, { key: "1" });
+
+    expect(desc).toHaveFocus();
+    expect(desc.selectionStart).toBe(0);
+    expect(desc.selectionEnd).toBe("Existing description".length);
   });
 });

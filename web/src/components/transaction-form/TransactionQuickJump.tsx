@@ -78,6 +78,19 @@ export function TransactionQuickJump({
     setBadges([]);
   };
 
+  const activateQuickJumpField = (field: QuickJumpField) => {
+    field.focus();
+    if (field.key === "description") {
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLInputElement ||
+        active instanceof HTMLTextAreaElement
+      ) {
+        active.select();
+      }
+    }
+  };
+
   // Live DOM highlighting, floating keycap badges, and center-scrolling
   useEffect(() => {
     if (stage === "idle" || typeof document === "undefined") {
@@ -433,7 +446,7 @@ export function TransactionQuickJump({
         window.dispatchEvent(new CustomEvent("finance:close-selects"));
         reset();
         if (target) {
-          target.focus();
+          activateQuickJumpField(target);
         }
         return;
       }
@@ -666,7 +679,7 @@ export function TransactionQuickJump({
               type="button"
               onClick={() => {
                 reset();
-                field.focus();
+                activateQuickJumpField(field);
               }}
               className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1.5 hover:border-sky-500/60"
             >
