@@ -767,3 +767,106 @@ async fn cash_default_unpaid_and_piggy_bank_installment_date_recalculates_balanc
 
     cleanup(&pool, seeded.user_id).await;
 }
+
+#[tokio::test]
+async fn cash_installment_index_always_sorts_investment_first_within_ref_month_year() {
+    let config = test_config();
+    let secret = config.jwt_secret.clone();
+    let pool = connect_pool(&config, PoolSettings::default()).await.unwrap();
+    let seeded = seed_user(&pool, &secret).await;
+    let app = build_router(AppState::new(config, pool.clone()));
+
+    let main_context_id: i64 = sqlx::query_scalar(
+        "SELECT id FROM contexts WHERE user_id = $1 AND main = true LIMIT 1",
+    )
+    .bind(seeded.user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    // Earlier regular tx (2027-04-01 00:01)
+    let early_resp = send_authed(
+        &app,
+        "POST",
+        "/api/v1/cash_transactions",
+        &seeded.token,
+        None,
+        Some(serde_json::json!({
+            "description": "Early Regular",
+            "date": "2027-04-01T00:01",
+            "price": -1000,
+            "installments_count": 1,
+            "paid": false
+        })),
+    )
+    .await;
+    assert_eq!(early_resp.status(), StatusCode::CREATED);
+
+    // Later regular tx (2027-04-20 23:59)
+    let late_resp = send_authed(
+        &app,
+        "POST",
+        "/api/v1/cash_transactions",
+        &seeded.token,
+        None,
+        Some(serde_json::json!({
+            "description": "Late Regular",
+            "date": "2027-04-20T23:59",
+            "price": -2000,
+            "installments_count": 1,
+            "paid": false
+        })),
+    )
+    .await;
+    assert_eq!(late_resp.status(), StatusCode::CREATED);
+
+    // Investment rollup tx (2027-04-01 12:00 — strictly between Early and Late)
+    let inv_tx_id: i64 = sqlx::query_scalar(
+        "INSERT INTO cash_transactions \
+            (user_id, context_id, description, comment, date, month, year, starting_price, price, \
+             paid, imported, cash_transaction_type, cash_installments_count, created_at, updated_at) \
+         VALUES \
+            ($1, $2, 'Investment Rollup April', '', '2027-04-01 12:00:00', 4, 2027, 5000, 5000, \
+             true, false, 'Investment', 1, NOW(), NOW()) \
+         RETURNING id",
+    )
+    .bind(seeded.user_id)
+    .bind(main_context_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let _: i64 = sqlx::query_scalar(
+        "INSERT INTO installments \
+            (installment_type, cash_transaction_id, number, date, month, year, \
+             starting_price, price, paid, cash_installments_count, balance, order_id, created_at, updated_at) \
+         VALUES \
+            ('CashInstallment', $1, 1, '2027-04-01 12:00:00', 4, 2027, 5000, 5000, true, 1, 0, 0, NOW(), NOW()) \
+         RETURNING id",
+    )
+    .bind(inv_tx_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    for dir in ["asc", "desc"] {
+        let resp = send_authed(
+            &app,
+            "GET",
+            &format!("/api/v1/cash_installments?month_year=202704&direction={dir}"),
+            &seeded.token,
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK, "dir={dir}");
+        let body = json_body(resp).await;
+        let items = body["rows"].as_array().unwrap();
+        assert_eq!(items.len(), 3, "dir={dir}: {items:?}");
+        assert_eq!(
+            items[0]["description"], "Investment Rollup April",
+            "Investment must come first for direction={dir}, got {items:?}"
+        );
+    }
+
+    cleanup(&pool, seeded.user_id).await;
+}

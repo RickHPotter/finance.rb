@@ -2734,14 +2734,30 @@ pub async fn recalculate_context_balances_tx(
 fn cash_installment_order_clause(sort: Option<&str>, direction: Option<&str>) -> &'static str {
     let desc = matches!(direction, Some(d) if d.eq_ignore_ascii_case("desc"));
     match (sort.unwrap_or("cash_installment_date"), desc) {
-        ("cash_transaction_date" | "transaction_date", true) => "ORDER BY ct.date DESC, i.id DESC",
-        ("cash_transaction_date" | "transaction_date", false) => "ORDER BY ct.date ASC, i.id ASC",
-        ("description", true) => "ORDER BY LOWER(ct.description) DESC, i.date DESC, i.id DESC",
-        ("description", false) => "ORDER BY LOWER(ct.description) ASC, i.date ASC, i.id ASC",
-        ("price", true) => "ORDER BY i.price DESC, i.date DESC, i.id DESC",
-        ("price", false) => "ORDER BY i.price ASC, i.date ASC, i.id ASC",
-        (_, true) => "ORDER BY i.date DESC, i.order_id DESC NULLS LAST, i.id DESC",
-        (_, false) => "ORDER BY i.date ASC, i.order_id ASC NULLS LAST, i.id ASC",
+        ("cash_transaction_date" | "transaction_date", true) => {
+            "ORDER BY i.year DESC, i.month DESC, CASE WHEN ct.cash_transaction_type = 'Investment' THEN 0 ELSE 1 END ASC, ct.date DESC, i.id DESC"
+        }
+        ("cash_transaction_date" | "transaction_date", false) => {
+            "ORDER BY i.year ASC, i.month ASC, CASE WHEN ct.cash_transaction_type = 'Investment' THEN 0 ELSE 1 END ASC, ct.date ASC, i.id ASC"
+        }
+        ("description", true) => {
+            "ORDER BY CASE WHEN ct.cash_transaction_type = 'Investment' THEN 0 ELSE 1 END ASC, LOWER(ct.description) DESC, i.date DESC, i.id DESC"
+        }
+        ("description", false) => {
+            "ORDER BY CASE WHEN ct.cash_transaction_type = 'Investment' THEN 0 ELSE 1 END ASC, LOWER(ct.description) ASC, i.date ASC, i.id ASC"
+        }
+        ("price", true) => {
+            "ORDER BY CASE WHEN ct.cash_transaction_type = 'Investment' THEN 0 ELSE 1 END ASC, i.price DESC, i.date DESC, i.id DESC"
+        }
+        ("price", false) => {
+            "ORDER BY CASE WHEN ct.cash_transaction_type = 'Investment' THEN 0 ELSE 1 END ASC, i.price ASC, i.date ASC, i.id ASC"
+        }
+        (_, true) => {
+            "ORDER BY i.year DESC, i.month DESC, CASE WHEN ct.cash_transaction_type = 'Investment' THEN 0 ELSE 1 END ASC, i.date DESC, i.order_id DESC NULLS LAST, i.id DESC"
+        }
+        (_, false) => {
+            "ORDER BY i.year ASC, i.month ASC, CASE WHEN ct.cash_transaction_type = 'Investment' THEN 0 ELSE 1 END ASC, i.date ASC, i.order_id ASC NULLS LAST, i.id ASC"
+        }
     }
 }
 
