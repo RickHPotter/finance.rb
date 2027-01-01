@@ -333,6 +333,7 @@ async fn standalone_monetary_exchange_projects_returns_and_audits() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn card_bound_requires_credit_card_and_formats_projection() {
     let config = test_config();
     let pool = connect_pool(&config, PoolSettings::default())
@@ -418,6 +419,33 @@ async fn card_bound_requires_credit_card_and_formats_projection() {
     )
     .await;
     assert_eq!(proj["transaction"]["description"], "[ 03/2027 ] Bob - Nubank");
+
+    let ex_id = ok_et["exchanges"][0]["id"].as_i64().unwrap();
+    let ex_date: chrono::NaiveDateTime =
+        sqlx::query_scalar("SELECT date FROM exchanges WHERE id = $1")
+            .bind(ex_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let proj_date: chrono::NaiveDateTime =
+        sqlx::query_scalar("SELECT date FROM cash_transactions WHERE id = $1")
+            .bind(proj_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let inst_date: chrono::NaiveDateTime = sqlx::query_scalar(
+        "SELECT date FROM installments WHERE cash_transaction_id = $1 LIMIT 1",
+    )
+    .bind(proj_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        ex_date.format("%Y-%m-%d %H:%M:%S").to_string(),
+        "2027-03-10 03:00:00"
+    );
+    assert_eq!(proj_date, ex_date);
+    assert_eq!(inst_date, ex_date);
 
     cleanup(&pool, seeded.user_id).await;
 }

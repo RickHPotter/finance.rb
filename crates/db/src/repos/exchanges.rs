@@ -105,8 +105,20 @@ struct ParentInfo {
     user_card_id: Option<i64>,
     card_kind: Option<CardKind>,
     card_name: Option<String>,
+    card_due_date_day: Option<i32>,
     line_item_kind: Option<String>,
     friend_notification_intent: Option<String>,
+}
+
+fn clamped_due_date(year: i32, month: i32, due_day: i32) -> NaiveDate {
+    let month_u32 = u32::try_from(month.clamp(1, 12)).unwrap_or(1);
+    let day_u32 = u32::try_from(due_day.clamp(1, 31)).unwrap_or(1);
+    for d in (1..=day_u32).rev() {
+        if let Some(date) = NaiveDate::from_ymd_opt(year, month_u32, d) {
+            return date;
+        }
+    }
+    NaiveDate::from_ymd_opt(year, month_u32, 1).expect("valid first of month")
 }
 
 pub async fn list_entity_transactions_for_tx(
@@ -503,11 +515,23 @@ async fn insert_exchange_rows_and_projections_tx(
         let local_time = item
             .time
             .unwrap_or_else(|| NaiveTime::from_hms_opt(9, 0, 0).unwrap_or_default());
-        let ts = brasilia_naive_to_utc_naive(item.date.and_time(local_time));
         let ex_month = item
             .month
             .unwrap_or_else(|| i32::try_from(item.date.month()).unwrap_or(1));
         let ex_year = item.year.unwrap_or_else(|| item.date.year());
+        let (effective_date, effective_time) = if item.bound_type == ExchangeBoundType::CardBound
+            && let Some(due_day) = parent.card_due_date_day
+        {
+            (
+                clamped_due_date(ex_year, ex_month, due_day),
+                item.time.or_else(|| NaiveTime::from_hms_opt(0, 0, 0)),
+            )
+        } else {
+            (item.date, Some(local_time))
+        };
+        let ts = brasilia_naive_to_utc_naive(
+            effective_date.and_time(effective_time.unwrap_or(local_time)),
+        );
 
         let cash_tx_id = if item.exchange_type == ExchangeType::Monetary {
             let cid = find_or_create_exchange_projection_tx(
@@ -520,8 +544,8 @@ async fn insert_exchange_rows_and_projections_tx(
                 entity_name,
                 item.bound_type,
                 parent,
-                item.date,
-                item.time,
+                effective_date,
+                effective_time,
                 ex_month,
                 ex_year,
             )
@@ -758,6 +782,7 @@ async fn load_parent_info_conn(
                     user_card_id: None,
                     card_kind: None,
                     card_name: None,
+                    card_due_date_day: None,
                     line_item_kind: None,
                     friend_notification_intent,
                 }
@@ -766,8 +791,8 @@ async fn load_parent_info_conn(
     }
 
     if transactable_type == "CardTransaction" {
-        let row: Option<(String, i32, i64, String, String)> = sqlx::query_as(
-            "SELECT ct.description, ct.price, uc.id, uc.card_kind, uc.user_card_name \
+        let row: Option<(String, i32, i64, String, String, Option<i32>)> = sqlx::query_as(
+            "SELECT ct.description, ct.price, uc.id, uc.card_kind, uc.user_card_name, uc.due_date_day \
              FROM card_transactions ct \
              JOIN user_cards uc ON uc.id = ct.user_card_id \
              WHERE ct.id = $1 AND ct.user_id = $2 AND ct.context_id = $3 LIMIT 1",
@@ -777,7 +802,7 @@ async fn load_parent_info_conn(
         .bind(context_id)
         .fetch_optional(&mut *conn)
         .await?;
-        return Ok(row.map(|(description, price, uc_id, kind, cname)| ParentInfo {
+        return Ok(row.map(|(description, price, uc_id, kind, cname, due_date_day)| ParentInfo {
             description,
             price,
             date: None,
@@ -786,6 +811,7 @@ async fn load_parent_info_conn(
             user_card_id: Some(uc_id),
             card_kind: CardKind::parse(&kind),
             card_name: Some(cname),
+            card_due_date_day: due_date_day,
             line_item_kind: None,
             friend_notification_intent: None,
         }));
@@ -1117,6 +1143,32 @@ async fn sync_exchange_projection_cash_tx(
         i32::try_from(linked.len()).unwrap_or(1)
     };
 
+    let projection_date = if is_card_bound {
+        let due_day = match parent.card_due_date_day {
+            Some(d) => Some(d),
+            None => sqlx::query_scalar::<_, Option<i32>>(
+                "SELECT uc.due_date_day FROM cash_transactions ct \
+                 JOIN user_cards uc ON uc.id = ct.user_card_id \
+                 WHERE ct.id = $1 LIMIT 1",
+            )
+            .bind(cash_tx_id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .flatten(),
+        };
+        if let Some(d) = due_day {
+            brasilia_naive_to_utc_naive(
+                clamped_due_date(first.year, first.month, d)
+                    .and_hms_opt(0, 0, 0)
+                    .unwrap_or_default(),
+            )
+        } else {
+            first.date
+        }
+    } else {
+        first.date
+    };
+
     let all_paid = if is_card_bound {
         let inst_paid = existing_paid_by_number.get(&1).copied().unwrap_or(false);
         sqlx::query(
@@ -1126,7 +1178,7 @@ async fn sync_exchange_projection_cash_tx(
              VALUES ('CashInstallment', $1, 1, $2, $3, $4, $5, $5, $6, 1, NOW(), NOW())",
         )
         .bind(cash_tx_id)
-        .bind(first.date)
+        .bind(projection_date)
         .bind(first.month)
         .bind(first.year)
         .bind(sum_i32)
@@ -1171,7 +1223,7 @@ async fn sync_exchange_projection_cash_tx(
     )
     .bind(desc)
     .bind(sum_i32)
-    .bind(first.date)
+    .bind(projection_date)
     .bind(first.month)
     .bind(first.year)
     .bind(inst_count)
@@ -1263,6 +1315,7 @@ pub(crate) async fn resync_card_bound_exchange_projection_tx(
         user_card_id: None,
         card_kind: Some(CardKind::Credit),
         card_name: Some(card_name.to_owned()),
+        card_due_date_day: None,
         line_item_kind: None,
         friend_notification_intent: None,
     };
